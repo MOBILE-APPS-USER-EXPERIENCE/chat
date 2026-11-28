@@ -1,3 +1,4 @@
+import { createNewestFirstResolver } from "../utils/message-actions";
 import { normalizeSearchText } from "../utils/search-text";
 import type { AccountMessageTags } from "./messageTags";
 import type { MessageRepository } from "./ports";
@@ -21,10 +22,14 @@ export async function searchMessages(
   for (const chat of chats) {
     let beforeId: number | undefined;
     const chatTags = tagsByChat[chat.id];
+    // ADR-006/007: search what the chat shows (latest edit text, no deleted or action messages).
+    const resolve = createNewestFirstResolver();
     while (!signal?.aborted) {
       const page = await messages.listPage(chat.id, { beforeId, limit: PAGE_SIZE });
       if (signal?.aborted) return [];
-      for (const message of page) {
+      for (const raw of page) {
+        const message = resolve(raw);
+        if (message === null) continue;
         const tags = chatTags?.[message.id] ?? [];
         if (normalizeSearchText(message.text ?? "").includes(term) ||
           tags.some((tag) => normalizeSearchText(tag).includes(term))) {

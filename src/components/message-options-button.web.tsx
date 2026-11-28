@@ -6,7 +6,7 @@ import MessageReactionPicker from "@/components/message-reaction-picker";
 import { Spacing } from "@/config/layout";
 import type { MessageOptionsButtonProps } from "./message-options-button";
 
-export default function MessageOptionsButton({ messageId, onEditTags, onReply, reaction, onReact, onEdit }: MessageOptionsButtonProps) {
+export default function MessageOptionsButton({ messageId, onEditTags, onReply, reaction, onReact, onEdit, onDelete }: MessageOptionsButtonProps) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -36,6 +36,12 @@ export default function MessageOptionsButton({ messageId, onEditTags, onReply, r
             setOpen(false);
             onEdit();
           }}>Nachricht bearbeiten</Button>
+        )}
+        {onDelete && (
+          <Button size="sm" variant="quiet" color="error" onPress={() => {
+            setOpen(false);
+            onDelete();
+          }}>Nachricht löschen</Button>
         )}
         <Button size="sm" variant="quiet" onPress={() => {
           setOpen(false);
