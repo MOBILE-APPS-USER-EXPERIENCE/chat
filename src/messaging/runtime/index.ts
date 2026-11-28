@@ -9,6 +9,7 @@ import {
   createSyncApi,
   isNetworkError,
 } from "../apiAdapter";
+import { LocalDataService } from "../localData";
 import { createForegroundSignal } from "./foregroundSignal";
 import { StorageEvents } from "./storageEvents";
 import { SyncScheduler } from "./syncScheduler";
@@ -47,3 +48,18 @@ export type {
   SyncRuntimeStatus,
   SyncRuntimeStatusValue,
 } from "./syncScheduler";
+
+/**
+ * Writes the client-side data of ADR-006 (local tags, local reactions, account settings).
+ * Storage and the self userid are read lazily, so the instance is safe to construct before the
+ * session is restored.
+ */
+export const localData = new LocalDataService({
+  getStorage: () => syncRuntime.getAccountStorage(),
+  getSelfUserid: () => {
+    const state = session.getState();
+    return state.status === "signed_in" ? state.account.userid : null;
+  },
+  now: Date.now,
+  events: storageEvents,
+});

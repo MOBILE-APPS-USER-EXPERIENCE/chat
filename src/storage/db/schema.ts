@@ -28,11 +28,13 @@ export const CHAT_ROLES = [
 ] as const;
 export const MEMBER_ROLES = ["owner", "member", "invited"] as const;
 export const OUTBOX_STATUSES = ["pending", "sending", "failed"] as const;
+export const CLIENT_DATA_ORIGINS = ["event", "local"] as const;
 
 export type ChatVisibility = (typeof CHAT_VISIBILITIES)[number];
 export type ChatRole = (typeof CHAT_ROLES)[number];
 export type MemberRole = (typeof MEMBER_ROLES)[number];
 export type OutboxStatus = (typeof OUTBOX_STATUSES)[number];
+export type ClientDataOrigin = (typeof CLIENT_DATA_ORIGINS)[number];
 
 function inList(column: string, values: readonly string[]): string {
   return `${column} in (${values.map((value) => `'${value}'`).join(", ")})`;
@@ -141,5 +143,84 @@ export const outbox = sqliteTable(
     check("outbox_status_check", sql.raw(inList("status", OUTBOX_STATUSES))),
     // Mirrors the `(status, next_retry_at)` index from docs/db-model.dbml; used by listDue().
     index("outbox_status_next_retry_idx").on(table.status, table.nextRetryAt),
+  ],
+);
+
+/**
+ * Scalar per-account settings (ADR-006 class B/C). `value` is a JSON string; the key set is
+ * declared in `src/storage/settingsRegistry.ts`.
+ */
+export const accountSettings = sqliteTable("account_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+/** Scalar per-chat settings. Cascades with the chat. */
+export const chatSettings = sqliteTable(
+  "chat_settings",
+  {
+    chatId: integer("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    value: text("value").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.chatId, table.key] })],
+);
+
+/**
+ * One row per ACTIVE tag of a message. `target` is a message reference (event id or
+ * `m<serverId>`), never an integer message id: the table references `chats`, not
+ * `raw_messages`, because `resetChat` deletes and re-inserts messages.
+ */
+export const messageTags = sqliteTable(
+  "message_tags",
+  {
+    chatId: integer("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    target: text("target").notNull(),
+    tagKey: text("tag_key").notNull(),
+    display: text("display").notNull(),
+    origin: text("origin", { enum: CLIENT_DATA_ORIGINS })
+      .notNull()
+      .default("local"),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.chatId, table.target, table.tagKey] }),
+    index("message_tags_chat_tag_idx").on(table.chatId, table.tagKey),
+    check(
+      "message_tags_origin_check",
+      sql.raw(inList("origin", CLIENT_DATA_ORIGINS)),
+    ),
+  ],
+);
+
+/** One row per ACTIVE reaction. `userid` is stored lowercase. */
+export const messageReactions = sqliteTable(
+  "message_reactions",
+  {
+    chatId: integer("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    target: text("target").notNull(),
+    userid: text("userid").notNull(),
+    emoji: text("emoji").notNull(),
+    origin: text("origin", { enum: CLIENT_DATA_ORIGINS })
+      .notNull()
+      .default("local"),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.chatId, table.target, table.userid, table.emoji],
+    }),
+    check(
+      "message_reactions_origin_check",
+      sql.raw(inList("origin", CLIENT_DATA_ORIGINS)),
+    ),
   ],
 );

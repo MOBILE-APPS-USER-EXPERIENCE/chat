@@ -6,6 +6,9 @@ import { chatRepositoryContract } from "./contracts/chats.contract";
 import { messageRepositoryContract } from "./contracts/messages.contract";
 import { outboxRepositoryContract } from "./contracts/outbox.contract";
 import { profileRepositoryContract } from "./contracts/profiles.contract";
+import { messageReactionRepositoryContract } from "./contracts/reactions.contract";
+import { settingsRepositoryContract } from "./contracts/settings.contract";
+import { messageTagRepositoryContract } from "./contracts/tags.contract";
 import { openTestDatabase, type TestDatabase } from "./sqliteTestDb";
 
 // The contracts never close what `make` returns; the runner owns the cleanup.
@@ -31,6 +34,9 @@ chatRepositoryContract("sqlite", makeStorage);
 messageRepositoryContract("sqlite", makeStorage);
 outboxRepositoryContract("sqlite", makeStorage);
 profileRepositoryContract("sqlite", makeStorage);
+settingsRepositoryContract("sqlite", makeStorage);
+messageTagRepositoryContract("sqlite", makeStorage);
+messageReactionRepositoryContract("sqlite", makeStorage);
 
 describe("SQLite-specific repository behavior", () => {
   const snapshot = (id: number) => ({

@@ -1,4 +1,13 @@
-import type { ChatRow, OutboxRow, ProfileRow, RawMessage } from "../types";
+import type {
+  ChatRow,
+  ChatSettingRow,
+  MessageReactionRow,
+  MessageTagRow,
+  OutboxRow,
+  ProfileRow,
+  RawMessage,
+  SettingRow,
+} from "../types";
 
 export type MemberRow = {
   userid: string;
@@ -11,4 +20,32 @@ export class MemoryDb {
   messages = new Map<number, Map<number, RawMessage>>();
   profiles = new Map<string, ProfileRow>();
   outbox = new Map<string, OutboxRow>();
+  /** Account-wide settings, keyed by setting key. */
+  accountSettings = new Map<string, SettingRow>();
+  /** Chat-scoped settings, keyed by chat id and then by setting key. */
+  chatSettings = new Map<number, Map<string, SettingRow>>();
+  /** Active tags, keyed by chat id and then by `target\u0000tagKey`. */
+  messageTags = new Map<number, Map<string, MessageTagRow>>();
+  /** Active reactions, keyed by chat id and then by `target\u0000userid\u0000emoji`. */
+  messageReactions = new Map<number, Map<string, MessageReactionRow>>();
+}
+
+/** Composite map key for the tag and reaction maps. `\u0000` cannot occur in a reference. */
+export function clientDataKey(...parts: string[]): string {
+  return parts.join("\u0000");
+}
+
+/** Plain code-unit comparison, matching `ORDER BY` in SQLite (BINARY collation). */
+export function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/** Copies a chat-scoped settings row so callers cannot mutate stored state. */
+export function copyChatSetting(row: ChatSettingRow): ChatSettingRow {
+  return {
+    chatId: row.chatId,
+    key: row.key,
+    value: row.value,
+    updatedAt: row.updatedAt,
+  };
 }

@@ -7,7 +7,10 @@ import { chatRepositoryContract } from "./contracts/chats.contract";
 import { messageRepositoryContract } from "./contracts/messages.contract";
 import { outboxRepositoryContract } from "./contracts/outbox.contract";
 import { profileRepositoryContract } from "./contracts/profiles.contract";
+import { messageReactionRepositoryContract } from "./contracts/reactions.contract";
 import { registryRepositoryContract } from "./contracts/registry.contract";
+import { settingsRepositoryContract } from "./contracts/settings.contract";
+import { messageTagRepositoryContract } from "./contracts/tags.contract";
 
 // The contracts never close what `make` returns; the runner owns the cleanup.
 const openStorages: AccountStorage[] = [];
@@ -26,6 +29,9 @@ chatRepositoryContract("memory", makeStorage);
 messageRepositoryContract("memory", makeStorage);
 outboxRepositoryContract("memory", makeStorage);
 profileRepositoryContract("memory", makeStorage);
+settingsRepositoryContract("memory", makeStorage);
+messageTagRepositoryContract("memory", makeStorage);
+messageReactionRepositoryContract("memory", makeStorage);
 registryRepositoryContract("memory", async () => {
   let nextId = 0;
   return new MemoryRegistryRepository({

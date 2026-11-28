@@ -80,6 +80,61 @@ export type OutboxRow = OutboxInput & {
   createdAt: number;
 };
 
+/** A stored settings value. `value` is a JSON string; `updatedAt` is epoch ms. */
+export type SettingRow = {
+  value: string;
+  updatedAt: number;
+};
+
+/** A chat-scoped settings value, including the chat it belongs to. */
+export type ChatSettingRow = SettingRow & {
+  chatId: number;
+  key: string;
+};
+
+/**
+ * Who wrote a tag or reaction row. All rows of one chat share the same origin:
+ * `local` = written by the user in a foreign chat (device-only), `event` = written by the
+ * envelope projector in a strict chat.
+ */
+export type ClientDataOrigin = "event" | "local";
+
+/**
+ * One active tag of a message. `target` is a message reference (event id or `m<serverId>`),
+ * never an integer message id.
+ */
+export type MessageTagRow = {
+  chatId: number;
+  target: string;
+  tagKey: string;
+  display: string;
+  origin: ClientDataOrigin;
+  updatedAt: number;
+};
+
+/** One active reaction of a message. `userid` is stored lowercase. */
+export type MessageReactionRow = {
+  chatId: number;
+  target: string;
+  userid: string;
+  emoji: string;
+  origin: ClientDataOrigin;
+  updatedAt: number;
+};
+
+/** Input for `replaceForTarget`: the tag key is derived by the caller. */
+export type MessageTagInput = {
+  tagKey: string;
+  display: string;
+};
+
+/** Input for `replaceProjected`: the chat id is the argument, not part of the row. */
+export type ProjectedTagInput = Omit<MessageTagRow, "chatId" | "origin" | "updatedAt">;
+export type ProjectedReactionInput = Omit<
+  MessageReactionRow,
+  "chatId" | "origin" | "updatedAt"
+>;
+
 export type ServerEntry = { id: string; name: string; url: string };
 
 export type AccountEntry = {

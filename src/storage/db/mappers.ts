@@ -1,7 +1,20 @@
-import type { ChatRow, OutboxRow, ProfileRow, RawMessage } from "../types";
 import type {
+  ChatRow,
+  ChatSettingRow,
+  MessageReactionRow,
+  MessageTagRow,
+  OutboxRow,
+  ProfileRow,
+  RawMessage,
+  SettingRow,
+} from "../types";
+import type {
+  accountSettings,
   chatMembers,
+  chatSettings,
   chats,
+  messageReactions,
+  messageTags,
   outbox,
   profiles,
   rawMessages,
@@ -17,6 +30,10 @@ type MemberRowDb = typeof chatMembers.$inferSelect;
 type ProfileRowDb = typeof profiles.$inferSelect;
 type MessageRowDb = typeof rawMessages.$inferSelect;
 type OutboxRowDb = typeof outbox.$inferSelect;
+type AccountSettingRowDb = typeof accountSettings.$inferSelect;
+type ChatSettingRowDb = typeof chatSettings.$inferSelect;
+type MessageTagRowDb = typeof messageTags.$inferSelect;
+type MessageReactionRowDb = typeof messageReactions.$inferSelect;
 
 export function toChatRow(row: ChatRowDb): ChatRow {
   return {
@@ -87,5 +104,42 @@ export function toOutboxRow(row: OutboxRowDb): OutboxRow {
     nextRetryAt: row.nextRetryAt,
     lastError: row.lastError,
     createdAt: row.createdAt,
+  };
+}
+
+export function toSettingRow(row: AccountSettingRowDb): SettingRow {
+  return { value: row.value, updatedAt: row.updatedAt };
+}
+
+export function toChatSettingRow(row: ChatSettingRowDb): ChatSettingRow {
+  return {
+    chatId: row.chatId,
+    key: row.key,
+    value: row.value,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export function toMessageTagRow(row: MessageTagRowDb): MessageTagRow {
+  return {
+    chatId: row.chatId,
+    target: row.target,
+    tagKey: row.tagKey,
+    display: row.display,
+    origin: row.origin,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export function toMessageReactionRow(
+  row: MessageReactionRowDb,
+): MessageReactionRow {
+  return {
+    chatId: row.chatId,
+    target: row.target,
+    userid: row.userid,
+    emoji: row.emoji,
+    origin: row.origin,
+    updatedAt: row.updatedAt,
   };
 }

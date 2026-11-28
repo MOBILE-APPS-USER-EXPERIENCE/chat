@@ -29,6 +29,13 @@
       "when": 1795828553171,
       "tag": "0003_chat_gone_at",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1795881420742,
+      "tag": "0004_local_data_tables",
+      "breakpoints": true
     }
   ]
 }

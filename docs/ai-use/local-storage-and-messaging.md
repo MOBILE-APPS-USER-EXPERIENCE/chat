@@ -89,6 +89,15 @@ iterated on with human feedback; it was not accepted automatically.
 - A wrong zone shifts displayed clocks by a constant but does not change order or grouping.
 - The local cache resets once for a chat whose newest stored message has parseable
   `serverTime` and missing `sentAt`; unparseable time does not cause reset loops.
+- Client-side data (ADR-006) is stored in typed tables instead of AsyncStorage blobs:
+  `account_settings` and `chat_settings` hold scalar values declared in
+  `src/storage/settingsRegistry.ts`, while `message_tags` and `message_reactions` hold one row
+  per active tag or reaction. Every tag and reaction row carries an `origin` of `event` (written
+  by the envelope projector in a strict chat) or `local` (written by the user in a foreign chat,
+  device-only), and all rows of one chat share the same origin. These tables reference
+  `chats(id)` with `ON DELETE CASCADE` and key their message by a text reference (event id or
+  `m<serverId>`) rather than an integer message id, because `resetChat` deletes and re-inserts
+  `raw_messages` and the rows must survive that.
 
 ## Verification and responsibility
 

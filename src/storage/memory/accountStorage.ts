@@ -1,9 +1,15 @@
 import type { AccountStorage, AccountStorageFactory } from "../ports";
 import { MemoryChatRepository } from "./chatRepository";
 import { MemoryDb } from "./memoryStorage";
+import { MemoryMessageReactionRepository } from "./messageReactionRepository";
 import { MemoryMessageRepository } from "./messageRepository";
+import { MemoryMessageTagRepository } from "./messageTagRepository";
 import { MemoryOutboxRepository } from "./outboxRepository";
 import { MemoryProfileRepository } from "./profileRepository";
+import {
+  MemoryAccountSettingsRepository,
+  MemoryChatSettingsRepository,
+} from "./settingsRepository";
 
 function createStorage(db: MemoryDb): AccountStorage {
   return {
@@ -11,6 +17,10 @@ function createStorage(db: MemoryDb): AccountStorage {
     profiles: new MemoryProfileRepository(db),
     messages: new MemoryMessageRepository(db),
     outbox: new MemoryOutboxRepository(db),
+    accountSettings: new MemoryAccountSettingsRepository(db),
+    chatSettings: new MemoryChatSettingsRepository(db),
+    messageTags: new MemoryMessageTagRepository(db),
+    messageReactions: new MemoryMessageReactionRepository(db),
     close: async () => {},
   };
 }

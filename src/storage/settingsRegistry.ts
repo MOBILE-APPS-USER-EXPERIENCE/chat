@@ -1,0 +1,23 @@
+/**
+ * Typed registry of the settings keys (ADR-006 rule 4). Every scalar per-user value is declared
+ * here exactly once, together with its client-data class:
+ *
+ * - `B` personal state (synced later through the personal chat)
+ * - `C` device-only
+ *
+ * The repositories accept only the key types derived from these objects, so a typo or an
+ * undeclared key is a compile error instead of a silently stored row.
+ */
+
+export const ACCOUNT_SETTINGS = {
+  learning_status: { class: "B" },
+} as const;
+
+export const CHAT_SETTINGS = {
+  draft: { class: "C" },
+  mute: { class: "B" },
+  read_marker: { class: "B" },
+} as const;
+
+export type AccountSettingKey = keyof typeof ACCOUNT_SETTINGS;
+export type ChatSettingKey = keyof typeof CHAT_SETTINGS;
