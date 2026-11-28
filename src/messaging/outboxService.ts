@@ -32,6 +32,8 @@ export type OutboxDeps = {
     chatId: number,
     reason: "sent" | "failed" | "discarded",
   ) => void;
+  /** Called after a post fails because the server reports that the chat does not exist. */
+  onChatGone?: (chatId: number) => void | Promise<void>;
   /**
    * Called synchronously right after a row's message was successfully posted and removed from
    * the outbox (never on a send failure, never on a network/invalid-token failure). Lets the
@@ -155,11 +157,12 @@ export class OutboxService {
         return { stop: false, failedInDrain: false }; // discard without writing markFailed()
       const accessDenied = error instanceof AccessDeniedError;
       const networkError = this.deps.isNetworkError(error);
+      const chatGone = error instanceof ChatNotFoundError;
       const message = accessDenied
         ? "access_denied"
         : networkError
           ? "offline"
-        : error instanceof ChatNotFoundError
+        : chatGone
           ? "chat_not_found"
           : describeError(error);
       const attempts = row.attempts + 1;
@@ -170,9 +173,11 @@ export class OutboxService {
       await this.deps.storage.outbox.markFailed(
         row.clientMessageId,
         message,
-        this.deps.now() + delay,
+        chatGone ? Number.MAX_SAFE_INTEGER : this.deps.now() + delay,
       );
       this.notifyRowChanged(row.chatId, "failed");
+      if (chatGone && this.alive())
+        await this.deps.onChatGone?.(row.chatId);
       if (networkError || accessDenied)
         return { stop: true, failedInDrain: true };
       return { stop: false, failedInDrain: true };

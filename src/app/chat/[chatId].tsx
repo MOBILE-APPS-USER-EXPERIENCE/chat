@@ -40,6 +40,7 @@ import {
   type MessageSelection,
 } from "@/utils/format-message-selection";
 import { replyPreview, replyText } from "@/utils/message-reply";
+import { chatAccess } from "@/utils/chat-access";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const GROUP_GAP_MS = 5 * 60 * 1000; // 5 minutes
@@ -194,11 +195,13 @@ function PendingRow({
   row,
   isGroupStart,
   isNewest,
+  isReadOnly,
   onDiscard,
 }: Readonly<{
   row: OutboxRow;
   isGroupStart: boolean;
   isNewest: boolean;
+  isReadOnly: boolean;
   onDiscard: (row: OutboxRow) => void;
 }>) {
   return (
@@ -220,7 +223,7 @@ function PendingRow({
         justify="flex-end"
         mr={-Spacing.two}
       >
-        {row.status === "failed" && (
+        {row.status !== "sending" && (row.status === "failed" || isReadOnly) && (
           <Text color="error" fontSize={12}>
             {describeOutboxError(row.lastError)}
           </Text>
@@ -301,6 +304,14 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   initialTargetId: number | null;
 }>) {
   const { chat } = useChat(chatId);
+  const access = chat === null ? null : chatAccess(chat);
+  const isReadOnly = access !== null && access !== "active";
+  const readOnlyNotice =
+    access === "removed"
+      ? "Du bist nicht mehr Mitglied dieses Chats. Der Verlauf bleibt lesbar."
+      : access === "deleted"
+        ? "Dieser Chat wurde gelöscht. Der Verlauf bleibt lesbar."
+        : null;
   const [targetId, setTargetId] = useState(initialTargetId);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchIndex, setSearchIndex] = useState(0);
@@ -436,6 +447,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
             row={item.row}
             isGroupStart={isGroupStart}
             isNewest={isNewest}
+            isReadOnly={isReadOnly}
             onDiscard={setDiscardRow}
           />
         );
@@ -456,10 +468,10 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
         />
       );
     },
-    [entries, currentUserId, tagsByMessage, activeTargetId, reactions, reactToMessage, startReply],
+    [entries, currentUserId, tagsByMessage, activeTargetId, reactions, reactToMessage, startReply, isReadOnly],
   );
 
-  const canSend = text.trim().length > 0 && !sending;
+  const canSend = !isReadOnly && text.trim().length > 0 && !sending;
   const selectedText = selection ? text.slice(selection.start, selection.end).trim() : "";
   const displayName =
     chat === null
@@ -544,6 +556,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
         showBackButton={true}
         action={
           chat !== null &&
+            access === "active" &&
             chat.role === "owner" &&
             !chat.directchat &&
             chat.id !== 0 ? (
@@ -622,7 +635,11 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
             onEndReachedThreshold={0.5}
           />
         ))}
-      {!searching && <KeyboardAvoidingView behavior="padding">
+      {readOnlyNotice !== null ? (
+        <Text color="textSecondary" px={Spacing.three} py={Spacing.three}>
+          {readOnlyNotice}
+        </Text>
+      ) : !searching && <KeyboardAvoidingView behavior="padding">
         {editingMessageId !== null && (
           <MessageTagEditor key={editingMessageId} initialTags={tagsByMessage?.[editingMessageId] ?? NO_TAGS}
             availableTags={chatTags}

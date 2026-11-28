@@ -32,7 +32,8 @@ Eine Zeile hat einen der Zustände `pending`, `sending` oder `failed`.
 - Bei einem Netzwerkfehler stoppt `drain()` den aktuellen Durchlauf.
 - Beim nächsten Öffnen werden alle Zeilen mit Status `sending` auf `pending` zurückgesetzt. Das schützt nach einem App-Absturz oder Prozessende vor dauerhaftem Blockieren.
 - Der Server liefert keine lokale Idempotenzkorrelation zurück. Wird ein ungewisser oder abgebrochener Versand später erneut gesendet, kann dieselbe Nachricht serverseitig doppelt angenommen werden; ein Duplikat kann nicht automatisch erkannt werden.
-- Eine Zeile kann nur verworfen werden, wenn sie nicht `sending` ist. Nach einem erfolgreichen Verwerfen wird die Warteschlange unmittelbar erneut geflusht. Ein änderbares `Verwerfen`-Element zeigt die UI nur für `failed`-Zeilen an.
+- Eine Zeile kann nur verworfen werden, wenn sie nicht `sending` ist. Nach einem erfolgreichen Verwerfen wird die Warteschlange unmittelbar erneut geflusht. Bei entfernten oder gelöschten Chats zeigt die UI `Verwerfen` für alle nicht gerade gesendeten Outbox-Zeilen; sonst nur für `failed`-Zeilen.
+- Antwortet `postmessage` mit 458, wird die Zeile als `failed` mit `chat_not_found` und `nextRetryAt = Number.MAX_SAFE_INTEGER` gespeichert. Der Chat wird als gelöscht markiert, die Zeile kann verworfen werden und wird nie erneut gesendet; spätere Zeilen desselben Chats bleiben bis dahin blockiert.
 
 Quellen: [src/messaging/outboxService.ts](/src/messaging/outboxService.ts), [src/storage/db/sqliteOutboxRepository.ts](/src/storage/db/sqliteOutboxRepository.ts), [src/messaging/runtime/syncScheduler.ts](/src/messaging/runtime/syncScheduler.ts), [src/app/chat/[chatId].tsx](/src/app/chat/[chatId].tsx).
 
@@ -87,8 +88,9 @@ Quellen: [src/messaging/runtime/syncScheduler.ts](/src/messaging/runtime/syncSch
 - Profile werden höchstens alle 10 Minuten angefragt.
 - Der geöffnete Chat wird in jedem Takt angefordert.
 - Andere beigetretene Chats werden höchstens alle 30 s angefordert.
-- Chats, die aus `getchats` verschwinden, werden höchstens alle 60 s auf ihre Existenz geprüft.
-- Ein gespeicherter Chat wird nur gelöscht, wenn eine Chat-Existenzprüfung oder ein offener Chat eine bestätigte Serverantwort 458 erhält.
+- Chats, die aus `getchats` verschwinden und mindestens eine gespeicherte Nachricht haben, werden höchstens alle 10 Minuten mit `getmessages(fromid = polledUpTo - 1)` geprüft. Eine leere Antwort markiert den Chat als gelöscht; Nachrichten in der Antwort bedeuten, dass der Chat noch lesbar ist und der Nutzer ihn vermutlich verlassen hat.
+- Chats ohne gespeicherte Nachrichten werden nicht geprüft. Bereits als gelöscht markierte Chats werden nicht erneut geprüft. Ein Chat, der in einem späteren `getchats`-Snapshot wieder auftaucht, wird wieder aktiv.
+- Chats werden nie automatisch gelöscht oder gepurgt. Der lokale Verlauf bleibt bei entfernten und gelöschten Chats lesbar; ein Administrator, der die Cursor-Nachricht entfernt hat, kann ohne neuere Nachricht fälschlich als Löschung erkannt werden, was wegen des erhaltenen Verlaufs unkritisch ist.
 - Identische Chat-Snapshots werden nach Merge von Task 9c.1 nicht erneut angewendet; der Code führt dafür einen in-Memory-Vergleich des vorherigen JSON-Snapshots. `Identisch` bedeutet dieselbe JSON-Darstellung des gefetchten Snapshots.
 - Ein Netzwerkfehler beendet den laufenden Zyklus; lokale Daten bleiben erhalten und werden weiterhin angezeigt.
 

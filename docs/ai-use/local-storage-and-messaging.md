@@ -57,6 +57,14 @@ iterated on with human feedback; it was not accepted automatically.
   idempotency key. Retrying an uncertain send can therefore create duplicates.
 - The outbox sends rows per chat in enqueue order, blocking later rows in that
   chat until earlier rows succeed or become retryable; duplicate risk is unchanged.
+- Chats omitted from `getchats` are retained locally and become read-only. When
+  a chat with a stored message cursor returns no messages from the cursor probe,
+  it is marked gone; non-empty replies keep it as a readable chat the user may
+  have left. Present snapshots clear the gone marker, and no chat is purged
+  automatically.
+- A `postmessage` 458 marks its outbox row failed with a far-future retry time,
+  marks the chat gone, and leaves later rows of that chat blocked until the
+  failed row is discarded.
 - Sending is claimed atomically: `markSending` accepts both pending and failed rows,
   returns whether it transitioned a row, and prevents discarded or already-sending
   rows from being posted.

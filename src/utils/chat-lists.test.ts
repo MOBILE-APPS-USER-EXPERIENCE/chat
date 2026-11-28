@@ -18,6 +18,7 @@ function chat(patch: Partial<ChatRow> = {}): ChatRow {
     ownerUserid: "owner",
     firstSeenAt: 1,
     missingSince: null,
+    goneAt: null,
     syncedAt: 1,
     polledUpTo: 0,
     lastPolledAt: null,

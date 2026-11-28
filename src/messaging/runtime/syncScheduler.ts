@@ -413,6 +413,7 @@ export class SyncScheduler {
         });
         return false;
       }
+      const accountStorage = storage;
       const api = this.deps.createSyncApi(state.server);
       const serviceDeps: SyncDeps = {
         api,
@@ -437,6 +438,12 @@ export class SyncScheduler {
         newId: this.deps.newId,
         onRowChanged: (chatId, reason) => {
           if (reason !== "sent") this.deps.events.emitOutbox(chatId);
+        },
+        onChatGone: async (chatId) => {
+          if (!this.isCurrentAccount(accountId, generation)) return;
+          const marked = await accountStorage.chats.markGone(chatId, this.deps.now());
+          if (marked && this.isCurrentAccount(accountId, generation))
+            this.deps.events.emitChats();
         },
         // Shrinks the gap between the optimistic row disappearing and the real message showing
         // up: instead of waiting for the next ~5s cycle, poll this one chat right away. Reuses
@@ -541,7 +548,7 @@ export class SyncScheduler {
   private applyCycleResult(result: CycleResult): void {
     this.setStatus(result.status);
     if (result.status !== "ok") return;
-    if (result.chats === "updated" || result.purged.length > 0)
+    if (result.chats === "updated" || result.gone.length > 0)
       this.deps.events.emitChats();
     for (const entry of result.polled) {
       const pollResult = entry.result;
@@ -552,7 +559,6 @@ export class SyncScheduler {
         this.deps.events.emitMessages(entry.chatId);
       }
     }
-    for (const chatId of result.purged) this.deps.events.emitMessages(chatId);
   }
 
   // ---- status pub/sub ------------------------------------------------------------------------

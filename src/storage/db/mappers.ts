@@ -29,6 +29,7 @@ export function toChatRow(row: ChatRowDb): ChatRow {
     ownerUserid: row.ownerUserid,
     firstSeenAt: row.firstSeenAt,
     missingSince: row.missingSince,
+    goneAt: row.goneAt,
     syncedAt: row.syncedAt,
     polledUpTo: row.polledUpTo,
     lastPolledAt: row.lastPolledAt,

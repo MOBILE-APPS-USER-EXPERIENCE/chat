@@ -85,12 +85,13 @@ describe('account database migrations', () => {
         const chats = columnsOf(sqlite, 'chats');
         expect(chats.map((column) => column.name)).toEqual([
             'id', 'name', 'visibility', 'directchat', 'role', 'joined', 'owner_userid',
-            'first_seen_at', 'missing_since', 'synced_at', 'polled_up_to', 'last_polled_at',
+            'first_seen_at', 'missing_since', 'synced_at', 'polled_up_to', 'last_polled_at', 'gone_at',
         ]);
         const notNull = (table: string, column: string) =>
             columnsOf(sqlite, table).find((entry) => entry.name === column)?.notnull;
         expect(notNull('chats', 'synced_at')).toBe(1);
         expect(notNull('chats', 'owner_userid')).toBe(0);
+        expect(notNull('chats', 'gone_at')).toBe(0);
         expect(notNull('profiles', 'fetched_at')).toBe(1);
         expect(notNull('raw_messages', 'received_at')).toBe(1);
 

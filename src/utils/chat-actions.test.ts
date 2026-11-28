@@ -37,6 +37,7 @@ const chat = (id: number, directchat = false): ChatRow => ({
   ownerUserid: "self",
   firstSeenAt: 1,
   missingSince: null,
+  goneAt: null,
   syncedAt: 1,
   polledUpTo: 0,
   lastPolledAt: null,

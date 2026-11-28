@@ -48,6 +48,7 @@ export class MemoryChatRepository implements ChatRepository {
         ownerUserid: snapshot.ownerUserid,
         firstSeenAt: existing?.firstSeenAt ?? now,
         missingSince: null,
+        goneAt: null,
         syncedAt: now,
         polledUpTo: existing?.polledUpTo ?? 0,
         lastPolledAt: existing?.lastPolledAt ?? null,
@@ -65,6 +66,13 @@ export class MemoryChatRepository implements ChatRepository {
         chat.missingSince = now;
       }
     }
+  }
+
+  async markGone(chatId: number, now: number): Promise<boolean> {
+    const chat = this.db.chats.get(chatId);
+    if (chat === undefined || chat.goneAt !== null) return false;
+    chat.goneAt = now;
+    return true;
   }
 
   async purge(chatId: number) {

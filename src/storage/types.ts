@@ -11,6 +11,7 @@ export type ChatRow = {
   ownerUserid: string | null;
   firstSeenAt: number;
   missingSince: number | null;
+  goneAt: number | null;
   syncedAt: number;
   polledUpTo: number;
   lastPolledAt: number | null;

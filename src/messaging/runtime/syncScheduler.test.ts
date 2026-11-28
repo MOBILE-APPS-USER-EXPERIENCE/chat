@@ -2,7 +2,7 @@
 import { MemoryAccountStorageFactory } from "../../storage/memory";
 import type { AccountStorage } from "../../storage/ports";
 import { FakeNetworkError, FakeSyncApi, isFakeNetworkError, snap } from "../__tests__/fakes";
-import { InvalidTokenError } from "../errors";
+import { ChatNotFoundError, InvalidTokenError } from "../errors";
 import type { ForegroundSignal } from "./foregroundSignal";
 import { StorageEvents } from "./storageEvents";
 import { SyncScheduler, type SessionLike } from "./syncScheduler";
@@ -301,7 +301,7 @@ describe("SyncScheduler", () => {
     scheduler.stop();
   });
 
-  test('emits emitChats only on chats: "updated" or purges, never on a failed chats fetch alone', async () => {
+  test('emits emitChats on chat updates or gone transitions, never on a failed chats fetch alone', async () => {
     const { session, scheduler, api, events } = setup();
     const chatsListener = jest.fn();
     events.subscribeChats(chatsListener);
@@ -481,6 +481,36 @@ describe("SyncScheduler", () => {
     ]);
     expect(await storage.outbox.listByChat(1)).toEqual([]);
     expect(outboxListener).toHaveBeenCalled();
+    scheduler.stop();
+  });
+
+  test("marks a chat gone and emits chats when postMessage returns 458", async () => {
+    const { session, scheduler, factory, api, events } = setup(60_000);
+    const storage = await factory.open("acc1");
+    await storage.chats.applySnapshot([snap(1)], Date.now());
+    api.chats = [snap(1)];
+    api.messages.set(1, []);
+    api.failWith("postMessage", new ChatNotFoundError(), { chatId: 1 });
+    const chatsListener = jest.fn();
+    events.subscribeChats(chatsListener);
+
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush(80);
+    chatsListener.mockClear();
+
+    await scheduler.enqueueMessage(1, "message to deleted chat");
+    await flush(80);
+
+    expect(await storage.chats.get(1)).toMatchObject({ goneAt: expect.any(Number) });
+    expect(await storage.outbox.listByChat(1)).toMatchObject([
+      {
+        status: "failed",
+        lastError: "chat_not_found",
+        nextRetryAt: Number.MAX_SAFE_INTEGER,
+      },
+    ]);
+    expect(chatsListener).toHaveBeenCalledTimes(1);
     scheduler.stop();
   });
 
@@ -786,7 +816,7 @@ describe("SyncScheduler", () => {
         chats: "unchanged",
         profiles: "skipped",
         polled: [],
-        purged: [],
+        gone: [],
         errors: [],
       });
     const drainSpy = jest.spyOn(OutboxService.prototype, "drain");

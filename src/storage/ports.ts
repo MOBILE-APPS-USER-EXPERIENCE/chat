@@ -91,6 +91,8 @@ export interface ChatRepository {
   listMembers(chatId: number): Promise<{ userid: string; role: MemberRole }[]>;
   /** Atomically applies a snapshot without deleting omitted chats. */
   applySnapshot(chats: ChatSnapshot[], now: number): Promise<void>;
+  /** Marks a known chat gone once; returns true only when this call changed it. */
+  markGone(chatId: number, now: number): Promise<boolean>;
   /** Deletes a chat and all chat-scoped rows, or does nothing when unknown. */
   purge(chatId: number): Promise<void>;
 }

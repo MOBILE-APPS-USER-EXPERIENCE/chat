@@ -17,6 +17,7 @@ const chat = (id: number, firstSeenAt: number): ChatRow => ({
   ownerUserid: null,
   firstSeenAt,
   missingSince: null,
+  goneAt: null,
   syncedAt: firstSeenAt,
   polledUpTo: 0,
   lastPolledAt: null,

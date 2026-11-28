@@ -18,6 +18,7 @@ import { useSyncStatus } from "@/hooks/use-sync-status";
 import { useSession } from "@/session";
 import type { ChatRow, RawMessage } from "@/storage/types";
 import { chatDisplayName } from "@/utils/chat-actions";
+import { chatAccess } from "@/utils/chat-access";
 import {
   formatChatListTime,
   previewText,
@@ -44,6 +45,13 @@ function ChatListItem({
     profiles,
     selfUserid,
   });
+  const access = chatAccess(chat);
+  const accessLabel =
+    access === "removed"
+      ? "Nicht mehr Mitglied"
+      : access === "deleted"
+        ? "Gelöscht"
+        : null;
   return (
     <Button
       variant={"quiet"}
@@ -83,6 +91,12 @@ function ChatListItem({
               )}
             </Text>
           </XStack>
+
+          {accessLabel !== null && (
+            <Text color="textSecondary" fontSize={12}>
+              {accessLabel}
+            </Text>
+          )}
 
           <Text
             fontWeight="400"

@@ -21,7 +21,7 @@ export function chatRepositoryContract(name: string, make: () => Promise<Account
             }], 110);
             await storage.chats.applySnapshot([{ ...snapshot(1), name: 'Updated', members: [{ userid: 'new', role: 'owner' }] }], 200);
             const chat = await storage.chats.get(1);
-            expect(chat).toMatchObject({ name: 'Updated', firstSeenAt: 100, polledUpTo: 8, lastPolledAt: 110, syncedAt: 200, missingSince: null });
+            expect(chat).toMatchObject({ name: 'Updated', firstSeenAt: 100, polledUpTo: 8, lastPolledAt: 110, syncedAt: 200, missingSince: null, goneAt: null });
             expect(await storage.chats.listMembers(1)).toEqual([{ userid: 'new', role: 'owner' }]);
             expect((await storage.chats.get(2))?.missingSince).toBe(200);
             await storage.chats.applySnapshot([], 300);
@@ -47,6 +47,29 @@ export function chatRepositoryContract(name: string, make: () => Promise<Account
             expect(await storage.messages.get(1, 1)).toBeNull();
             expect(await storage.chats.get(2)).not.toBeNull();
             expect(await storage.messages.get(2, 2)).not.toBeNull();
+        });
+
+        it('marks chats gone once, preserves chat data, and clears gone state on a present snapshot', async () => {
+            await storage.chats.applySnapshot([snapshot(1), snapshot(2)], 100);
+            await storage.messages.appendBatch(1, [{
+                id: 1, userid: 'u', userNick: null, userFullname: null, userHash: null,
+                sentAt: null, serverTime: null, important: false, text: 'keep', photoId: null, fileId: null, position: null,
+            }], 110);
+
+            expect(await storage.chats.markGone(1, 200)).toBe(true);
+            expect(await storage.chats.markGone(1, 300)).toBe(false);
+            expect(await storage.chats.markGone(99, 300)).toBe(false);
+            expect(await storage.chats.get(1)).toMatchObject({ goneAt: 200 });
+            expect((await storage.messages.get(1, 1))?.text).toBe('keep');
+
+            await storage.chats.purge(2);
+            expect(await storage.chats.get(1)).toMatchObject({ goneAt: 200 });
+            expect(await storage.chats.listMembers(1)).toEqual([{ userid: 'u1', role: 'member' }]);
+            expect((await storage.messages.get(1, 1))?.text).toBe('keep');
+
+            await storage.chats.applySnapshot([snapshot(1)], 400);
+            expect(await storage.chats.get(1)).toMatchObject({ goneAt: null, missingSince: null });
+            expect((await storage.messages.get(1, 1))?.text).toBe('keep');
         });
 
         it('returns copies and isolates stored state from caller mutations', async () => {

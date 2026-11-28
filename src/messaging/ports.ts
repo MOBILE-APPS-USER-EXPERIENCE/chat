@@ -25,7 +25,7 @@ export type SyncConfig = {
 
 export const DEFAULT_SYNC_CONFIG: SyncConfig = {
   profilesIntervalMs: 10 * 60_000,
-  missingCheckIntervalMs: 60_000,
+  missingCheckIntervalMs: 10 * 60_000,
   otherChatsIntervalMs: 30_000,
 };
 
@@ -45,7 +45,7 @@ export type PollResult =
   | { status: "skipped" } // unknown chat or not joined
   | { status: "ok"; inserted: number }
   | { status: "reset"; inserted: number } // content mismatch, local copy rebuilt
-  | { status: "chat_not_found" } // 458: the caller decides about purge
+  | { status: "chat_not_found" } // 458: the local chat remains readable
   | { status: "aborted" }; // isCurrent() turned false, nothing was written
 
 export type SyncErrorInfo = { chatId: number | null; message: string };
@@ -54,7 +54,7 @@ export type CycleDetails = {
   chats: "updated" | "unchanged" | "failed";
   profiles: "skipped" | "updated" | "conflict" | "failed";
   polled: { chatId: number; result: PollResult }[];
-  purged: number[];
+  gone: number[];
   errors: SyncErrorInfo[];
 };
 

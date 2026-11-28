@@ -1,7 +1,11 @@
 /** @jest-environment node */
 import { MemoryAccountStorageFactory } from "../../storage/memory";
 import type { AccountStorage } from "../../storage/ports";
-import { AccessDeniedError, InvalidTokenError } from "../errors";
+import {
+  AccessDeniedError,
+  ChatNotFoundError,
+  InvalidTokenError,
+} from "../errors";
 import { OutboxService, type OutboxDeps } from "../outboxService";
 import {
   FakeNetworkError,
@@ -98,6 +102,32 @@ describe("OutboxService", () => {
     });
     expect(row?.nextRetryAt).toBeGreaterThan(now);
     expect(rowChanged).toEqual([1]);
+  });
+
+  it("marks a 458 row failed forever, notifies chat-gone, blocks later rows, and allows discard", async () => {
+    api.failWith("postMessage", new ChatNotFoundError(), { chatId: 1 });
+    const onChatGone = jest.fn();
+    const service = createService(api, { onChatGone });
+    await service.enqueue(1, "deleted chat");
+    await service.enqueue(1, "later row");
+    await service.enqueue(2, "other chat");
+
+    await service.drain();
+
+    const [failed] = await storage.outbox.listByChat(1);
+    expect(failed).toMatchObject({
+      status: "failed",
+      attempts: 1,
+      lastError: "chat_not_found",
+      nextRetryAt: Number.MAX_SAFE_INTEGER,
+    });
+    expect(onChatGone).toHaveBeenCalledWith(1);
+    expect(api.callsOf("postMessage").map((call) => call.chatId)).toEqual([1, 2]);
+    expect((await storage.outbox.listByChat(1))[1]?.status).toBe("pending");
+    expect(await service.discard(failed!.clientMessageId)).toBe(true);
+    expect((await storage.outbox.listByChat(1)).map((row) => row.text)).toEqual([
+      "later row",
+    ]);
   });
 
   it("retries a due failed row and removes it on success", async () => {
