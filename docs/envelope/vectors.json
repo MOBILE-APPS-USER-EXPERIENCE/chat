@@ -64,20 +64,17 @@
       }
     },
     {
-      "name": "tags.set with legacy reference",
-      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNSIsInR5cGUiOiJ0YWdzLnNldCIsInBheWxvYWQiOnsiY2hhdElkIjo3LCJ0YXJnZXQiOiJtNDIiLCJ0YWdzIjpbIlByb2pla3QgQSIsIlByw7xmdW5nIl19fQ",
+      "name": "tag with legacy reference",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNSIsInR5cGUiOiJ0YWciLCJwYXlsb2FkIjp7InRhcmdldCI6Im00MiIsInRhZyI6IlByb2pla3QgQSIsImFjdGl2ZSI6dHJ1ZX19",
       "expect": {
         "ok": true,
         "event": {
           "id": "0b6e1c0e-0000-4000-8000-000000000005",
-          "type": "tags.set",
+          "type": "tag",
           "payload": {
-            "chatId": 7,
             "target": "m42",
-            "tags": [
-              "Projekt A",
-              "Prüfung"
-            ]
+            "tag": "Projekt A",
+            "active": true
           }
         }
       }
@@ -363,6 +360,54 @@
       "name": "header JSON is an array",
       "text": "[cc1.W10] Name",
       "expect": null
+    },
+    {
+      "name": "display name of 100 characters",
+      "text": "[cc1.eyJraW5kIjoiZ3JvdXAifQ] aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expect": {
+        "display": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "header": {
+          "kind": "group",
+          "moderation": false
+        }
+      }
+    },
+    {
+      "name": "display name of 101 characters",
+      "text": "[cc1.eyJraW5kIjoiZ3JvdXAifQ] aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expect": null
+    },
+    {
+      "name": "display name containing <",
+      "text": "[cc1.eyJraW5kIjoiZ3JvdXAifQ] a<b",
+      "expect": null
+    },
+    {
+      "name": "display name containing >",
+      "text": "[cc1.eyJraW5kIjoiZ3JvdXAifQ] a>b",
+      "expect": null
+    },
+    {
+      "name": "display name is validated untrimmed",
+      "text": "[cc1.eyJraW5kIjoiZ3JvdXAifQ]  A",
+      "expect": {
+        "display": " A",
+        "header": {
+          "kind": "group",
+          "moderation": false
+        }
+      }
+    },
+    {
+      "name": "moderation is true only for the boolean true",
+      "text": "[cc1.eyJraW5kIjoiZ3JvdXAiLCJtb2RlcmF0aW9uIjoieWVzIn0] Lerngruppe",
+      "expect": {
+        "display": "Lerngruppe",
+        "header": {
+          "kind": "group",
+          "moderation": false
+        }
+      }
     }
   ]
 }

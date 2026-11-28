@@ -72,6 +72,17 @@ export class RequestGate {
     return this.blockedUntilValue;
   }
 
+  /**
+   * Clears the block, the backoff index and the probe flag, e.g. after the gate token changed.
+   * Queued entries stay queued. A probe that was already running is not cancelled: if it fails,
+   * it re-blocks the gate.
+   */
+  reset(): void {
+    this.blockedUntilValue = null;
+    this.backoffIndex = 0;
+    this.probeInFlight = false;
+  }
+
   private async processQueue(): Promise<void> {
     if (this.processing) return;
     this.processing = true;
@@ -98,7 +109,7 @@ export class RequestGate {
       this.lastStartedAt = this.now();
       started = true;
       const result = await fn();
-      if (isProbe) this.clearBlock();
+      if (isProbe) this.reset();
       return result;
     } catch (error) {
       if (started && error instanceof AccessDeniedError) {
@@ -126,12 +137,6 @@ export class RequestGate {
     if (step === undefined) throw new Error("RequestGate backoff step is missing");
     this.blockedUntilValue = this.now() + step;
     this.backoffIndex = Math.min(this.backoffIndex + 1, this.backoffMs.length - 1);
-    this.probeInFlight = false;
-  }
-
-  private clearBlock(): void {
-    this.blockedUntilValue = null;
-    this.backoffIndex = 0;
     this.probeInFlight = false;
   }
 

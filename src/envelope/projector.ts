@@ -272,6 +272,10 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
     const event = entry.event;
     const author = rowAuthor(row);
     const participation = participationAt(author, row.serverId);
+    if (header?.kind === "personal" && event.type !== "preference.set") {
+      counters.rejected += 1;
+      continue;
+    }
     if (event.type === "chat.upgrade") continue;
     if (event.type === "preference.set" && header?.kind !== "personal") continue;
     if (

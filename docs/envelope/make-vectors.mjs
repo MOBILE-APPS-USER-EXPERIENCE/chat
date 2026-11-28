@@ -68,9 +68,11 @@ export function decode(text) {
     return { ok: true, event: { id: value.id, type: value.type, payload } };
 }
 
+const validDisplay = (d) => d.length >= 2 && d.length <= 100 && !/[<>]/.test(d);
+
 export function parseHeader(name) {
     const match = HEADER.exec(name);
-    if (!match || match[2].trim().length < 2) return null;
+    if (!match || !validDisplay(match[2])) return null;
     const body = decodeBody(match[1]);
     if (!body.ok) return null;
     const header = body.value;
@@ -95,7 +97,7 @@ valid("message with characters servers mangle", {
 });
 valid("message reply", { id: id(3), type: "message", payload: { text: "ok", replyTo: { eventId: id(1), quote: "hello" } } });
 valid("reaction", { id: id(4), type: "reaction", payload: { target: id(1), emoji: "👍", active: true } });
-valid("tags.set with legacy reference", { id: id(5), type: "tags.set", payload: { chatId: 7, target: "m42", tags: ["Projekt A", "Prüfung"] } });
+valid("tag with legacy reference", { id: id(5), type: "tag", payload: { target: "m42", tag: "Projekt A", active: true } });
 valid("joined without payload", { id: id(6), type: "joined" });
 valid("unknown fields are kept in the payload, the envelope ignores extras", { id: id(7), type: "future.type", payload: { anything: [1, 2, { deep: true }] } });
 
@@ -150,6 +152,18 @@ hdr("display name too short", `[${header({ kind: "group" })}] A`, null);
 hdr("empty display name", `[${header({ kind: "group" })}] `, null);
 hdr("broken base64", "[cc1.e] Name", null);
 hdr("header JSON is an array", `[${header([])}] Name`, null);
+hdr("display name of 100 characters", `[${header({ kind: "group" })}] ${"a".repeat(100)}`, {
+    display: "a".repeat(100), header: { kind: "group", moderation: false },
+});
+hdr("display name of 101 characters", `[${header({ kind: "group" })}] ${"a".repeat(101)}`, null);
+hdr("display name containing <", `[${header({ kind: "group" })}] a<b`, null);
+hdr("display name containing >", `[${header({ kind: "group" })}] a>b`, null);
+hdr("display name is validated untrimmed", `[${header({ kind: "group" })}]  A`, {
+    display: " A", header: { kind: "group", moderation: false },
+});
+hdr("moderation is true only for the boolean true", `[${header({ kind: "group", moderation: "yes" })}] Lerngruppe`, {
+    display: "Lerngruppe", header: { kind: "group", moderation: false },
+});
 
 // Self-check: every hand-written expectation must match the reference codec (order-independent).
 for (const c of [...cases.events, ...cases.invalid]) {

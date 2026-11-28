@@ -62,10 +62,12 @@ This file is for AI agents **and** humans. Humans own every line that lands in t
 - `src/components/` – reusable UI (e.g. `confirm-dialog.tsx`)
 - `src/config/layout.ts` – `Spacing` scale
 - `src/messaging/` – polling, outbox, sync runtime and foreground scheduling
+- `src/envelope/` – pure codec, header, projector; imports nothing outside itself
 - `src/hooks/`, `src/utils/` – hooks and helpers
 - `src/components/auth/` – authentication UI components
 - `src/tamagui.config.ts` – theme and tokens
 - `docs/adr/` – decisions; `docs/ai-use/` – documentation of AI-assisted design work
+- `docs/envelope/` – reference codec (`make-vectors.mjs`) and golden vectors (`vectors.json`)
 - `docs/offline-behaviour.md` – offline reads, outbox, sync, storage and manual test matrix
 - `export_issues.md` – snapshot of the backlog. The issue tracker is the source of truth.
 
@@ -137,9 +139,9 @@ sub-groups, write-protected (broadcast) chats, or push. Backlog items for these 
 **client-side conventions**, not enforced rules (see comments in `export_issues.md`).
 
 - Never present such a feature as secure or enforced in code, comments or UI text.
-- The **envelope format** (structured events inside `text`) is **not defined yet**.
-  Do not invent one. It needs an ADR with the next free ADR number in `docs/adr/`
-  written by the team first.
+- The **envelope format** (structured events inside `text`) is defined in `docs/envelope-v1.md`
+  and ADR-007 (golden vectors in `docs/envelope/vectors.json`). Do not change the wire format
+  without an ADR. Events are conventions, never enforced.
 - Reference the issue number in your summary and commit message.
 - Real push notifications are not possible with this API. Do not add push libraries.
 
@@ -180,6 +182,7 @@ Code, identifiers, comments, commit messages and docs are English. Exceptions: U
 - `components/auth/server-field.tsx`: hardcoded `rgba(0, 0, 0, 0.5)` overlay
 - `(tabs)/_layout.tsx`: inline `tabBarStyle` and `sceneStyle` objects
 - `components/auth/auth-screen.tsx`: inline `style={{ flex: 1 }}` on `KeyboardAvoidingView`
+- `src/global.css`: hard-coded `#24765c` focus outline and the unused `#chat-search-box` rules
 
 ## Summary format for every task
 

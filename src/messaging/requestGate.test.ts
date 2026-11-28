@@ -184,4 +184,67 @@ describe("RequestGate", () => {
       clock.set(gate.retryAt() ?? 0);
     }
   });
+
+  it("reset after a block makes the next run() call execute immediately", async () => {
+    const clock = fakeClock();
+    const gate = new RequestGate({ now: clock.now, sleep: clock.sleep });
+    await expect(
+      gate.run(async () => {
+        throw new AccessDeniedError();
+      }),
+    ).rejects.toBeInstanceOf(AccessDeniedError);
+    expect(gate.isBlocked()).toBe(true);
+
+    gate.reset();
+
+    const startedAt = clock.now();
+    const call = jest.fn(async () => "ran");
+    await expect(gate.run(call)).resolves.toBe("ran");
+    expect(call).toHaveBeenCalledTimes(1);
+    // Only the rate slot is awaited, never the backoff step.
+    expect(clock.now() - startedAt).toBeLessThan(ACCESS_DENIED_BACKOFF_MS[0]);
+    expect(gate.isBlocked()).toBe(false);
+    expect(gate.retryAt()).toBeNull();
+  });
+
+  it("starts again at the first backoff step after a reset", async () => {
+    const clock = fakeClock();
+    const gate = new RequestGate({ now: clock.now, sleep: clock.sleep });
+    for (const delay of ACCESS_DENIED_BACKOFF_MS.slice(0, 2)) {
+      await expect(
+        gate.run(async () => {
+          throw new AccessDeniedError();
+        }),
+      ).rejects.toBeInstanceOf(AccessDeniedError);
+      expect(gate.retryAt()).toBe(clock.now() + delay);
+      clock.set(gate.retryAt() ?? 0);
+    }
+
+    gate.reset();
+    await expect(
+      gate.run(async () => {
+        throw new AccessDeniedError();
+      }),
+    ).rejects.toBeInstanceOf(AccessDeniedError);
+
+    expect(gate.retryAt()).toBe(clock.now() + ACCESS_DENIED_BACKOFF_MS[0]);
+  });
+
+  it("reset on an unblocked gate is a no-op", async () => {
+    const clock = fakeClock();
+    const gate = new RequestGate({ now: clock.now, sleep: clock.sleep });
+    await gate.run(async () => undefined);
+
+    gate.reset();
+
+    expect(gate.isBlocked()).toBe(false);
+    expect(gate.retryAt()).toBeNull();
+    await expect(gate.run(async () => "still runs")).resolves.toBe("still runs");
+    await expect(
+      gate.run(async () => {
+        throw new AccessDeniedError();
+      }),
+    ).rejects.toBeInstanceOf(AccessDeniedError);
+    expect(gate.retryAt()).toBe(clock.now() + ACCESS_DENIED_BACKOFF_MS[0]);
+  });
 });

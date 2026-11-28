@@ -102,7 +102,7 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 | `edit` | `target: Reference`, `text` (1..8000) | target is a message row with lower id | author equals the target's author | Replaces the shown text. The highest server id wins. Ignored after a delete. |
 | `delete` | `target: Reference` | target is a message row with lower id | author equals the target's author, or author is the owner and the header has `moderation: true` | Hides the target. Final. |
 | `reaction` | `target: Reference`, `emoji` (1..16), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, author, emoji)`. The last event wins. |
-| `tag` | `target: Reference`, `tag` (1..40 after normalisation), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, tag key)`. The last event wins. At most 20 active tags per target; an activation that would exceed the limit is rejected and counted as `rejected`. |
+| `tag` | `target: Reference`, `tag` (1..40 after normalisation), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, tag key)`. The last event wins. At most 20 active tags per target; an activation that would exceed the limit is rejected and counted as `rejected`. The `moderation` header flag never affects tags: any participant may add or remove any tag. |
 | `joined`, `left` | none | | none (see 6.2) | Opens or closes a membership interval of the author. |
 | `chat.rename` | `name` (2..100 after trim) | | author is the owner | Display-name override. The last one wins. |
 | `chat.upgrade` | `kind`, optional `moderation` | chat without header, section 3 | author is the owner | Makes the chat strict. |
@@ -111,8 +111,9 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 Reserved and treated as unknown: `read`, `pin`, `broadcast`, `role.*`, `registry.*`, `avatar`,
 `thread.*`. Unknown types are valid envelopes. They are hidden and counted.
 
-In a `personal` chat only `preference.set` is interpreted. In all other chats `preference.set` is
-ignored silently and is not counted as `rejected`. Drafts are never events.
+In a `personal` chat only `preference.set` is interpreted. In a personal chat every other known
+event type is hidden and counted as rejected. In all other chats `preference.set` is ignored
+silently and is not counted as `rejected`. Drafts are never events.
 
 ## 5. Sending rules
 

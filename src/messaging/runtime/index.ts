@@ -18,6 +18,11 @@ import { RequestGate } from "../requestGate";
 export const storageEvents = new StorageEvents();
 const requestGate = new RequestGate();
 
+// A new gate token invalidates the backoff: the next request may run immediately. The runtime
+// lives as long as the app, so the unsubscribe function is deliberately not kept.
+// const unsubscribeAccessTokens = session.subscribeAccessTokens(() => requestGate.reset());
+session.subscribeAccessTokens(() => requestGate.reset());
+
 export const syncRuntime = new SyncScheduler({
   session,
   openAccountStorage: (accountId) => accountStorage.open(accountId),

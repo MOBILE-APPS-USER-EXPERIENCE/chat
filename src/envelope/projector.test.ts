@@ -326,6 +326,41 @@ describe("projectChat membership, visibility, and metadata", () => {
     expect(ignoredOutsidePersonal.counters.rejected).toBe(0);
   });
 
+  test("personal chats interpret only preference.set and reject every other known event", () => {
+    const personal = {
+      ...input([]).chat,
+      name: buildChatName("Cloud-Sync", { kind: "personal", moderation: false }),
+    };
+    const rows = [
+      row(1, owner, wire(1, "message", { text: "hello" })),
+      row(2, owner, wire(2, "reaction", { target: "m1", emoji: "👍", active: true })),
+      row(3, owner, wire(3, "tag", { target: "m1", tag: "Projekt A", active: true })),
+      row(4, owner, wire(4, "joined")),
+      row(5, owner, wire(5, "preference.set", { key: "mute", value: true })),
+    ];
+    const result = projectChat(input(rows, { chat: personal }));
+
+    expect(result.timeline).toEqual([]);
+    expect(result.reactions).toEqual({});
+    expect(result.tags).toEqual({});
+    expect(result.preferences).toEqual({ mute: { "": true } });
+    expect(result.counters.rejected).toBe(4);
+    expect(result.counters.unknownType).toBe(0);
+  });
+
+  test("personal chats still count unknown types as unknownType", () => {
+    const personal = {
+      ...input([]).chat,
+      name: buildChatName("Cloud-Sync", { kind: "personal", moderation: false }),
+    };
+    const result = projectChat(input([row(1, owner, wire(1, "future.type", { a: 1 }))], { chat: personal }));
+
+    expect(result.timeline).toEqual([]);
+    expect(result.counters).toEqual({
+      undecodable: 0, newerVersion: 0, unknownType: 1, rejected: 0, duplicates: 0,
+    });
+  });
+
   test("projection is deterministic and does not mutate its input", () => {
     const source = strict([
       row(2, outsider, "plain outsider"),
