@@ -39,8 +39,10 @@ JSON object:
 
 Encoder: keys in the order `id`, `type`, `payload`, no whitespace, `payload` omitted when empty.
 Decoder: the whole text is at most 48,000 characters. Strict alphabet, length mod 4 is not 1,
-canonical trailing bits, fatal UTF-8, JSON object. Unknown fields are ignored. `ccN.` with N not 1
-is "newer version" and never interpreted. Decode failures are reported with one of:
+canonical trailing bits, fatal UTF-8, JSON object. Unknown fields are ignored, on the envelope and
+on known payloads alike: only the fields listed in section 4 are read, and extra fields never
+invalidate a payload. `ccN.` with N not 1 is "newer version" and never interpreted. Decode failures
+are reported with one of:
 `not_cc1`, `newer_version`, `too_long`, `bad_base64`, `bad_utf8`, `bad_json`, `not_object`,
 `bad_id`, `bad_type`, `bad_payload`.
 
@@ -58,6 +60,18 @@ A chat created by our client has the name `[cc1.<base64url JSON>] <display name>
 name has 2 to 100 characters and contains neither `<` nor `>`. Parsed with
 `^\[cc1\.([A-Za-z0-9_-]+)\] ([\s\S]+)$`. The header is authentic by construction: only the creator
 sets a chat name, and the creator is the owner.
+
+Header validation is strict, and a name that fails any rule is not a header at all (the chat stays
+foreign, see modes below):
+
+- The captured display name is validated as captured, without trimming: 2 to 100 characters, and
+  neither `<` nor `>`.
+- The base64url body is decoded with the same rules as the envelope body (section 2): strict
+  alphabet, length mod 4 is not 1, canonical trailing bits, fatal UTF-8.
+- The decoded JSON must be an object with a `kind` of `group`, `direct`, `personal` or `system`.
+  `moderation` is `true` only when it is the boolean `true`; any other value, including a missing
+  one, means false. Extra fields are ignored.
+- A `ccN.` prefix with N not 1 is not a header.
 
 Consistency: kind `direct` requires the server flag `directchat`; `group`, `personal` and
 `system` require it to be false. A mismatch makes the header invalid.
@@ -79,7 +93,8 @@ the chat and reports an error.
 
 ## 4. Event types
 
-"Participant at row n" is defined in section 6.2. Strings are counted in UTF-16 units.
+"Participant at row n" is defined in section 6.2. Strings are counted in UTF-16 units. Only the
+fields listed below are read; extra fields on a known payload are ignored and never make it invalid.
 
 | Type | Payload | Valid when | Authority | Effect |
 |---|---|---|---|---|
@@ -87,7 +102,7 @@ the chat and reports an error.
 | `edit` | `target: Reference`, `text` (1..8000) | target is a message row with lower id | author equals the target's author | Replaces the shown text. The highest server id wins. Ignored after a delete. |
 | `delete` | `target: Reference` | target is a message row with lower id | author equals the target's author, or author is the owner and the header has `moderation: true` | Hides the target. Final. |
 | `reaction` | `target: Reference`, `emoji` (1..16), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, author, emoji)`. The last event wins. |
-| `tag` | `target: Reference`, `tag` (1..40 after normalisation), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, tag key)`. The last event wins. At most 20 active tags per target. |
+| `tag` | `target: Reference`, `tag` (1..40 after normalisation), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, tag key)`. The last event wins. At most 20 active tags per target; an activation that would exceed the limit is rejected and counted as `rejected`. |
 | `joined`, `left` | none | | none (see 6.2) | Opens or closes a membership interval of the author. |
 | `chat.rename` | `name` (2..100 after trim) | | author is the owner | Display-name override. The last one wins. |
 | `chat.upgrade` | `kind`, optional `moderation` | chat without header, section 3 | author is the owner | Makes the chat strict. |
@@ -97,7 +112,7 @@ Reserved and treated as unknown: `read`, `pin`, `broadcast`, `role.*`, `registry
 `thread.*`. Unknown types are valid envelopes. They are hidden and counted.
 
 In a `personal` chat only `preference.set` is interpreted. In all other chats `preference.set` is
-ignored. Drafts are never events.
+ignored silently and is not counted as `rejected`. Drafts are never events.
 
 ## 5. Sending rules
 
@@ -138,7 +153,8 @@ current owner and members, from `getchats`, invited users excluded); `selfUserid
    resolves to the plain or legacy row n. A reference must point to a lower server id than the
    referencing row. Otherwise the event is rejected.
 5. Compute membership intervals, then apply events in ascending order. Authority failures are
-   hidden and counted as `rejected`.
+   hidden and counted as `rejected`. A `preference.set` outside a personal chat is the exception:
+   it is ignored silently and not counted.
 6. Output: the timeline, reaction and tag state, the display name, `counters`, and for the personal
    chat the preference map.
 
@@ -146,6 +162,8 @@ current owner and members, from `getchats`, invited users excluded); `selfUserid
 
 - `joined` opens an interval for its author if none is open. `left` closes the open interval.
   Duplicates and orphan `left` events are ignored. A user can rejoin.
+- An interval includes both its `joined` row and its `left` row: it covers every row n with
+  `joined <= n <= left`, and an open interval covers every row from `joined` on.
 - An author is a **participant at row n** if the author is the owner, or is in `participants`
   (verified), or has an interval containing n (unverified).
 

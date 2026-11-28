@@ -141,11 +141,36 @@ sub-groups, write-protected (broadcast) chats, or push. Backlog items for these 
 - Reference the issue number in your summary and commit message.
 - Real push notifications are not possible with this API. Do not add push libraries.
 
+## Client data (read before storing anything locally)
+
+Server-less features (tags, reactions, drafts, settings, profile metadata) must not invent
+storage. Follow ADR-006:
+
+1. Declare the class in the PR: A log-derived (envelope projection), B personal state,
+   C device-only, D secret/registry.
+2. Persist only through a repository port in `src/storage` (memory + SQLite + contract test).
+   Never import AsyncStorage, localStorage, SecureStore, expo-sqlite or drizzle outside `src/storage`.
+3. Scalar per-user values go to the settings tables with a typed registry entry; relational or
+   queried data gets a typed table. No new KV keys for per-account data.
+4. Data keyed by chat or message id must be removed with the chat (cascade) and with the account.
+   Tables keyed by message reference `chats(id)`, never `raw_messages`.
+5. UI reads through hooks that subscribe to `StorageEvents`. No store singletons in screens.
+6. Never describe such a feature as shared, secure or enforced.
+7. Do not define an envelope format yourself: docs/envelope-v1.md and ADR-007 are the source.
+
+Ask before adding a table, a settings key or a KV key.
+
+## Language
+
+Code, identifiers, comments, commit messages and docs are English. Exceptions: UI strings
+(German) and README.md.
+
 ## Testing
 
 - Jest is set up (`npm test`, `jest-expo` preset, tests live next to the code as `*.test.ts`).
   Do not add another framework without asking.
 - Pure logic (parsing, formatting, envelopes) must have unit tests.
+- `src/__tests__/architecture.test.ts` enforces ADR-006 as a ratchet: new violations fail, fixed ones must be removed from its lists and from eslint.config.js.
 
 ## Known deviations (do not copy these)
 
@@ -153,8 +178,6 @@ sub-groups, write-protected (broadcast) chats, or push. Backlog items for these 
 - `components/auth/server-field.tsx`: hardcoded `rgba(0, 0, 0, 0.5)` overlay
 - `(tabs)/_layout.tsx`: inline `tabBarStyle` and `sceneStyle` objects
 - `components/auth/auth-screen.tsx`: inline `style={{ flex: 1 }}` on `KeyboardAvoidingView`
-- `login.tsx` / `register.tsx`: `KeyboardAvoidingView` with inline `style`; placeholder `onSubmitEditing={() => undefined}`
-- `profile.tsx`: `logout()` / `deregister()` not awaited, placeholder "test" button
 
 ## Summary format for every task
 

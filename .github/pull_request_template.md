@@ -16,3 +16,4 @@
 
 ## Docs
 - [ ] ADR / `docs/ai-use/` updated if a decision was made (or n/a)
+- [ ] Client data: class (A/B/C/D), registry entry or table, contract test, removed on chat purge and account removal (or n/a)
