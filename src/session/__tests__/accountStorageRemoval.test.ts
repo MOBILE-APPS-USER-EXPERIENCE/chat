@@ -45,7 +45,7 @@ function setup() {
         registry, secrets, kv,
         authApi: new FakeAuthApi(),
         setActiveContext: () => undefined,
-        headersForServer: (url) => ({ 'X-Test': url }),
+        buildAccessHeaders: (token): Record<string, string> => (token === null ? {} : { 'X-Test': token }),
         now: () => 5000,
         onAccountRemoved: (id) => manager.destroy(id),
     });

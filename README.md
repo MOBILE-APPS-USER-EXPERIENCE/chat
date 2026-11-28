@@ -36,6 +36,18 @@ nicht.
 Die API-Spezifikation liegt in `docs/openapi.yaml`. Das PHP-Backend ist nicht Teil
 dieses Repositories.
 
+## Zugangstoken
+
+Der HSE-Server ist durch ein Apache-Gate geschützt, das bei jeder Anfrage den
+Header `X-Access-Token` erwartet. Fehlt das Token oder ist es falsch, antwortet
+das Gate mit einer HTML-Seite und HTTP 403 – dieselbe Antwort wie bei einem
+überschrittenen Anfragelimit. Das Token wird deshalb einmal pro Server in der App
+eingetragen (Anmeldebildschirm oder Profil) und im SecretStore gespeichert; es
+gehört zum Server, nicht zum Konto, und bleibt nach Logout und Löschen des
+Kontos erhalten. Für die lokale Entwicklung kann es in `.env.development.local`
+vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
+`npx expo start` gelesen und landet nicht im Produktions-Export.
+
 ## Implementierte Funktionen
 
 - Anmeldung und Registrierung.

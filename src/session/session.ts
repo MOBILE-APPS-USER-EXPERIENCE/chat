@@ -5,7 +5,7 @@ import * as authService from '../api/authService';
 import { keyValueStore, messageReactionsStore, messageTagsStore, registry, secretStore } from '../storage';
 import { accountStorage } from '../storage/accountStorage';
 import type { AuthApi } from './ports';
-import { headersForServer } from './serverHeaders';
+import { buildAccessHeaders, devAccessToken } from './serverHeaders';
 import { SessionService } from './sessionService';
 
 const LEGACY_KEYS = ['chat.token', 'chat.adminKey', 'chat.baseUrl'];
@@ -30,7 +30,9 @@ export const session = new SessionService({
     kv: keyValueStore,
     authApi,
     setActiveContext,
-    headersForServer,
+    buildAccessHeaders,
+    // Development prefill only; a production export drops it (see serverHeaders.ts).
+    defaultAccessToken: () => devAccessToken(),
     now: Date.now,
     // Users have to log in again after the update; old plain-text values are removed.
     legacyCleanup: () => AsyncStorage.multiRemove(LEGACY_KEYS),

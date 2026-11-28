@@ -11,6 +11,7 @@ import { Plus } from "@/components/icons";
 import { config } from "@/config/config";
 import { Spacing } from "@/config/layout";
 import { useChatMembers } from "@/hooks/use-chat-members";
+import { useAccessTokenState } from "@/hooks/use-access-token-state";
 import { useChatPreviews } from "@/hooks/use-chat-previews";
 import { useChats } from "@/hooks/use-chats";
 import { useProfiles } from "@/hooks/use-profiles";
@@ -183,6 +184,9 @@ export default function Index() {
   const session = useSession();
   const selfUserid =
     session.status === "signed_in" ? session.account.userid : "";
+  const accessTokenState = useAccessTokenState(
+    session.status === "signed_in" ? session.server.id : null,
+  );
   const sortedChats = useMemo(
     () => sortChatsByActivity(chats, previews.latestByChat),
     [chats, previews.latestByChat],
@@ -207,7 +211,9 @@ export default function Index() {
       <YStack flex={1} gap={Spacing.two} pt={Spacing.two}>
         {syncStatus.status === "access_denied" && (
           <Text color="error">
-            Zugriff verweigert (Zugangstoken oder Anfragelimit). Die App versucht es später erneut.
+            {accessTokenState === "missing"
+              ? "Zugangstoken fehlt. Bitte im Profil eintragen."
+              : "Zugriff verweigert (Zugangstoken oder Anfragelimit). Die App versucht es später erneut."}
           </Text>
         )}
         <MessageSearchInput value={searchQuery} onChange={setSearchQuery} />

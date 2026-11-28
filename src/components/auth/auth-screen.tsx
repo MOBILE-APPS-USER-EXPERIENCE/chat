@@ -22,6 +22,8 @@ type Props = {
   submitLabel: string;
   isSubmitting: boolean;
   error?: string;
+  /** Short notice above the form, e.g. a missing access token. */
+  hint?: string;
   onSubmit: () => void;
   switchLabel: string;
   switchHref: Href;
@@ -34,6 +36,7 @@ export function AuthScreen({
   submitLabel,
   isSubmitting,
   error,
+  hint,
   onSubmit,
   switchLabel,
   switchHref,
@@ -57,6 +60,12 @@ export function AuthScreen({
               <Text color="textSecondary" mb={Spacing.two}>
                 {subtitle}
               </Text>
+
+              {!!hint && (
+                <Text color="error" fontSize={14}>
+                  {hint}
+                </Text>
+              )}
 
               {children}
 

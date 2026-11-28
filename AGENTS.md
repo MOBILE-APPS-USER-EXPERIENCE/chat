@@ -36,7 +36,9 @@ This file is for AI agents **and** humans. Humans own every line that lands in t
   status codes (451–469), no WebSocket and no push. The app polls (5 s).
   Details: `docs/ai-use/api-services.md`.
 - Server selection: explicit, no failover. The user picks a server; both defaults are seeded into
-  the registry on first start. The `X-Access-Token` header is only sent to the default server.
+  the registry on first start. The `X-Access-Token` gate token is entered per server by the user
+  and stored in the `SecretStore` under `SecretKeys.accessToken(serverId)`; it belongs to the
+  server, survives logout/deregister, and is never read from `EXPO_PUBLIC_*` outside `__DEV__`.
 - Secrets (token, admin key) live in the `SecretStore` (`src/storage/secret/`), never in AsyncStorage.
   The registry holds only non-secret data.
 - Language: UI strings are German; identifiers, comments and commit messages are English.

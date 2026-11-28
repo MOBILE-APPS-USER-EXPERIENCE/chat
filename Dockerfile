@@ -8,10 +8,6 @@ RUN apk add --no-cache python3 make g++
 
 WORKDIR /app
 
-# Optional: Backend-URL zur Build-Zeit überschreiben (wird von Expo inline gebacken)
-ARG EXPO_PUBLIC_CHAT_API_URL
-ENV EXPO_PUBLIC_CHAT_API_URL=${EXPO_PUBLIC_CHAT_API_URL}
-
 # Abhängigkeiten zuerst kopieren, um den Layer-Cache zu nutzen
 COPY package.json package-lock.json ./
 RUN npm ci

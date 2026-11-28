@@ -1,12 +1,13 @@
 /** @jest-environment node */
 
-import { ApiError, NetworkError } from "@/api/apiClient";
+import { ApiError, INVALID_RESPONSE_MESSAGE, NetworkError } from "@/api/apiClient";
 import {
   AccessDeniedError,
   ChatActionRejectedError,
 } from "@/messaging/errors";
 
 import type { ChatRow, ProfileRow } from "@/storage/types";
+import { ACCESS_DENIED_MESSAGE } from "./auth-error";
 import {
   chatDisplayName,
   describeChatActionError,
@@ -144,6 +145,12 @@ describe("describeChatActionError", () => {
     expect(describeChatActionError(new AccessDeniedError())).toBe(
       "Zugriff verweigert",
     );
+  });
+
+  it("falls through to the auth describer for the HTML 403 of the gate", () => {
+    expect(
+      describeChatActionError(new ApiError(403, INVALID_RESPONSE_MESSAGE)),
+    ).toBe(ACCESS_DENIED_MESSAGE);
   });
 
   it("maps required chat action codes and network errors", () => {

@@ -23,6 +23,8 @@ export interface SecretStore {
 export const SecretKeys = {
   token: (accountId: string) => `token.${accountId}`,
   adminKey: (accountId: string) => `adminKey.${accountId}`,
+  /** The gate token of a server. It belongs to the server, not to an account. */
+  accessToken: (serverId: string) => `accessToken.${serverId}`,
 };
 
 export interface KeyValueStore {
