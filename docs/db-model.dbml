@@ -74,7 +74,8 @@ Table chats {
   joined boolean [not null]
   owner_userid text [note: 'null for main chat / deleted owner. Soft ref to profiles.userid. stored lowercase; the mapper lowercases userids before they reach a repository']
   first_seen_at integer [not null, note: 'local, also used as invite time (#17), unreliable']
-  missing_since integer [note: 'first time getchats omitted it; purge only after getmessages confirms 458']
+  missing_since integer [note: 'first time getchats omitted it; chat stays readable while absent']
+  gone_at integer [note: 'confirmed deleted; chat stays readable and is never automatically purged']
   synced_at integer [not null]
   polled_up_to integer [not null, default: 0, note: 'highest stored message id; poll with fromid = max(polled_up_to - 1, 0)']
   last_polled_at integer [null]
@@ -144,16 +145,41 @@ Table outbox {
   Note: 'Row is deleted after postmessage returns 200. On app start reset sending -> pending (rare duplicate possible).'
 }
 
-Table local_user_data {
-  chat_id integer [not null]
-  scope text [not null, note: 'draft | mute | read_marker']
-  key text [not null, default: '']
-  value text
+// Replaces local_user_data. Scalar last-writer-wins registers only.
+Table account_settings {
+  key text [pk, note: 'learning_status | ...; typed in the scope registry']
+  value text [not null, note: 'JSON, validated on read']
+  updated_at integer [not null]
+}
 
+Table chat_settings {
+  chat_id integer [not null]
+  key text [not null, note: 'draft | mute | read_marker']
+  value text [not null]
+  updated_at integer [not null]
+  indexes { (chat_id, key) [pk] }
+}
+
+// Relation rows. One row per (message, tag). The tag is a plain string; there is no tags table.
+Table message_tags {
+  chat_id integer [not null]
+  message_id integer [not null, note: 'no FK to raw_messages: resetChat re-inserts messages']
+  tag text [not null]
+  updated_at integer [not null]
   indexes {
-    (chat_id, scope, key) [pk]
+    (chat_id, message_id, tag) [pk]
+    (chat_id, tag)
   }
-  Note: 'Per-device state, never shared. Unread count = raw_messages with id > read_marker.'
+}
+
+// userid is the reactor. Only the own userid is written until the envelope exists.
+Table message_reactions {
+  chat_id integer [not null]
+  message_id integer [not null]
+  userid text [not null]
+  emoji text [not null]
+  updated_at integer [not null]
+  indexes { (chat_id, message_id, userid) [pk] }
 }
 
 Table attachments {
@@ -177,7 +203,10 @@ Table attachments {
 Ref: chat_members.chat_id > chats.id [delete: cascade]
 Ref: raw_messages.chat_id > chats.id [delete: cascade]
 Ref: outbox.chat_id > chats.id [delete: cascade]
-Ref: local_user_data.chat_id > chats.id [delete: cascade]
+
+Ref: chat_settings.chat_id > chats.id [delete: cascade]
+Ref: message_tags.chat_id > chats.id [delete: cascade]
+Ref: message_reactions.chat_id > chats.id [delete: cascade]
 
 // Soft refs (no FK constraint in SQL, rows may legitimately be missing):
 // chats.owner_userid, chat_members.userid, raw_messages.userid -> profiles.userid

@@ -52,6 +52,7 @@ export const chats = sqliteTable(
     ownerUserid: text("owner_userid"),
     firstSeenAt: integer("first_seen_at").notNull(),
     missingSince: integer("missing_since"),
+    goneAt: integer("gone_at"),
     syncedAt: integer("synced_at").notNull(),
     polledUpTo: integer("polled_up_to").notNull().default(0),
     lastPolledAt: integer("last_polled_at"),

@@ -61,6 +61,7 @@ export type CycleDetails = {
 export type CycleResult =
   | ({ status: "ok" } & CycleDetails)
   | { status: "offline" }
+  | { status: "access_denied" }
   | { status: "invalid_token" }
   | { status: "aborted" };
 
@@ -71,6 +72,7 @@ export type ChatRefreshResult =
   | "unchanged"
   | "failed"
   | "offline"
+  | "access_denied"
   | "invalid_token"
   | "aborted";
 

@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { MemoryAccountStorageFactory } from "../../storage/memory";
 import type { AccountStorage } from "../../storage/ports";
-import { InvalidTokenError } from "../errors";
+import { AccessDeniedError, InvalidTokenError } from "../errors";
 import { OutboxService, type OutboxDeps } from "../outboxService";
 import {
   FakeNetworkError,
@@ -178,6 +178,40 @@ describe("OutboxService", () => {
     expect(row).toMatchObject({ status: "failed", lastError: "offline" });
     expect(invalidTokenCalls).toBe(0);
     expect(sentChats).toEqual([]);
+  });
+
+  it("returns early without touching rows while access is blocked", async () => {
+    const service = createService(api, { isAccessBlocked: () => true });
+    await service.enqueue(1, "hello");
+
+    await service.drain();
+
+    expect(api.callsOf("postMessage")).toEqual([]);
+    expect((await storage.outbox.listByChat(1))[0]).toMatchObject({
+      status: "pending",
+    });
+  });
+
+  it("marks access-denied sends failed and stops before attempting other chats", async () => {
+    api.failWith("postMessage", new AccessDeniedError());
+    const service = createService();
+    await service.enqueue(1, "first");
+    await service.enqueue(2, "second");
+
+    await service.drain();
+
+    const [first] = await storage.outbox.listByChat(1);
+    const [second] = await storage.outbox.listByChat(2);
+    expect(first).toMatchObject({
+      status: "failed",
+      attempts: 1,
+      lastError: "access_denied",
+      nextRetryAt: now + 2000,
+    });
+    expect(second).toMatchObject({ status: "pending", attempts: 0 });
+    expect(api.callsOf("postMessage")).toHaveLength(1);
+    expect(rowChanged).toEqual([1]);
+    expect(invalidTokenCalls).toBe(0);
   });
 
   it("stops the whole drain after the first network error", async () => {

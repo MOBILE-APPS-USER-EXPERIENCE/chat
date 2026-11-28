@@ -1,16 +1,11 @@
-import { router, useLocalSearchParams } from "expo-router";
 import type { TamaguiElement } from "@tamagui/web";
+import { router, useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView } from "react-native";
 import { Button, isWeb, Spinner, Text, TextArea, XStack, YStack } from "tamagui";
 
 import ConfirmDialog from "@/components/confirm-dialog";
 import Header from "@/components/header";
-import MessageMarkdown from "@/components/message-markdown";
-import MessageOptionsButton from "@/components/message-options-button";
-import MessageReactionPicker, { reactionLabel } from "@/components/message-reaction-picker";
-import { MessageTagEditor, MessageTagFilter } from "@/components/message-tag-controls";
-import { ChatSearchNavigation, MessageSearchInput } from "@/components/message-search";
 import {
   Check,
   ClockFading,
@@ -19,12 +14,17 @@ import {
   SendHorizontal,
   UserPlus,
 } from "@/components/icons";
+import MessageMarkdown from "@/components/message-markdown";
+import MessageOptionsButton from "@/components/message-options-button";
+import MessageReactionPicker, { reactionLabel } from "@/components/message-reaction-picker";
+import { ChatSearchNavigation, MessageSearchInput } from "@/components/message-search";
+import { MessageTagEditor, MessageTagFilter } from "@/components/message-tag-controls";
 import { Spacing } from "@/config/layout";
 import { useChat } from "@/hooks/use-chat";
 import { useChatMembers } from "@/hooks/use-chat-members";
+import { useMessageSearch } from "@/hooks/use-message-search";
 import { useMessageSwipe } from "@/hooks/use-message-swipe";
 import { useMessages, useTaggedMessages } from "@/hooks/use-messages";
-import { useMessageSearch } from "@/hooks/use-message-search";
 import { useOutbox } from "@/hooks/use-outbox";
 import { useProfiles } from "@/hooks/use-profiles";
 import { useSession } from "@/session/useSession";
@@ -34,12 +34,12 @@ import type { ChatMessageTags } from "@/storage/messageTags";
 import type { OutboxRow, RawMessage } from "@/storage/types";
 import { chatDisplayName } from "@/utils/chat-actions";
 import { formatClock } from "@/utils/format-date-times";
-import { replyPreview, replyText } from "@/utils/message-reply";
 import {
   formatMessageSelection,
   type MessageFormat,
   type MessageSelection,
 } from "@/utils/format-message-selection";
+import { replyPreview, replyText } from "@/utils/message-reply";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const GROUP_GAP_MS = 5 * 60 * 1000; // 5 minutes
@@ -165,17 +165,19 @@ const MessageRow = memo(function MessageRow({
       <XStack
         gap={Spacing.two}
         items="center"
-        justify="flex-end"
+        justify="space-between"
         mr={-Spacing.two}
       >
-        <Text color="textSecondary" fontSize={11} self="flex-end">
-          {formatClock(message.sentAt ?? message.receivedAt)}
-        </Text>
-        {isOwn && <Check color="textSecondary" size={12} />}
         {onEditTags && (
           <MessageOptionsButton messageId={message.id} onEditTags={() => onEditTags(message.id)}
             reaction={reaction} onReact={(emoji) => onReact(message.id, emoji)} onReply={reply} />
         )}
+        <XStack gap={Spacing.two} items="center" justify="flex-end">
+          <Text color="textSecondary" fontSize={11} self="flex-end">
+            {formatClock(message.sentAt ?? message.receivedAt)}
+          </Text>
+          {isOwn && <Check color="textSecondary" size={12} />}
+        </XStack>
       </XStack>
     </Bubble>
   );
@@ -183,6 +185,7 @@ const MessageRow = memo(function MessageRow({
 
 function describeOutboxError(lastError: string | null): string {
   if (lastError === "offline") return "Keine Verbindung";
+  if (lastError === "access_denied") return "Zugriff verweigert";
   if (lastError === "chat_not_found") return "Chat nicht mehr verfügbar";
   return "Senden fehlgeschlagen";
 }
@@ -371,11 +374,11 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
     const combined: ListEntry[] = taggedIds !== null
       ? (taggedResult?.messages ?? []).map((message) => ({ kind: "message", message }))
       : [
-          ...(activeTargetId === null ? [...pending] : [])
-            .reverse()
-            .map((row): ListEntry => ({ kind: "pending", row })),
-          ...messages.map((message): ListEntry => ({ kind: "message", message })),
-        ];
+        ...(activeTargetId === null ? [...pending] : [])
+          .reverse()
+          .map((row): ListEntry => ({ kind: "pending", row })),
+        ...messages.map((message): ListEntry => ({ kind: "message", message })),
+      ];
 
     const withSeparators: ListEntry[] = [];
 
@@ -588,32 +591,37 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           <Spinner size="large" color="accent" />
         </YStack>
       ) : (
-        <FlatList
-          key={activeTargetId ?? "latest"}
-          data={entries}
-          keyExtractor={(entry) =>
-            entry.kind === "day"
-              ? `day-${entry.text}`
-              : entry.kind === "message"
-                ? `m-${entry.message.id}`
-                : `p-${entry.row.clientMessageId}`
-          }
-          renderItem={renderItem}
-          ListEmptyComponent={taggedIds === null ? undefined : (
-            <Text color={taggedResult?.error ? "error" : "textSecondary"} px={Spacing.three} py={Spacing.two}>
-              {taggedResult?.error ? "Markierte Nachrichten konnten nicht geladen werden." : "Keine gespeicherten Nachrichten mit diesem Tag."}
-            </Text>
-          )}
-          inverted
-          // `entries` is newest-first; `inverted` renders index 0 at the bottom (newest), so the
-          // list's "end" (its last data item) is the oldest loaded message, rendered at the top —
-          // exactly where more history should be fetched from.
-          onEndReached={() => {
-            if (taggedIds === null) void loadOlder();
-          }}
-          onEndReachedThreshold={0.5}
-        />
-      )}
+        entries.length === 0 ? (
+          <YStack flex={1} items="center" justify="center">
+            <Text color="textSecondary">Keine Nachrichten</Text>
+          </YStack>
+        ) : (
+          <FlatList
+            key={activeTargetId ?? "latest"}
+            data={entries}
+            keyExtractor={(entry) =>
+              entry.kind === "day"
+                ? `day-${entry.text}`
+                : entry.kind === "message"
+                  ? `m-${entry.message.id}`
+                  : `p-${entry.row.clientMessageId}`
+            }
+            renderItem={renderItem}
+            ListEmptyComponent={taggedIds === null ? undefined : (
+              <Text color={taggedResult?.error ? "error" : "textSecondary"} px={Spacing.three} py={Spacing.two}>
+                {taggedResult?.error ? "Markierte Nachrichten konnten nicht geladen werden." : "Keine gespeicherten Nachrichten mit diesem Tag."}
+              </Text>
+            )}
+            inverted
+            // `entries` is newest-first; `inverted` renders index 0 at the bottom (newest), so the
+            // list's "end" (its last data item) is the oldest loaded message, rendered at the top —
+            // exactly where more history should be fetched from.
+            onEndReached={() => {
+              if (taggedIds === null) void loadOlder();
+            }}
+            onEndReachedThreshold={0.5}
+          />
+        ))}
       {!searching && <KeyboardAvoidingView behavior="padding">
         {editingMessageId !== null && (
           <MessageTagEditor key={editingMessageId} initialTags={tagsByMessage?.[editingMessageId] ?? NO_TAGS}

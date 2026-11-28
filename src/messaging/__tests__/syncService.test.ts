@@ -4,7 +4,7 @@ import { openTestDatabase } from '../../storage/__tests__/sqliteTestDb';
 import { createSqliteAccountStorage } from '../../storage/db/sqliteAccountStorage';
 import { MemoryAccountStorageFactory } from '../../storage/memory';
 import type { AccountStorage } from '../../storage/ports';
-import { InvalidTokenError } from '../errors';
+import { AccessDeniedError, InvalidTokenError } from '../errors';
 import type { CycleDetails, CycleResult, SyncConfig } from '../ports';
 import { DEFAULT_SYNC_CONFIG } from '../ports';
 import { SyncService } from '../syncService';
@@ -314,6 +314,27 @@ describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
         await expect(h.service.runCycle()).resolves.toEqual({ status: 'offline' });
         expect(await h.storage.chats.list()).toEqual([]);
         expect(h.onInvalidToken).not.toHaveBeenCalled();
+    });
+
+    it('returns access_denied without invalid-token handling or storage writes', async () => {
+        const h = await harness(makeStorage);
+        h.api.failWith('getChats', new AccessDeniedError());
+
+        await expect(h.service.runCycle()).resolves.toEqual({ status: 'access_denied' });
+
+        expect(h.onInvalidToken).not.toHaveBeenCalled();
+        expect(h.api.calls.map(call => call.method)).toEqual(['getChats']);
+        expect(await h.storage.chats.list()).toEqual([]);
+    });
+
+    it('returns access_denied from refreshChats without invalid-token handling', async () => {
+        const h = await harness(makeStorage);
+        h.api.failWith('getChats', new AccessDeniedError());
+
+        await expect(h.service.refreshChats()).resolves.toBe('access_denied');
+
+        expect(h.onInvalidToken).not.toHaveBeenCalled();
+        expect(await h.storage.chats.list()).toEqual([]);
     });
 
     it('returns offline when a poll hits a network error', async () => {

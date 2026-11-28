@@ -758,7 +758,7 @@ describe("SyncScheduler", () => {
     scheduler.stop();
   });
 
-  test.each(["invalid_token", "offline", "aborted"] as const)(
+  test.each(["invalid_token", "offline", "access_denied", "aborted"] as const)(
     "does not drain the outbox after a %s cycle result",
     async (status) => {
       const { session, scheduler } = setup();
@@ -775,6 +775,35 @@ describe("SyncScheduler", () => {
       scheduler.stop();
     },
   );
+
+  test("reports access_denied, skips draining, then recovers after a successful cycle", async () => {
+    jest.useFakeTimers();
+    const { session, scheduler } = setup(5000);
+    jest.spyOn(SyncService.prototype, "runCycle")
+      .mockResolvedValueOnce({ status: "access_denied" } as never)
+      .mockResolvedValue({
+        status: "ok",
+        chats: "unchanged",
+        profiles: "skipped",
+        polled: [],
+        purged: [],
+        errors: [],
+      });
+    const drainSpy = jest.spyOn(OutboxService.prototype, "drain");
+
+    scheduler.start();
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    await flush(80);
+
+    expect(scheduler.getStatus().status).toBe("access_denied");
+    expect(drainSpy).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(5000);
+
+    expect(scheduler.getStatus().status).toBe("ok");
+    expect(drainSpy).toHaveBeenCalledTimes(1);
+    scheduler.stop();
+  });
 
   test("a stale drain of a previous account does not post or block the new account", async () => {
     const { session, scheduler, factory, api, openCalls } = setup(60_000);

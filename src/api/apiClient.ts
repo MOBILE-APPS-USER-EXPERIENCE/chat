@@ -44,7 +44,7 @@ type Params = Record<string, string | number | boolean | undefined>;
 type StatusResponse = { status: 'ok' | 'error'; message?: string; code: number; };
 type BodyOptions = Pick<RequestOptions, 'context' | 'timeoutMs'>;
 
-const INVALID_RESPONSE = 'Invalid server response';
+export const INVALID_RESPONSE_MESSAGE = 'Invalid server response';
 export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 export const DEFAULT_BINARY_TIMEOUT_MS = 60_000;
 
@@ -128,10 +128,10 @@ async function readJson(response: Response): Promise<StatusResponse> {
     try {
         parsed = JSON.parse(text);
     } catch {
-        throw new ApiError(response.status, INVALID_RESPONSE);
+        throw new ApiError(response.status, INVALID_RESPONSE_MESSAGE);
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        throw new ApiError(response.status, INVALID_RESPONSE);
+        throw new ApiError(response.status, INVALID_RESPONSE_MESSAGE);
     }
     return parsed as StatusResponse;
 }

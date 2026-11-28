@@ -1,5 +1,8 @@
 import { ApiError, NetworkError } from "@/api/apiClient";
-import { ChatActionRejectedError } from "@/messaging/errors";
+import {
+  AccessDeniedError,
+  ChatActionRejectedError,
+} from "@/messaging/errors";
 
 import { describeAuthError } from "./auth-error";
 import type { ChatRow, ProfileRow } from "@/storage/types";
@@ -134,6 +137,8 @@ export function describeChatActionError(
   error: unknown,
   context: "create" | "invite" | "join" | "reject" = "invite",
 ): string {
+  if (error instanceof AccessDeniedError)
+    return "Zugriff verweigert";
   if (error instanceof ApiError) {
     if (error.code === 462)
       return "Der Name ist zu kurz (mindestens 2 Zeichen).";

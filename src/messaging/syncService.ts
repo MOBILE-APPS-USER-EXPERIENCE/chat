@@ -1,12 +1,12 @@
 import type { ChatRow } from '../storage/types';
-import { ChatNotFoundError, InvalidTokenError } from './errors';
+import { AccessDeniedError, ChatNotFoundError, InvalidTokenError } from './errors';
 import { pollChat } from './pollChat';
 import type {
     ChatRefreshResult, CycleDetails, CycleOptions, CycleResult, PollResult, SyncConfig, SyncDeps, SyncErrorInfo,
 } from './ports';
 import { DEFAULT_SYNC_CONFIG } from './ports';
 
-type StopReason = 'offline' | 'invalid_token' | 'aborted';
+type StopReason = 'offline' | 'access_denied' | 'invalid_token' | 'aborted';
 type Attempt<T> = { ok: true; value: T } | { ok: false };
 
 /** Internal signal that ends the running cycle. */
@@ -101,6 +101,7 @@ export class SyncService {
                 this.deps.onInvalidToken?.();
                 return 'invalid_token';
             }
+            if (error.reason === 'access_denied') return 'access_denied';
             if (error.reason === 'offline') return 'offline';
             return 'aborted';
         }
@@ -131,6 +132,7 @@ export class SyncService {
                 this.deps.onInvalidToken?.();
                 return { status: 'invalid_token' };
             }
+            if (error.reason === 'access_denied') return { status: 'access_denied' };
             if (error.reason === 'offline') return { status: 'offline' };
             return { status: 'aborted' };
         }
@@ -300,6 +302,7 @@ export class SyncService {
         } catch (error) {
             if (error instanceof CycleStop) throw error;
             if (error instanceof InvalidTokenError) throw new CycleStop('invalid_token');
+            if (error instanceof AccessDeniedError) throw new CycleStop('access_denied');
             if (this.deps.isNetworkError(error)) throw new CycleStop('offline');
             errors.push({ chatId, message: describeError(error) });
             return { ok: false };

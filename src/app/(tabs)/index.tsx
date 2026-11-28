@@ -14,6 +14,7 @@ import { useChatMembers } from "@/hooks/use-chat-members";
 import { useChatPreviews } from "@/hooks/use-chat-previews";
 import { useChats } from "@/hooks/use-chats";
 import { useProfiles } from "@/hooks/use-profiles";
+import { useSyncStatus } from "@/hooks/use-sync-status";
 import { useSession } from "@/session";
 import type { ChatRow, RawMessage } from "@/storage/types";
 import { chatDisplayName } from "@/utils/chat-actions";
@@ -162,6 +163,7 @@ export default function Index() {
   const { chats, loading } = useChats({ joined: true });
   const previews = useChatPreviews();
   const { profiles } = useProfiles();
+  const syncStatus = useSyncStatus();
   const [nowMs, setNowMs] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const session = useSession();
@@ -189,6 +191,11 @@ export default function Index() {
       />
 
       <YStack flex={1} gap={Spacing.two} pt={Spacing.two}>
+        {syncStatus.status === "access_denied" && (
+          <Text color="error">
+            Zugriff verweigert (Zugangstoken oder Anfragelimit). Die App versucht es später erneut.
+          </Text>
+        )}
         <MessageSearchInput value={searchQuery} onChange={setSearchQuery} />
         {searchQuery.trim() ? (
           <MessageSearchResults accountId={session.status === "signed_in" ? session.account.id : undefined}

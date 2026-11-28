@@ -36,6 +36,8 @@ AI-assisted work included:
 - Implementing step 9b/9c chat actions and invitations: group/direct creation,
   inviting, public browsing/joining and invite accept/reject; chat snapshots
   and invitations are read from local storage, while actions remain network calls.
+- Adding a shared FIFO request gate for sync, chat actions and outbox sends, capped at three request starts per second.
+  HTTP 403 responses with the generic invalid-response message trigger an escalating probe backoff and an `access_denied` sync status; login, logout and ping remain ungated.
 - Implementing time display: server wall-clock `time` is converted to epoch
   `sentAt` through a per-server zone map, with a local 12/24-hour clock formatter.
 

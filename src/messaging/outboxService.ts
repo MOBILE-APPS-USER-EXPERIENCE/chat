@@ -1,6 +1,10 @@
 import type { AccountStorage } from "../storage/ports";
 import type { OutboxRow } from "../storage/types";
-import { ChatNotFoundError, InvalidTokenError } from "./errors";
+import {
+  AccessDeniedError,
+  ChatNotFoundError,
+  InvalidTokenError,
+} from "./errors";
 import type { SyncApi } from "./ports";
 
 function describeError(error: unknown): string {
@@ -15,6 +19,7 @@ export type OutboxDeps = {
   isCurrent: () => boolean;
   /** Keeps the service free of `src/api` imports, same as `SyncDeps.isNetworkError`. */
   isNetworkError: (error: unknown) => boolean;
+  isAccessBlocked?: () => boolean;
   onInvalidToken?: () => void;
   /** Generates the local id for a newly enqueued row. Never `Date.now()`/random inside this class. */
   newId: () => string;
@@ -94,7 +99,7 @@ export class OutboxService {
 
   /** Sends every due row, oldest first, one at a time. Never throws for ordinary send failures. */
   async drain(): Promise<void> {
-    if (!this.alive()) return;
+    if (!this.alive() || this.deps.isAccessBlocked?.()) return;
     const due = await this.deps.storage.outbox.listDue(this.deps.now());
     const blockedChatIds = new Set(
       await this.deps.storage.outbox.listBlockedChatIds(this.deps.now()),
@@ -148,8 +153,12 @@ export class OutboxService {
       }
       if (!this.alive())
         return { stop: false, failedInDrain: false }; // discard without writing markFailed()
-      const message = this.deps.isNetworkError(error)
-        ? "offline"
+      const accessDenied = error instanceof AccessDeniedError;
+      const networkError = this.deps.isNetworkError(error);
+      const message = accessDenied
+        ? "access_denied"
+        : networkError
+          ? "offline"
         : error instanceof ChatNotFoundError
           ? "chat_not_found"
           : describeError(error);
@@ -164,7 +173,7 @@ export class OutboxService {
         this.deps.now() + delay,
       );
       this.notifyRowChanged(row.chatId, "failed");
-      if (this.deps.isNetworkError(error))
+      if (networkError || accessDenied)
         return { stop: true, failedInDrain: true };
       return { stop: false, failedInDrain: true };
     }

@@ -78,6 +78,10 @@ Quellen: [src/messaging/runtime/syncScheduler.ts](/src/messaging/runtime/syncSch
 
 ## Sync-Takt und Offline-Lesen
 
+- Alle Sync-, Chat-Aktions- und Outbox-Anfragen teilen einen FIFO-Request-Gate mit höchstens 3 Starts pro Sekunde; Login, Logout und `ping` bleiben ungated.
+- Bei einem HTTP-403 mit der generischen Meldung `Invalid server response` wird der Sync-Status `access_denied`; der Gate blockiert weitere Anfragen zunächst 60 s und probiert danach genau eine Anfrage. Wiederholte Ablehnungen verlängern die Wartezeit auf 120 s, 240 s und höchstens 300 s; nach einem erfolgreichen Probeversuch wird der Backoff zurückgesetzt.
+- Während des Backoffs wird kein weiterer Netzwerkaufruf gestartet. Sync-Ticks laufen im normalen Takt weiter, schlagen aber am Gate sofort fehl; die Outbox wird während der Blockade nicht geleert und eine beim Senden abgelehnte Zeile wird mit linearer Wiederholungszeit als `access_denied` markiert.
+- Die Chatliste zeigt bei `access_denied` einen Hinweis zu Token oder Anfragelimit. Da derselbe HTML-403 für beide Ursachen verwendet wird, kann die App sie nicht unterscheiden.
 - Während die App im Vordergrund ist, läuft alle 5 s ein Sync-Takt.
 - In jedem Takt wird zuerst die Chatliste angefordert.
 - Profile werden höchstens alle 10 Minuten angefragt.

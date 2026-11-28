@@ -1,7 +1,10 @@
 /** @jest-environment node */
 
 import { ApiError, NetworkError } from "@/api/apiClient";
-import { ChatActionRejectedError } from "@/messaging/errors";
+import {
+  AccessDeniedError,
+  ChatActionRejectedError,
+} from "@/messaging/errors";
 
 import type { ChatRow, ProfileRow } from "@/storage/types";
 import {
@@ -136,6 +139,12 @@ describe("chatDisplayName", () => {
 });
 
 describe("describeChatActionError", () => {
+  it("describes access denial in German", () => {
+    expect(describeChatActionError(new AccessDeniedError())).toBe(
+      "Zugriff verweigert",
+    );
+  });
+
   it("maps required chat action codes and network errors", () => {
     expect(describeChatActionError(new ApiError(462, "x"))).toBe(
       "Der Name ist zu kurz (mindestens 2 Zeichen).",

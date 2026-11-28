@@ -1,0 +1,185 @@
+export type ChatKind = "group" | "direct" | "personal" | "system";
+
+export interface ChatHeader {
+  kind: ChatKind;
+  moderation: boolean;
+}
+
+export type Reference = string;
+
+export interface MessagePayload {
+  text: string;
+  replyTo?: { eventId: Reference; quote: string };
+}
+
+export interface EditPayload {
+  target: Reference;
+  text: string;
+}
+
+export interface DeletePayload {
+  target: Reference;
+}
+
+export interface ReactionPayload {
+  target: Reference;
+  emoji: string;
+  active: boolean;
+}
+
+export interface TagPayload {
+  target: Reference;
+  tag: string;
+  active: boolean;
+}
+
+export interface ChatRenamePayload {
+  name: string;
+}
+
+export interface ChatUpgradePayload {
+  kind: ChatKind;
+  moderation?: boolean;
+}
+
+export interface PreferenceSetPayload {
+  key: "learning_status" | "mute" | "read_marker";
+  chatId?: number;
+  value: unknown;
+}
+
+export type PayloadlessEventType = "joined" | "left";
+export type KnownEventType =
+  | "message"
+  | "edit"
+  | "delete"
+  | "reaction"
+  | "tag"
+  | "joined"
+  | "left"
+  | "chat.rename"
+  | "chat.upgrade"
+  | "preference.set";
+
+export type KnownEventPayload =
+  | MessagePayload
+  | EditPayload
+  | DeletePayload
+  | ReactionPayload
+  | TagPayload
+  | Record<string, never>
+  | ChatRenamePayload
+  | ChatUpgradePayload
+  | PreferenceSetPayload;
+
+export interface EnvelopeEvent<T extends string = string, P = Record<string, unknown>> {
+  id: string;
+  type: T;
+  payload: P;
+}
+
+export type KnownEnvelopeEvent =
+  | EnvelopeEvent<"message", MessagePayload>
+  | EnvelopeEvent<"edit", EditPayload>
+  | EnvelopeEvent<"delete", DeletePayload>
+  | EnvelopeEvent<"reaction", ReactionPayload>
+  | EnvelopeEvent<"tag", TagPayload>
+  | EnvelopeEvent<"joined" | "left", Record<string, never>>
+  | EnvelopeEvent<"chat.rename", ChatRenamePayload>
+  | EnvelopeEvent<"chat.upgrade", ChatUpgradePayload>
+  | EnvelopeEvent<"preference.set", PreferenceSetPayload>;
+
+export interface DecodedEnvelopeEvent extends EnvelopeEvent {
+  payload: Record<string, unknown>;
+}
+
+export interface UnknownEnvelopeEvent extends EnvelopeEvent {
+  payload: Record<string, unknown>;
+}
+
+export type DecodeFailureReason =
+  | "not_cc1"
+  | "newer_version"
+  | "too_long"
+  | "bad_base64"
+  | "bad_utf8"
+  | "bad_json"
+  | "not_object"
+  | "bad_id"
+  | "bad_type"
+  | "bad_payload";
+
+export type DecodeResult =
+  | { ok: true; event: DecodedEnvelopeEvent }
+  | { ok: false; reason: DecodeFailureReason };
+
+export type ValidationResult =
+  | { ok: true; event: KnownEnvelopeEvent; known: true }
+  | { ok: true; event: DecodedEnvelopeEvent; known: false }
+  | { ok: false; reason: "bad_payload" };
+
+export type ProjectionSource = "event" | "plain" | "legacy";
+export type Participation = "verified" | "unverified" | "outsider";
+
+export interface ProjectionRow {
+  serverId: number;
+  author: string;
+  text: string | null;
+}
+
+export interface ProjectionChat {
+  id: number;
+  name: string;
+  ownerUserid: string | null;
+  directchat: boolean;
+  visibility: string;
+}
+
+export interface ProjectChatInput {
+  chat: ProjectionChat;
+  rows: ProjectionRow[];
+  participants: string[];
+  selfUserid: string | null;
+}
+
+export type TimelineKind = "message" | "system" | "unreadable" | "newer-version";
+
+export interface OutsiderGroup {
+  id: number;
+  count: number;
+}
+
+export interface TimelineItem {
+  serverId: number;
+  kind: TimelineKind;
+  author: string;
+  eventId: string | null;
+  source: ProjectionSource;
+  participation: Participation;
+  text?: string;
+  edited?: boolean;
+  deleted?: boolean;
+  replyTo?: Reference | null;
+  displayLabel?: string;
+  systemEvent?: "joined" | "left" | "chat.rename";
+  renamedTo?: string;
+  outsiderGroup?: OutsiderGroup;
+}
+
+export interface ProjectChatResult {
+  mode: "foreign" | "strict";
+  header: ChatHeader | null;
+  startServerId: number | null;
+  displayName: string;
+  timeline: TimelineItem[];
+  reactions: Record<string, Record<string, string[]>>;
+  tags: Record<string, { key: string; display: string }[]>;
+  preferences: Record<string, Record<string, unknown>>;
+  counters: {
+    undecodable: number;
+    newerVersion: number;
+    unknownType: number;
+    rejected: number;
+    duplicates: number;
+  };
+}

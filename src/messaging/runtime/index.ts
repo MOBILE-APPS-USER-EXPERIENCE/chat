@@ -13,15 +13,20 @@ import { createForegroundSignal } from "./foregroundSignal";
 import { StorageEvents } from "./storageEvents";
 import { SyncScheduler } from "./syncScheduler";
 import { serverTimeZoneForUrl } from "../../session/serverTimeZone";
+import { RequestGate } from "../requestGate";
 
 export const storageEvents = new StorageEvents();
+const requestGate = new RequestGate();
 
 export const syncRuntime = new SyncScheduler({
   session,
   openAccountStorage: (accountId) => accountStorage.open(accountId),
   createSyncApi: (server) =>
-    createSyncApi({ timeZone: serverTimeZoneForUrl(server.url) }),
-  createChatActionsApi: () => createChatActionsApi(),
+    createSyncApi({
+      timeZone: serverTimeZoneForUrl(server.url),
+    }, requestGate),
+  createChatActionsApi: () => createChatActionsApi(requestGate),
+  isAccessBlocked: () => requestGate.isBlocked(),
   foreground: createForegroundSignal(),
   events: storageEvents,
   now: Date.now,

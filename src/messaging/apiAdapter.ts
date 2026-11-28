@@ -1,4 +1,8 @@
-import { ApiError, NetworkError } from "../api/apiClient";
+import {
+  ApiError,
+  INVALID_RESPONSE_MESSAGE,
+  NetworkError,
+} from "../api/apiClient";
 import { createChat, getChats, joinChat } from "../api/chatService";
 import { invite, rejectInvite } from "../api/inviteService";
 import {
@@ -6,7 +10,13 @@ import {
   getMessages,
 } from "../api/messageService";
 import { getProfiles } from "../api/userService";
-import { ChatActionRejectedError, ChatNotFoundError, InvalidTokenError } from "./errors";
+import {
+  AccessDeniedError,
+  ChatActionRejectedError,
+  ChatNotFoundError,
+  InvalidTokenError,
+} from "./errors";
+import type { RequestGate } from "./requestGate";
 import {
   toChatSnapshots,
   toProfileInputs,
@@ -37,6 +47,8 @@ async function translated<T>(
     return await operation();
   } catch (error) {
     if (error instanceof ApiError) {
+      if (error.code === 403 && error.message === INVALID_RESPONSE_MESSAGE)
+        throw new AccessDeniedError();
       if (error.code === 456) throw new InvalidTokenError();
       if (error.code === 458 && chatScoped) throw new ChatNotFoundError();
     }
@@ -44,72 +56,100 @@ async function translated<T>(
   }
 }
 
+function throughGate<T>(
+  gate: RequestGate | undefined,
+  operation: () => Promise<T>,
+): Promise<T> {
+  return gate === undefined ? operation() : gate.run(operation);
+}
+
 export function createSyncApi(
   options: SyncApiOptions = { timeZone: "UTC" },
+  gate?: RequestGate,
 ): SyncApi {
   const timeZone = options.timeZone ?? "UTC";
   // `useAdminKey` is always false: sync must never fetch admin-visible data.
   return {
     async getChats() {
-      const chats = await translated(false, () => getChats(false));
+      const chats = await throughGate(gate, () =>
+        translated(false, () => getChats(false)),
+      );
       return toChatSnapshots(chats);
     },
     async getProfiles() {
-      const users = await translated(false, () => getProfiles(false));
+      const users = await throughGate(gate, () =>
+        translated(false, () => getProfiles(false)),
+      );
       const { profiles, dropped } = toProfileInputs(users);
       if (dropped > 0) options.onProfilesDropped?.(dropped);
       return profiles;
     },
     async getMessages(chatId, fromId) {
-      const messages = await translated(true, () =>
-        getMessages({ fromid: fromId, chatid: chatId, useAdminKey: false }),
+      const messages = await throughGate(gate, () =>
+        translated(true, () =>
+          getMessages({ fromid: fromId, chatid: chatId, useAdminKey: false }),
+        ),
       );
       return toRawMessageInputs(messages, timeZone);
     },
     async postMessage(chatId, text, important) {
       // `postmessage` is chat-scoped: an invalid/non-member chatid answers 458 (docs/openapi.yaml).
-      await translated(true, () =>
-        apiPostMessage({ chatid: chatId, text, important }),
+      await throughGate(gate, () =>
+        translated(true, () =>
+          apiPostMessage({ chatid: chatId, text, important }),
+        ),
       );
     },
   };
 }
 
-export function createChatActionsApi(): ChatActionsApi {
+export function createChatActionsApi(gate?: RequestGate): ChatActionsApi {
   return {
     async createChat(name, isPublic, directChat) {
-      return translated(false, () =>
-        createChat({
-          chatname: name,
-          ispublic: isPublic,
-          directchat: directChat,
-        }),
+      return throughGate(gate, () =>
+        translated(false, () =>
+          createChat({
+            chatname: name,
+            ispublic: isPublic,
+            directchat: directChat,
+          }),
+        ),
       );
     },
     async invite(chatId, hash) {
-      await translated(false, () => invite(chatId, hash, false));
+      await throughGate(gate, () =>
+        translated(false, () => invite(chatId, hash, false)),
+      );
     },
     async joinChat(chatId) {
-      try {
-        await joinChat(chatId);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          if (error.code === 456) throw new InvalidTokenError();
-          if (error.code === 458) throw new ChatActionRejectedError();
+      await throughGate(gate, async () => {
+        try {
+          await joinChat(chatId);
+        } catch (error) {
+          if (error instanceof ApiError) {
+            if (error.code === 403 && error.message === INVALID_RESPONSE_MESSAGE)
+              throw new AccessDeniedError();
+            if (error.code === 456) throw new InvalidTokenError();
+            if (error.code === 458) throw new ChatActionRejectedError();
+          }
+          throw error;
         }
-        throw error;
-      }
+      });
     },
     async rejectInvite(chatId) {
-      try {
-        await rejectInvite(chatId);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          if (error.code === 456) throw new InvalidTokenError();
-          if (error.code === 458) throw new ChatActionRejectedError();
+      await throughGate(gate, async () => {
+        try {
+          await rejectInvite(chatId);
+        } catch (error) {
+          if (error instanceof ApiError) {
+            if (error.code === 403 && error.message === INVALID_RESPONSE_MESSAGE)
+              throw new AccessDeniedError();
+            if (error.code === 456) throw new InvalidTokenError();
+            if (error.code === 458) throw new ChatActionRejectedError();
+          }
+          throw error;
         }
-        throw error;
-      }
+      });
     },
   };
 }

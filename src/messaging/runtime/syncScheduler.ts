@@ -36,6 +36,7 @@ export type SchedulerDeps = {
   events: StorageEvents;
   now: () => number;
   isNetworkError: (error: unknown) => boolean;
+  isAccessBlocked?: () => boolean;
   onInvalidToken: () => void;
   /** Generates the local id for a newly enqueued outbox row. */
   newId: () => string;
@@ -431,6 +432,7 @@ export class SyncScheduler {
         now: this.deps.now,
         isCurrent: () => this.isCurrentAccount(accountId, generation),
         isNetworkError: this.deps.isNetworkError,
+        isAccessBlocked: this.deps.isAccessBlocked,
         onInvalidToken: this.deps.onInvalidToken,
         newId: this.deps.newId,
         onRowChanged: (chatId, reason) => {

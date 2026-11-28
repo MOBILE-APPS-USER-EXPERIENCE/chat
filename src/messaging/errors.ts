@@ -23,6 +23,14 @@ export class InvalidTokenError extends Error {
     }
 }
 
+/** Access was denied with an invalid/non-JSON 403 response or the shared gate is blocked. */
+export class AccessDeniedError extends Error {
+    constructor(message = 'Access denied') {
+        super(message);
+        this.name = 'AccessDeniedError';
+    }
+}
+
 /** Server data failed validation. The message names the field only, never the data. */
 export class InvalidServerDataError extends Error {
     constructor(message = 'Invalid server data') {

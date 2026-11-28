@@ -1,6 +1,10 @@
 /** @jest-environment node */
 
-import { ApiError, NetworkError } from "../../api/apiClient";
+import {
+  ApiError,
+  INVALID_RESPONSE_MESSAGE,
+  NetworkError,
+} from "../../api/apiClient";
 import { createChat, getChats, joinChat } from "../../api/chatService";
 import { invite, rejectInvite } from "../../api/inviteService";
 import { getMessages, postMessage } from "../../api/messageService";
@@ -12,11 +16,13 @@ import {
   isNetworkError,
 } from "../apiAdapter";
 import {
+  AccessDeniedError,
   ChatNotFoundError,
   InvalidServerDataError,
   InvalidTokenError,
   ChatActionRejectedError,
 } from "../errors";
+import { RequestGate } from "../requestGate";
 import type { SyncApi } from "../ports";
 
 jest.mock("../../api/chatService");
@@ -144,6 +150,22 @@ describe("createSyncApi", () => {
       expect((error as Error).message).not.toContain("secret");
     },
   );
+
+  it.each(methods)(
+    "maps an invalid-response 403 from %s to AccessDeniedError",
+    async (method) => {
+      failWith(method, new ApiError(403, INVALID_RESPONSE_MESSAGE));
+      await expect(invoke(createSyncApi(), method)).rejects.toBeInstanceOf(
+        AccessDeniedError,
+      );
+    },
+  );
+
+  it("passes other 403 responses through unchanged", async () => {
+    const error = new ApiError(403, "Missing parameter");
+    chatsMock.mockRejectedValue(error);
+    await expect(createSyncApi().getChats()).rejects.toBe(error);
+  });
 
   it("maps ApiError 458 to ChatNotFoundError for getMessages only", async () => {
     failWith("getMessages", new ApiError(458, "Invalid chatid: 3"));
@@ -310,10 +332,55 @@ describe("createSyncApi", () => {
       );
     });
 
+    it("maps invalid-response 403 on join and reject, but preserves other 403 errors", async () => {
+      joinChatMock.mockRejectedValue(
+        new ApiError(403, INVALID_RESPONSE_MESSAGE),
+      );
+      await expect(createChatActionsApi().joinChat(7)).rejects.toBeInstanceOf(
+        AccessDeniedError,
+      );
+      rejectInviteMock.mockRejectedValue(
+        new ApiError(403, INVALID_RESPONSE_MESSAGE),
+      );
+      await expect(
+        createChatActionsApi().rejectInvite(7),
+      ).rejects.toBeInstanceOf(AccessDeniedError);
+
+      const error = new ApiError(403, "Missing parameter");
+      joinChatMock.mockRejectedValue(error);
+      await expect(createChatActionsApi().joinChat(7)).rejects.toBe(error);
+      rejectInviteMock.mockRejectedValue(error);
+      await expect(createChatActionsApi().rejectInvite(7)).rejects.toBe(error);
+    });
+
     it("passes join and reject network errors through unchanged", async () => {
       const network = new NetworkError();
       joinChatMock.mockRejectedValue(network);
       await expect(createChatActionsApi().joinChat(7)).rejects.toBe(network);
+    });
+
+    it("routes sync and chat action requests through the same gate", async () => {
+      let time = 0;
+      const starts: number[] = [];
+      const gate = new RequestGate({
+        now: () => time,
+        sleep: async (milliseconds) => {
+          time += milliseconds;
+        },
+      });
+      chatsMock.mockImplementation(async () => {
+        starts.push(time);
+        return [chat];
+      });
+      createChatMock.mockImplementation(async () => {
+        starts.push(time);
+        return 42;
+      });
+
+      await createSyncApi(undefined, gate).getChats();
+      await createChatActionsApi(gate).createChat("x", false, false);
+
+      expect(starts).toEqual([0, 1000 / 3]);
     });
   });
 });
