@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, lt, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, lt, sql } from 'drizzle-orm';
 
 import { toRawMessage } from './mappers';
 import { chats, rawMessages } from './schema';
@@ -22,6 +22,15 @@ export class SqliteMessageRepository implements MessageRepository {
             .where(and(eq(rawMessages.chatId, chatId), eq(rawMessages.id, id)))
             .get();
         return row ? toRawMessage(row) : null;
+    }
+
+    async listAll(chatId: number) {
+        const rows = this.db.select()
+            .from(rawMessages)
+            .where(eq(rawMessages.chatId, chatId))
+            .orderBy(asc(rawMessages.id))
+            .all();
+        return rows.map(toRawMessage);
     }
 
     async listLatestPerChat() {

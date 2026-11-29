@@ -125,6 +125,11 @@ export interface ProfileRepository {
 export interface MessageRepository {
   /** Gets a message by chat and server id, or null when it is unknown. */
   get(chatId: number, id: number): Promise<RawMessage | null>;
+  /**
+   * Lists every stored message of a chat, ascending by server id. Returns copies and an empty
+   * list for an unknown chat. Strict chats need the whole log for the projection (ADR-007).
+   */
+  listAll(chatId: number): Promise<RawMessage[]>;
   /** Lists the highest-id message in each chat, ordered by chat id. */
   listLatestPerChat(): Promise<RawMessage[]>;
   /** Lists messages newest first by server id, optionally before an exclusive id. */

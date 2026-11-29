@@ -41,6 +41,23 @@ export function messageRepositoryContract(name: string, make: () => Promise<Acco
             expect(await storage.messages.listLatestPerChat()).toEqual([]);
         });
 
+        it('lists all messages of one chat ascending by id and returns copies', async () => {
+            await storage.chats.applySnapshot([
+                { id: 3, name: 'Team', visibility: 'private', directchat: false, role: 'member', joined: true, ownerUserid: null, members: [] },
+                { id: 4, name: 'Other', visibility: 'private', directchat: false, role: 'member', joined: true, ownerUserid: null, members: [] },
+                { id: 5, name: 'Empty', visibility: 'private', directchat: false, role: 'member', joined: true, ownerUserid: null, members: [] },
+            ], 1000);
+            await storage.messages.appendBatch(3, [msg(5), msg(1), msg(3)], 2000);
+            await storage.messages.appendBatch(4, [msg(2, 'other chat')], 2000);
+            const rows = await storage.messages.listAll(3);
+            expect(rows.map(message => message.id)).toEqual([1, 3, 5]);
+            expect(rows.every(message => message.chatId === 3)).toBe(true);
+            expect(await storage.messages.listAll(5)).toEqual([]);
+            expect(await storage.messages.listAll(99)).toEqual([]);
+            rows[0].text = 'mutated';
+            expect((await storage.messages.listAll(3))[0]?.text).toBe('m1');
+        });
+
         it('inserts a batch once, ignores duplicates, and advances the cursor', async () => {
             expect(await storage.messages.appendBatch(3, [msg(1), msg(2), msg(2)], 2000)).toEqual({ inserted: 2, polledUpTo: 2 });
             expect(await storage.messages.appendBatch(3, [msg(1, 'changed')], 3000)).toEqual({ inserted: 0, polledUpTo: 2 });

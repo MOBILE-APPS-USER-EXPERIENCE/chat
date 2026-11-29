@@ -1,5 +1,5 @@
 import { decodeText, validateEvent } from "./codec";
-import { parseChatHeader, tagKey, normalizeTag } from "./header";
+import { chatHeaderOf, tagKey, normalizeTag } from "./header";
 import { decodeLegacyText } from "./legacyText";
 import type {
   ChatHeader,
@@ -63,10 +63,7 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
   const owner = input.chat.ownerUserid?.toLowerCase() ?? null;
   const participants = new Set(input.participants.map((participant) => participant.toLowerCase()));
   const counters = { undecodable: 0, newerVersion: 0, unknownType: 0, rejected: 0, duplicates: 0 };
-  const headerCandidate = input.chat.id === 0 ? null : parseChatHeader(input.chat.name);
-  const validHeader = headerCandidate && isCompatibleKind(headerCandidate.header.kind, input.chat.directchat)
-    ? headerCandidate
-    : null;
+  const validHeader = chatHeaderOf(input.chat);
   const prepared: PreparedRow[] = rows.map((row) => ({ row, source: "legacy" }));
   let mode: "foreign" | "strict" = validHeader ? "strict" : "foreign";
   let header: ChatHeader | null = validHeader?.header ?? null;

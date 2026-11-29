@@ -36,6 +36,22 @@ export function parseChatHeader(name: string): { display: string; header: ChatHe
   };
 }
 
+/**
+ * The header of a chat, or null when the chat is foreign (ADR-007 section 3). Chat 0 is never
+ * strict, and the header kind must match the server's `directchat` flag.
+ */
+export function chatHeaderOf(chat: {
+  id: number;
+  name: string;
+  directchat: boolean;
+}): { display: string; header: ChatHeader } | null {
+  if (chat.id === 0) return null;
+  const parsed = parseChatHeader(chat.name);
+  if (parsed === null) return null;
+  const direct = parsed.header.kind === "direct";
+  return direct === chat.directchat ? parsed : null;
+}
+
 export function buildChatName(display: string, header: ChatHeader): string {
   if (!isValidDisplayName(display)) {
     throw new RangeError("Display name must be 2 to 100 characters and contain neither < nor >");

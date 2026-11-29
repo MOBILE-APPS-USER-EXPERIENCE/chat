@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { encodeEvent } from "../envelope";
 import type { ChatRow, RawMessage } from "../storage/types";
 import {
   chatActivityTime,
@@ -72,6 +73,30 @@ describe("chat-list-view", () => {
     expect(previewText(message(1, 6, { userid: "user2", text: "He said &#34;hi&#34;" }), "user1", true))
       .toBe('He said "hi"');
     expect(previewText(message(1, 7, { userid: "user2", text: "it&#39;s" }), "user1", true)).toBe("it's");
+  });
+
+  test("previewText shows the payload text of a strict message event", () => {
+    const text = encodeEvent({ id: "event-0001", type: "message", payload: { text: "Hallo  Gruppe" } });
+    expect(previewText(message(1, 8, { userid: "user2", text }), "user1", false, true))
+      .toBe("Alex: Hallo Gruppe");
+    expect(previewText(message(1, 9, { userid: "user1", text }), "user1", true, true))
+      .toBe("Du: Hallo Gruppe");
+  });
+
+  test("previewText summarises non-message rows of a strict chat as activity", () => {
+    const reaction = encodeEvent({
+      id: "event-0002",
+      type: "reaction",
+      payload: { target: "event-0001", emoji: "👍", active: true },
+    });
+    expect(previewText(message(1, 10, { userid: "user2", text: reaction }), "user1", false, true))
+      .toBe("Alex: Neue Aktivität");
+    expect(previewText(message(1, 11, { userid: "user2", text: "cc1.!!!kaputt" }), "user1", false, true))
+      .toBe("Alex: Neue Aktivität");
+    expect(previewText(message(1, 12, { userid: "user2", text: "cc2.e30" }), "user1", false, true))
+      .toBe("Alex: Neue Aktivität");
+    expect(previewText(message(1, 13, { userid: "user2", text: null }), "user1", true, true))
+      .toBe("Neue Aktivität");
   });
 
   test("formatChatListTime named behavior", () => {

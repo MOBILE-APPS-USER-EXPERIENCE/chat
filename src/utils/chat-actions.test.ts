@@ -1,6 +1,7 @@
 /** @jest-environment node */
 
 import { ApiError, INVALID_RESPONSE_MESSAGE, NetworkError } from "@/api/apiClient";
+import { buildChatName } from "@/envelope";
 import {
   AccessDeniedError,
   ChatActionRejectedError,
@@ -10,6 +11,7 @@ import type { ChatRow, ProfileRow } from "@/storage/types";
 import { ACCESS_DENIED_MESSAGE } from "./auth-error";
 import {
   chatDisplayName,
+  chatTitle,
   describeChatActionError,
   findExistingDirectChat,
   resolveInvitee,
@@ -137,6 +139,40 @@ describe("chatDisplayName", () => {
         selfUserid: "selfit01",
       }),
     ).toBe("Chat 4");
+  });
+
+  it("strips the envelope header from a strict chat name", () => {
+    const strict = {
+      ...chat(5, false),
+      name: buildChatName("Lerngruppe", { kind: "group", moderation: false }),
+    };
+    expect(
+      chatDisplayName({ chat: strict, members: [], profiles: [], selfUserid: "selfit01" }),
+    ).toBe("Lerngruppe");
+  });
+
+  it("falls back to the stripped name for a direct chat without a known member", () => {
+    const strict = {
+      ...chat(6, true),
+      name: buildChatName("Jana", { kind: "direct", moderation: false }),
+    };
+    expect(
+      chatDisplayName({ chat: strict, members: [], profiles: [], selfUserid: "selfit01" }),
+    ).toBe("Jana");
+  });
+});
+
+describe("chatTitle", () => {
+  it("returns the display name of a strict chat and the raw name otherwise", () => {
+    expect(
+      chatTitle({
+        id: 5,
+        name: buildChatName("Lerngruppe", { kind: "group", moderation: false }),
+        directchat: false,
+      }),
+    ).toBe("Lerngruppe");
+    expect(chatTitle({ id: 0, name: "Chat 0", directchat: false })).toBe("Chat 0");
+    expect(chatTitle({ id: 7, name: "Ohne Header", directchat: false })).toBe("Ohne Header");
   });
 });
 

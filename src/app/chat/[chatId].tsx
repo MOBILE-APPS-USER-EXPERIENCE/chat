@@ -19,10 +19,12 @@ import MessageOptionsButton from "@/components/message-options-button";
 import MessageReactionPicker, { reactionLabel } from "@/components/message-reaction-picker";
 import { ChatSearchNavigation, MessageSearchInput } from "@/components/message-search";
 import { MessageTagEditor, MessageTagFilter } from "@/components/message-tag-controls";
+import StrictTimeline from "@/components/strict-timeline";
 import { Spacing } from "@/config/layout";
 import { useChat } from "@/hooks/use-chat";
 import { useChatData } from "@/hooks/use-chat-data";
 import { useChatMembers } from "@/hooks/use-chat-members";
+import { useChatTimeline } from "@/hooks/use-chat-timeline";
 import { useMessageSearch } from "@/hooks/use-message-search";
 import { useMessageSwipe } from "@/hooks/use-message-swipe";
 import { useMessages, useTaggedMessages } from "@/hooks/use-messages";
@@ -338,6 +340,8 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   const activeIndex = Math.min(searchIndex, Math.max(0, (searchCount ?? 0) - 1));
   const activeTargetId = (searching ? searchResult?.hits[activeIndex]?.message.id : undefined) ?? targetId;
   const { messages, loading, loadOlder } = useMessages(chatId, { targetId: activeTargetId });
+  const timeline = useChatTimeline(chatId, currentUserId);
+  const strict = timeline.strict;
   const { pending, sending, send, discard } = useOutbox(chatId);
   const [text, setText] = useState("");
   const inputRef = useRef<TamaguiElement>(null);
@@ -483,12 +487,13 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   const displayName =
     chat === null
       ? "…"
-      : chatDisplayName({
-        chat,
-        members,
-        profiles,
-        selfUserid: currentUserId,
-      });
+      : timeline.projection?.displayName ??
+        chatDisplayName({
+          chat,
+          members,
+          profiles,
+          selfUserid: currentUserId,
+        });
 
   async function handleSend() {
     const toSend = replyText(text, quote);
@@ -590,17 +595,17 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
         <ChatSearchNavigation count={searchCount} index={activeIndex} error={searchResult?.error}
           onNavigate={setSearchIndex} />
       )}
-      {!searching && chatTags.length > 0 && (
+      {!searching && !strict && chatTags.length > 0 && (
         <MessageTagFilter tags={chatTags} selected={activeTag} onSelect={(tag) => {
           setTargetId(null);
           setSelectedTag(tag);
         }} />
       )}
-      {chatData.error && (
+      {!strict && chatData.error && (
         <Text color="error" px={Spacing.three}>Tags und Reaktionen konnten nicht geladen werden.</Text>
       )}
       {reactionError && <Text color="error" px={Spacing.three}>{reactionError}</Text>}
-      {!searching && targetId !== null && (
+      {!searching && targetId !== null && !strict && (
         <YStack px={Spacing.three} pb={Spacing.two} gap={Spacing.one}>
           <Button size="sm" self="flex-start" onPress={() => setTargetId(null)}>Zu den neuesten Nachrichten</Button>
           {!loading && !messages.some(({ id }) => id === targetId) && (
@@ -608,7 +613,17 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           )}
         </YStack>
       )}
-      {(taggedIds !== null ? !taggedResult : loading) ? (
+      {strict ? (
+        <StrictTimeline
+          projection={timeline.projection}
+          times={timeline.times}
+          selfUserid={currentUserId}
+          profiles={profiles}
+          loading={timeline.loading}
+          error={timeline.error}
+          highlightedId={activeTargetId}
+        />
+      ) : (taggedIds !== null ? !taggedResult : loading) ? (
         <YStack flex={1} items="center" justify="center">
           <Spinner size="large" color="accent" />
         </YStack>
@@ -647,6 +662,10 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
       {readOnlyNotice !== null ? (
         <Text color="textSecondary" px={Spacing.three} py={Spacing.three}>
           {readOnlyNotice}
+        </Text>
+      ) : strict ? (
+        <Text color="textSecondary" px={Spacing.three} py={Spacing.three}>
+          In diesem Chat sind Senden, Reaktionen und Tags noch nicht verfügbar.
         </Text>
       ) : !searching && <KeyboardAvoidingView behavior="padding">
         {editingMessageId !== null && (

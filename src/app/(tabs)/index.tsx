@@ -10,6 +10,7 @@ import { MessageSearchInput, MessageSearchResults } from "@/components/message-s
 import { Plus } from "@/components/icons";
 import { config } from "@/config/config";
 import { Spacing } from "@/config/layout";
+import { chatHeaderOf } from "@/envelope";
 import { useChatMembers } from "@/hooks/use-chat-members";
 import { useAccessTokenState } from "@/hooks/use-access-token-state";
 import { useChatPreviews } from "@/hooks/use-chat-previews";
@@ -107,7 +108,8 @@ function ChatListItem({
             numberOfLines={1}
           >
             {latest
-              ? previewText(latest, selfUserid, chat.directchat) || "Noch keine Nachrichten"
+              ? previewText(latest, selfUserid, chat.directchat, chatHeaderOf(chat) !== null) ||
+                "Noch keine Nachrichten"
               : "Noch keine Nachrichten"}
           </Text>
         </YStack>

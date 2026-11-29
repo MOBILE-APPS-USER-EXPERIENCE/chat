@@ -71,6 +71,11 @@ Pending-, sending- oder failed-Outbox-Zeilen erscheinen **nicht** in der Chatlis
 
 Quellen: [src/utils/chat-list-view.ts](/src/utils/chat-list-view.ts), [src/app/(tabs)/index.tsx](/src/app/(tabs)/index.tsx), [src/hooks/use-chat-previews.ts](/src/hooks/use-chat-previews.ts).
 
+## Strikte Chats
+
+- Strikte Chats werden nur am Chatnamen erkannt (gültiger `[cc1.<base64>] Anzeigename`-Header, Art passend zum `directchat`-Flag, nie Chat 0) und über den Projektor gelesen: Der Chatbildschirm lädt Chat, Mitglieder und alle Zeilen und zeigt Zeitachse, Reaktionen und Tags aus `projectChat` statt aus den Rohzeilen. Die Chatliste zeigt als Vorschau den Text der neuesten Zeile nur dann, wenn sie zu einem gültigen `message`-Event dekodiert, sonst `Neue Aktivität`.
+- Schreiben ist in strikten Chats vorerst deaktiviert (kein Composer, keine Reaktionen, keine Tags, keine Antwort), weil ein lokaler Schreibvorgang die Origin-Regel aus ADR-006 verletzen würde. Die Suche arbeitet weiter auf den Rohzeilen.
+
 ## Einmaliger Reset bei fehlendem `sentAt`
 
 Beim Öffnen des Account-Storage wird ein Repair-Scan ausgeführt. Wenn für einen beigetretenen Chat die höchste gespeicherte Nachricht `sentAt === null`, aber `serverTime` parsebar ist, wird nur dieser Chat zurückgesetzt: Alle gespeicherten `raw_messages` des Chats und `polledUpTo` werden gelöscht. Das Chat-Zeilenobjekt, Mitglieder, Profile, Outbox-Zeilen und andere Chats bleiben erhalten. Danach werden die Nachrichten normal neu abgerufen. Der Repair läuft einmal pro Account-Öffnung; ein unparsebarer Wert löst keinen Reset aus.

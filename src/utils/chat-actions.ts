@@ -1,4 +1,5 @@
 import { ApiError, NetworkError } from "@/api/apiClient";
+import { chatHeaderOf } from "@/envelope";
 import {
   AccessDeniedError,
   ChatActionRejectedError,
@@ -117,12 +118,13 @@ export function chatDisplayName(args: {
   profiles: readonly ProfileRow[];
   selfUserid: string;
 }): string {
-  if (!args.chat.directchat) return args.chat.name;
+  const fallback = chatTitle(args.chat);
+  if (!args.chat.directchat) return fallback;
   const self = args.selfUserid.toLowerCase();
   const other = args.members.find(
     (member) => member.userid.toLowerCase() !== self,
   );
-  if (!other) return args.chat.name;
+  if (!other) return fallback;
   const profile = args.profiles.find(
     (row) => row.userid.toLowerCase() === other.userid.toLowerCase(),
   );
@@ -131,6 +133,15 @@ export function chatDisplayName(args: {
     profile?.fullname?.trim() ||
     other.userid
   );
+}
+
+/**
+ * User-visible chat name. A strict chat stores its envelope header inside the server-side name
+ * (`[cc1.<base64>] Anzeigename`); the header is protocol data and must never reach the UI, so
+ * only the display name part is returned. Foreign chats keep their raw name.
+ */
+export function chatTitle(chat: Pick<ChatRow, "id" | "name" | "directchat">): string {
+  return chatHeaderOf(chat)?.display ?? chat.name;
 }
 
 export function describeChatActionError(

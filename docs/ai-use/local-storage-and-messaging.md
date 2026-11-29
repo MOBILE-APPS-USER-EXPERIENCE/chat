@@ -102,6 +102,16 @@ iterated on with human feedback; it was not accepted automatically.
   blobs are dropped, not imported, and `removeLegacyStorage` deletes their keys on startup. The
   chat screen reads tags and reactions through `useChatData`, the learning status through
   `useLearningStatus`, and both write through `localData` in `src/messaging/runtime`.
+- Strict chats are detected from the chat-name header only (`chatHeaderOf` in `src/envelope`):
+  a valid `[cc1.<base64>] Anzeigename` header whose kind matches the `directchat` flag, and never
+  chat 0. A strict chat is read through the pure projector (`useChatTimeline` loads the chat,
+  its members and all rows and runs `projectChat`), so the UI shows the projected timeline,
+  reactions and tags instead of the raw rows. That full load is a deliberate interim limit: there
+  is no pagination for strict chats yet, because the projection needs every event in order.
+  Writes in a strict chat are disabled for now (no composer, reactions, tags or reply), because a
+  local write would violate the origin rule of ADR-006; the chat-list preview of a strict chat
+  shows the text of the latest row only when it decodes to a valid `message` event and otherwise
+  "Neue Aktivität".
 
 ## Verification and responsibility
 

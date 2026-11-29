@@ -10,6 +10,12 @@ export class MemoryMessageRepository implements MessageRepository {
         return message ? { ...message } : null;
     }
 
+    async listAll(chatId: number) {
+        return [...(this.db.messages.get(chatId)?.values() ?? [])]
+            .sort((a, b) => a.id - b.id)
+            .map(message => ({ ...message }));
+    }
+
     async listLatestPerChat() {
         return [...this.db.messages.entries()]
             .sort(([chatIdA], [chatIdB]) => chatIdA - chatIdB)

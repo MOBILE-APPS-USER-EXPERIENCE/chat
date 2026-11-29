@@ -1,3 +1,4 @@
+import { decodeText, validateEvent } from "../envelope";
 import type { ChatRow, RawMessage } from "../storage/types";
 import { formatClock } from "./format-date-times";
 import { displayMessageText } from "./message-text";
@@ -24,13 +25,9 @@ export function previewText(
   message: RawMessage,
   selfUserid: string,
   isDirect: boolean,
+  strict = false,
 ): string {
-  const text = displayMessageText(message).replace(/\s+/g, " ").trim();
-  let body = text;
-  if (body.length === 0) {
-    if (message.photoId) body = "Foto";
-    else if (message.fileId) body = "Datei";
-  }
+  const body = strict ? strictPreviewBody(message) : plainPreviewBody(message);
   if (body.length === 0) return "";
 
   if (message.userid.toLowerCase() === selfUserid.trim().toLowerCase()) {
@@ -41,6 +38,31 @@ export function previewText(
     return `${author}: ${body}`;
   }
   return body;
+}
+
+function plainPreviewBody(message: RawMessage): string {
+  const text = displayMessageText(message).replace(/\s+/g, " ").trim();
+  if (text.length > 0) return text;
+  if (message.photoId) return "Foto";
+  if (message.fileId) return "Datei";
+  return "";
+}
+
+/**
+ * Preview of a strict chat (ADR-007). The stored text is an envelope, so the raw string must never
+ * reach the list. Only a valid `message` event has a preview text; every other row (reaction, edit,
+ * system event, plain or broken text) is summarised as activity.
+ */
+function strictPreviewBody(message: RawMessage): string {
+  if (message.text === null) return "Neue Aktivität";
+  const decoded = decodeText(message.text);
+  if (!decoded.ok) return "Neue Aktivität";
+  const validated = validateEvent(decoded.event);
+  if (!validated.ok || !validated.known || validated.event.type !== "message") {
+    return "Neue Aktivität";
+  }
+  const text = validated.event.payload.text.replace(/\s+/g, " ").trim();
+  return text.length > 0 ? text : "Neue Aktivität";
 }
 
 export function formatChatListTime(epochMs: number, nowMs: number): string {
