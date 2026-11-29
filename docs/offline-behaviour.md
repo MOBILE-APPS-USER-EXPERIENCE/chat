@@ -106,6 +106,7 @@ Quellen: [src/messaging/runtime/syncScheduler.ts](/src/messaging/runtime/syncSch
   - `open_failed`
 - Im Memory-Fallback arbeitet die App normal während der laufenden Seite, verliert Account-Daten aber beim Neuladen oder Schließen der Seite. Ein Benutzer sieht keine separate explizite Speicherstatusansicht; die Anwendung nutzt den Fallback stillschweigend.
 - Fehlgeschlagene lokale Account-Löschungen werden in der KV-Liste `storage.pendingDeletions` vorgemerkt und beim nächsten erfolgreichen SQLite-Öffnen erneut versucht.
+- Tags, Reaktionen und der Lernstatus sind gerätelokal und liegen in der Account-Datenbank; sie gehen mit der lokalen Datenbank verloren (im Web-Memory-Fallback nach einem Neuladen).
 - `Logout` löscht Token und aktive Auswahl, behält aber Registry-Account und Account-Datenbank.
 - `Deregister`/Account löschen löscht zuerst nach Servererfolg Secrets, Registry-Eintrag und lokale Account-Daten; bei Netzwerk- oder Serverfehler bleibt lokal alles unverändert.
 

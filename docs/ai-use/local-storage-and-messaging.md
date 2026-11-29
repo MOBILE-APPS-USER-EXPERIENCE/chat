@@ -98,6 +98,10 @@ iterated on with human feedback; it was not accepted automatically.
   `chats(id)` with `ON DELETE CASCADE` and key their message by a text reference (event id or
   `m<serverId>`) rather than an integer message id, because `resetChat` deletes and re-inserts
   `raw_messages` and the rows must survive that.
+- Tags, reactions and the learning status now live in those typed tables; the old AsyncStorage
+  blobs are dropped, not imported, and `removeLegacyStorage` deletes their keys on startup. The
+  chat screen reads tags and reactions through `useChatData`, the learning status through
+  `useLearningStatus`, and both write through `localData` in `src/messaging/runtime`.
 
 ## Verification and responsibility
 

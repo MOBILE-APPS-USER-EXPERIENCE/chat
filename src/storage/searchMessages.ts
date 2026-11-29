@@ -1,34 +1,52 @@
+import { messageIdOf } from "../utils/chat-data-view";
 import { normalizeSearchText } from "../utils/search-text";
-import type { AccountMessageTags } from "./messageTags";
 import type { MessageRepository } from "./ports";
-import type { ChatRow, RawMessage } from "./types";
+import type { ChatRow, MessageTagRow, RawMessage } from "./types";
 
 const PAGE_SIZE = 100;
 
 export type MessageSearchHit = { chat: ChatRow; message: RawMessage; tags: string[] };
 
+/** chat id -> message id -> tag display names, built once per search. */
+function tagLookup(
+  rows: readonly MessageTagRow[],
+): Map<number, Map<number, string[]>> {
+  const byChat = new Map<number, Map<number, string[]>>();
+  for (const row of rows) {
+    const messageId = messageIdOf(row.target);
+    if (messageId === null) continue;
+    const byMessage = byChat.get(row.chatId) ?? new Map<number, string[]>();
+    byChat.set(row.chatId, byMessage);
+    const displays = byMessage.get(messageId) ?? [];
+    byMessage.set(messageId, displays);
+    displays.push(row.display);
+  }
+  return byChat;
+}
+
 export async function searchMessages(
   messages: Pick<MessageRepository, "listPage">,
   chats: readonly ChatRow[],
-  tagsByChat: AccountMessageTags,
+  tags: readonly MessageTagRow[],
   query: string,
   signal?: AbortSignal,
 ): Promise<MessageSearchHit[]> {
   const term = normalizeSearchText(query);
   const hits: MessageSearchHit[] = [];
   if (!term) return hits;
+  const tagsByChat = tagLookup(tags);
 
   for (const chat of chats) {
     let beforeId: number | undefined;
-    const chatTags = tagsByChat[chat.id];
+    const chatTags = tagsByChat.get(chat.id);
     while (!signal?.aborted) {
       const page = await messages.listPage(chat.id, { beforeId, limit: PAGE_SIZE });
       if (signal?.aborted) return [];
       for (const message of page) {
-        const tags = chatTags?.[message.id] ?? [];
+        const messageTags = chatTags?.get(message.id) ?? [];
         if (normalizeSearchText(message.text ?? "").includes(term) ||
-          tags.some((tag) => normalizeSearchText(tag).includes(term))) {
-          hits.push({ chat, message, tags });
+          messageTags.some((tag) => normalizeSearchText(tag).includes(term))) {
+          hits.push({ chat, message, tags: messageTags });
         }
       }
       if (page.length < PAGE_SIZE) break;

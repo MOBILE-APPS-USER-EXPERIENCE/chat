@@ -6,7 +6,7 @@ import MessageReactionPicker from "@/components/message-reaction-picker";
 import { Spacing } from "@/config/layout";
 import type { MessageOptionsButtonProps } from "./message-options-button";
 
-export default function MessageOptionsButton({ messageId, onEditTags, onReply, reaction, onReact }: MessageOptionsButtonProps) {
+export default function MessageOptionsButton({ messageId, onEditTags, onReply, reactions, onReact }: MessageOptionsButtonProps) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -23,7 +23,7 @@ export default function MessageOptionsButton({ messageId, onEditTags, onReply, r
       <Popover.Content aria-label="Nachrichtenoptionen" backgroundColor="background"
         borderWidth={1} borderColor="backgroundSelected" rounded={Spacing.two} p={Spacing.two} gap={Spacing.one}>
         <Text color="textSecondary" fontSize={12}>Reaktionen bleiben auf diesem Gerät.</Text>
-        <MessageReactionPicker selected={reaction} onSelect={(emoji) => {
+        <MessageReactionPicker selected={reactions} onSelect={(emoji) => {
           setOpen(false);
           onReact(emoji);
         }} />

@@ -181,6 +181,23 @@ export function messageReactionRepositoryContract(
       ]);
     });
 
+    it("breaks a tie on target, userid and emoji by ascending chat id", async () => {
+      await storage.messageReactions.setReaction(2, "m5", "alice", "👍", true, "local", 100);
+      await storage.messageReactions.setReaction(1, "m5", "alice", "👍", true, "local", 100);
+
+      expect(
+        (await storage.messageReactions.listAll()).map((row) => [
+          row.chatId,
+          row.target,
+          row.userid,
+          row.emoji,
+        ]),
+      ).toEqual([
+        [1, "m5", "alice", "👍"],
+        [2, "m5", "alice", "👍"],
+      ]);
+    });
+
     it("replaceProjected replaces event rows and leaves local rows alone", async () => {
       await storage.messageReactions.setReaction(1, "m5", "alice", "👍", true, "local", 100);
       await storage.messageReactions.replaceProjected(

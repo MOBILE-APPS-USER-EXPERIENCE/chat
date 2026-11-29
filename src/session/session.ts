@@ -1,14 +1,10 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
 import { setActiveContext } from '../api/apiClient';
 import * as authService from '../api/authService';
-import { keyValueStore, messageReactionsStore, messageTagsStore, registry, secretStore } from '../storage';
+import { keyValueStore, registry, removeLegacyStorage, secretStore } from '../storage';
 import { accountStorage } from '../storage/accountStorage';
 import type { AuthApi } from './ports';
 import { buildAccessHeaders, devAccessToken } from './serverHeaders';
 import { SessionService } from './sessionService';
-
-const LEGACY_KEYS = ['chat.token', 'chat.adminKey', 'chat.baseUrl'];
 
 const authApi: AuthApi = {
     login: async (ctx, userid, password) => {
@@ -34,18 +30,11 @@ export const session = new SessionService({
     // Development prefill only; a production export drops it (see serverHeaders.ts).
     defaultAccessToken: () => devAccessToken(),
     now: Date.now,
-    // Users have to log in again after the update; old plain-text values are removed.
-    legacyCleanup: () => AsyncStorage.multiRemove(LEGACY_KEYS),
+    // Users have to log in again after the update; the old plain-text values and the old
+    // key-value blobs are removed (their data is dropped, see ADR-006).
+    legacyCleanup: removeLegacyStorage,
     // Removing an account also deletes its local database (best effort, see ADR-005).
     onAccountRemoved: async (accountId) => {
-        await Promise.all([
-            accountStorage.destroy(accountId),
-            messageTagsStore.removeAccount(accountId).catch(() => {
-                console.warn('Local message tags could not be removed.');
-            }),
-            messageReactionsStore.removeAccount(accountId).catch(() => {
-                console.warn('Local message reactions could not be removed.');
-            }),
-        ]);
+        await accountStorage.destroy(accountId);
     },
 });

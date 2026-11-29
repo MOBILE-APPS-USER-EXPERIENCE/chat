@@ -32,7 +32,11 @@ export class SqliteMessageTagRepository implements MessageTagRepository {
     const rows = this.db
       .select()
       .from(messageTags)
-      .orderBy(asc(messageTags.target), asc(messageTags.tagKey))
+      .orderBy(
+        asc(messageTags.target),
+        asc(messageTags.tagKey),
+        asc(messageTags.chatId),
+      )
       .all();
     return rows.map(toMessageTagRow);
   }

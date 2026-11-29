@@ -41,6 +41,7 @@ export class SqliteMessageReactionRepository
         asc(messageReactions.target),
         asc(messageReactions.userid),
         asc(messageReactions.emoji),
+        asc(messageReactions.chatId),
       )
       .all();
     return rows.map(toMessageReactionRow);

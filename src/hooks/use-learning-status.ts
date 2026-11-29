@@ -1,18 +1,17 @@
-import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { useSession } from "../session";
-import { keyValueStore } from "../storage";
+import { localData, storageEvents, syncRuntime } from "../messaging/runtime";
 import {
-  readLearningStatus,
-  writeLearningStatus,
+  parseLearningStatus,
   type LearningStatus,
 } from "../utils/learning-status";
 
+const STORAGE_RETRY_MS = 200;
+
 /**
- * Loads the learning status of the signed-in account from local storage.
- * It reloads every time the screen gains focus, so returning from
- * "Lernstatus setzen" shows the freshly saved values.
+ * Loads the learning status of the signed-in account from the account settings table (ADR-006
+ * class B). It reloads on every account-settings event, so a save on another screen is visible
+ * without a focus effect.
  */
 export function useLearningStatus(): {
   status: LearningStatus | null;
@@ -20,45 +19,55 @@ export function useLearningStatus(): {
   error: string | undefined;
   save: (status: LearningStatus) => Promise<void>;
 } {
-  const sessionState = useSession();
-  const accountId =
-    sessionState.status === "signed_in" ? sessionState.account.id : null;
   const [status, setStatus] = useState<LearningStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const requestId = useRef(0);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (accountId === null) return;
-      let cancelled = false;
-      readLearningStatus(keyValueStore, accountId)
-        .then((loaded) => {
-          if (cancelled) return;
-          setStatus(loaded);
+  useEffect(() => {
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const load = (): void => {
+      if (syncRuntime.getAccountStorage() === null) {
+        if (!cancelled) {
+          setStatus(null);
+          setLoading(true);
+          // Storage opens asynchronously right after sign-in; retry briefly until it is ready.
+          retryTimer = setTimeout(load, STORAGE_RETRY_MS);
+        }
+        return;
+      }
+      const id = ++requestId.current;
+      void localData
+        .readAccountSetting("learning_status")
+        .then((value) => {
+          if (cancelled || id !== requestId.current) return; // a later request already won
+          setStatus(parseLearningStatus(value));
           setError(undefined);
+          setLoading(false);
         })
         .catch((caughtError: unknown) => {
-          if (cancelled) return;
+          if (cancelled || id !== requestId.current) return;
           console.warn("Loading the learning status failed.", caughtError);
           setError("Lernstatus konnte nicht geladen werden.");
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
+          setLoading(false);
         });
-      return () => {
-        cancelled = true;
-      };
-    }, [accountId]),
-  );
+    };
 
-  const save = useCallback(
-    async (next: LearningStatus) => {
-      if (accountId === null) throw new Error("Not signed in");
-      await writeLearningStatus(keyValueStore, accountId, next);
-      setStatus(next);
-    },
-    [accountId],
-  );
+    load();
+    const unsubscribe = storageEvents.subscribeAccountSettings(load);
+    return () => {
+      cancelled = true;
+      if (retryTimer !== null) clearTimeout(retryTimer);
+      unsubscribe();
+    };
+  }, []);
+
+  const save = useCallback(async (next: LearningStatus) => {
+    await localData.writeAccountSetting("learning_status", next);
+    setStatus(next);
+  }, []);
 
   return { status, loading, error, save };
 }

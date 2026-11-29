@@ -22,11 +22,12 @@ function copyTag(row: MessageTagRow): MessageTagRow {
   };
 }
 
-/** Order: target, then tag key, plain code-unit comparison. */
+/** Order: target, then tag key, then chat id, plain code-unit comparison. */
 function compareTags(left: MessageTagRow, right: MessageTagRow): number {
   return (
     compareCodeUnits(left.target, right.target) ||
-    compareCodeUnits(left.tagKey, right.tagKey)
+    compareCodeUnits(left.tagKey, right.tagKey) ||
+    left.chatId - right.chatId
   );
 }
 

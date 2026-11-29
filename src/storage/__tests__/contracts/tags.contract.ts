@@ -147,6 +147,18 @@ export function messageTagRepositoryContract(
       ]);
     });
 
+    it("breaks a tie on target and tag key by ascending chat id", async () => {
+      await storage.messageTags.replaceForTarget(2, "m5", [tag("a")], "local", 100);
+      await storage.messageTags.replaceForTarget(1, "m5", [tag("a")], "local", 100);
+
+      expect(
+        (await storage.messageTags.listAll()).map((row) => [row.chatId, row.target, row.tagKey]),
+      ).toEqual([
+        [1, "m5", "a"],
+        [2, "m5", "a"],
+      ]);
+    });
+
     it("replaceProjected replaces event rows and leaves local rows alone", async () => {
       await storage.messageTags.replaceForTarget(1, "m5", [tag("local")], "local", 100);
       await storage.messageTags.replaceProjected(

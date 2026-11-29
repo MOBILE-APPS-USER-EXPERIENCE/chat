@@ -20,8 +20,6 @@ module.exports = defineConfig([
       "src/storage/**",
       "src/**/*.test.ts",
       "src/**/__tests__/**",
-      // Known violations (ratchet): remove an entry when the file is fixed.
-      "src/session/session.ts",
     ],
     rules: {
       "no-restricted-imports": ["error", {

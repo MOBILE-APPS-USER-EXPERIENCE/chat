@@ -52,7 +52,7 @@ const RULES: Rule[] = [
     allowed: (name) => inDir(name, "src/storage") || isTest(name),
     violates: (f) => f.specifiers.some((s) =>
       /^(@react-native-async-storage\/async-storage|expo-secure-store|expo-sqlite|drizzle-orm(\/.*)?|better-sqlite3)$/.test(s)),
-    knownViolations: ["src/session/session.ts"],
+    knownViolations: [],
   },
   {
     name: "storage/db internals are imported only inside src/storage",
@@ -63,12 +63,8 @@ const RULES: Rule[] = [
   {
     name: "store singletons are used only in storage and the session composition root",
     allowed: (name) => inDir(name, "src/storage") || name === "src/session/session.ts" || isTest(name),
-    violates: (f) => /\b(keyValueStore|messageTagsStore|messageReactionsStore|secretStore)\b/.test(f.code),
-    knownViolations: [
-      "src/app/chat/[chatId].tsx",
-      "src/hooks/use-learning-status.ts",
-      "src/hooks/use-message-search.ts",
-    ],
+    violates: (f) => /\b(keyValueStore|secretStore)\b/.test(f.code),
+    knownViolations: [],
   },
   {
     name: "src/api is imported only by api, session, apiAdapter and the error describers",

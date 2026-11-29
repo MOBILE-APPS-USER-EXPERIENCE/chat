@@ -2,8 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getRandomValues, randomUUID } from "expo-crypto";
 
 import { JsonKeyValueStore } from "./kv/jsonKeyValueStore";
-import { MessageTagsStore } from "./messageTags";
-import { MessageReactionsStore } from "./messageReactions";
+import { removeLegacyKeys } from "./legacyCleanup";
 import type { KeyValueStore, RegistryRepository, SecretStore } from "./ports";
 import { KvRegistryRepository } from "./registry/kvRegistryRepository";
 import { createPlatformSecretStore } from "./secret/platformSecretStore";
@@ -34,8 +33,6 @@ export function newId(): string {
 // Nothing here touches storage at import time: the constructors only keep references.
 export const secretStore: SecretStore = createPlatformSecretStore();
 export const keyValueStore: KeyValueStore = new JsonKeyValueStore(AsyncStorage);
-export const messageTagsStore = new MessageTagsStore(keyValueStore);
-export const messageReactionsStore = new MessageReactionsStore(keyValueStore);
 export const registry: RegistryRepository = new KvRegistryRepository(
   keyValueStore,
   {
@@ -43,3 +40,7 @@ export const registry: RegistryRepository = new KvRegistryRepository(
     newId,
   },
 );
+
+/** Removes the AsyncStorage keys of the pre-ADR-006 stores; their data is dropped, not imported. */
+export const removeLegacyStorage = (): Promise<void> =>
+  removeLegacyKeys(AsyncStorage);

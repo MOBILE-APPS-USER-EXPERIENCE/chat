@@ -2,7 +2,6 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 
 import { storageEvents, syncRuntime } from "@/messaging/runtime";
-import { messageTagsStore } from "@/storage";
 import { searchMessages, type MessageSearchHit } from "@/storage/searchMessages";
 import type { ChatRow, ProfileRow } from "@/storage/types";
 import { chatDisplayName } from "@/utils/chat-actions";
@@ -22,7 +21,6 @@ export function useMessageSearch(accountId: string | undefined, query: string, o
 
   useFocusEffect(useCallback(() => {
     if (!accountId || !term) return;
-    const id = accountId;
     const abort = new AbortController();
     let searching = false;
     let refreshPending = false;
@@ -54,7 +52,7 @@ export function useMessageSearch(accountId: string | undefined, query: string, o
           }
           chatHits.sort((a, b) => a.name.localeCompare(b.name, "de"));
         }
-        const tags = await messageTagsStore.listAll(id);
+        const tags = await storage.messageTags.listAll();
         const hits = await searchMessages(storage.messages, chats, tags, term, abort.signal);
         if (!abort.signal.aborted) setResult({ key, hits, chats: chatHits });
       } catch {
@@ -83,12 +81,17 @@ export function useMessageSearch(accountId: string | undefined, query: string, o
     const unsubscribeMessages = chatId === undefined
       ? storageEvents.subscribeAnyMessages(schedule)
       : storageEvents.subscribeMessages(chatId, schedule);
+    // Tag changes must update the results without leaving the screen.
+    const unsubscribeChatData = chatId === undefined
+      ? storageEvents.subscribeAnyChatData(schedule)
+      : storageEvents.subscribeChatData(chatId, schedule);
     return () => {
       abort.abort();
       clearTimeout(timer);
       unsubscribeStatus();
       unsubscribeChats();
       unsubscribeMessages();
+      unsubscribeChatData();
     };
   }, [accountId, chatId, key, profiles, selfUserid, term]));
 

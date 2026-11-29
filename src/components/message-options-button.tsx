@@ -4,7 +4,7 @@ export type MessageOptionsButtonProps = {
   messageId: number;
   onEditTags: () => void;
   onReply: () => void;
-  reaction?: string;
+  reactions: readonly string[];
   onReact: (emoji: string) => void;
 };
 

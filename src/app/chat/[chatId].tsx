@@ -1,6 +1,6 @@
 import type { TamaguiElement } from "@tamagui/web";
 import { router, useLocalSearchParams } from "expo-router";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView } from "react-native";
 import { Button, isWeb, Spinner, Text, TextArea, XStack, YStack } from "tamagui";
 
@@ -21,18 +21,25 @@ import { ChatSearchNavigation, MessageSearchInput } from "@/components/message-s
 import { MessageTagEditor, MessageTagFilter } from "@/components/message-tag-controls";
 import { Spacing } from "@/config/layout";
 import { useChat } from "@/hooks/use-chat";
+import { useChatData } from "@/hooks/use-chat-data";
 import { useChatMembers } from "@/hooks/use-chat-members";
 import { useMessageSearch } from "@/hooks/use-message-search";
 import { useMessageSwipe } from "@/hooks/use-message-swipe";
 import { useMessages, useTaggedMessages } from "@/hooks/use-messages";
 import { useOutbox } from "@/hooks/use-outbox";
 import { useProfiles } from "@/hooks/use-profiles";
+import { localData } from "@/messaging/runtime";
 import { useSession } from "@/session/useSession";
-import { messageReactionsStore, messageTagsStore } from "@/storage";
-import type { ChatMessageReactions } from "@/storage/messageReactions";
-import type { ChatMessageTags } from "@/storage/messageTags";
 import type { OutboxRow, RawMessage } from "@/storage/types";
 import { chatDisplayName } from "@/utils/chat-actions";
+import {
+  chatTagList,
+  messageIdsWithTag,
+  reactionsByMessageId,
+  tagsByMessageId,
+  type ReactionSummary,
+} from "@/utils/chat-data-view";
+import { legacyReference } from "@/envelope";
 import { formatClock } from "@/utils/format-date-times";
 import {
   formatMessageSelection,
@@ -45,6 +52,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const GROUP_GAP_MS = 5 * 60 * 1000; // 5 minutes
 const NO_TAGS: string[] = [];
+const NO_EMOJI: string[] = [];
+const NO_REACTIONS: ReactionSummary[] = [];
 
 function getAuthorId(entry: ListEntry | undefined, currentUserId: string) {
   if (!entry || entry.kind === "day") return undefined;
@@ -100,7 +109,7 @@ const MessageRow = memo(function MessageRow({
   tags,
   onOpenMenu,
   onEditTags,
-  reaction,
+  reactions,
   onReact,
   onReply,
   highlighted,
@@ -112,7 +121,7 @@ const MessageRow = memo(function MessageRow({
   tags: readonly string[];
   onOpenMenu: (message: RawMessage) => void;
   onEditTags?: (id: number) => void;
-  reaction?: string;
+  reactions: readonly ReactionSummary[];
   onReact: (id: number, emoji: string) => void;
   onReply: (message: RawMessage) => void;
   highlighted: boolean;
@@ -146,11 +155,17 @@ const MessageRow = memo(function MessageRow({
         </Text>
       )}
       <MessageMarkdown text={message.text ?? ""} />
-      {reaction && (
-        <Text self="flex-start" color="text" backgroundColor="backgroundSecondary" rounded={Spacing.one}
-          px={Spacing.two} py={Spacing.one} aria-label={`Deine lokale Reaktion: ${reactionLabel(reaction)}`}>
-          {reaction}
-        </Text>
+      {reactions.length > 0 && (
+        <XStack gap={Spacing.one} flexWrap="wrap">
+          {reactions.map(({ emoji, count, mine }) => (
+            <Text key={emoji} self="flex-start" color="text"
+              backgroundColor={mine ? "backgroundSelected" : "backgroundSecondary"}
+              rounded={Spacing.one} px={Spacing.two} py={Spacing.one}
+              aria-label={`Reaktion: ${reactionLabel(emoji)}`}>
+              {count > 1 ? `${emoji} ${count}` : emoji}
+            </Text>
+          ))}
+        </XStack>
       )}
       {tags.length > 0 && (
         <XStack gap={Spacing.one} flexWrap="wrap">
@@ -171,7 +186,8 @@ const MessageRow = memo(function MessageRow({
       >
         {onEditTags && (
           <MessageOptionsButton messageId={message.id} onEditTags={() => onEditTags(message.id)}
-            reaction={reaction} onReact={(emoji) => onReact(message.id, emoji)} onReply={reply} />
+            reactions={reactions.map(({ emoji }) => emoji)} onReact={(emoji) => onReact(message.id, emoji)}
+            onReply={reply} />
         )}
         <XStack gap={Spacing.two} items="center" justify="flex-end">
           <Text color="textSecondary" fontSize={11} self="flex-end">
@@ -329,9 +345,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   const [error, setError] = useState<string>();
   const [inputHeight, setInputHeight] = useState(44);
   const [discardRow, setDiscardRow] = useState<OutboxRow | null>(null);
-  const [tagsByMessage, setTagsByMessage] = useState<ChatMessageTags>();
-  const [tagsLoadFailed, setTagsLoadFailed] = useState(false);
-  const [reactions, setReactions] = useState<ChatMessageReactions>({});
+  const chatData = useChatData(chatId);
   const [reactionError, setReactionError] = useState<string>();
   const [quote, setQuote] = useState<ReturnType<typeof replyPreview> | null>(null);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -341,27 +355,18 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   const { members } = useChatMembers(chatId);
   const insets = useSafeAreaInsets();
 
-  useEffect(() => {
-    let cancelled = false;
-    void messageTagsStore.list(accountId, chatId).then((tags) => {
-      if (!cancelled) setTagsByMessage(tags);
-    }).catch(() => {
-      if (!cancelled) setTagsLoadFailed(true);
-    });
-    void messageReactionsStore.list(accountId, chatId).then((stored) => {
-      if (!cancelled) setReactions(stored);
-    }).catch(() => {
-      if (!cancelled) setReactionError("Reaktionen konnten nicht geladen werden.");
-    });
-    return () => { cancelled = true; };
-  }, [accountId, chatId]);
-
-  const chatTags = useMemo(() => [...new Set(Object.values(tagsByMessage ?? {}).flat())]
-    .sort((a, b) => a.localeCompare(b, "de")), [tagsByMessage]);
-  const taggedIds = useMemo(() => searching || selectedTag === null ? null : Object.entries(tagsByMessage ?? {})
-    .filter(([, tags]) => tags.includes(selectedTag))
-    .map(([id]) => Number(id))
-    .sort((a, b) => b - a), [searching, selectedTag, tagsByMessage]);
+  const tagsByMessage = useMemo(() => tagsByMessageId(chatData.tags), [chatData.tags]);
+  const reactionsByMessage = useMemo(
+    () => reactionsByMessageId(chatData.reactions, currentUserId),
+    [chatData.reactions, currentUserId],
+  );
+  const chatTags = useMemo(() => chatTagList(chatData.tags), [chatData.tags]);
+  // A tag that no longer exists (its last message lost it) falls back to "Alle Nachrichten".
+  const activeTag = selectedTag !== null && chatTags.includes(selectedTag) ? selectedTag : null;
+  const taggedIds = useMemo(
+    () => searching || activeTag === null ? null : messageIdsWithTag(chatData.tags, activeTag),
+    [searching, activeTag, chatData.tags],
+  );
   const taggedResult = useTaggedMessages(chatId, taggedIds);
 
   const startReply = useCallback((message: RawMessage) => {
@@ -372,10 +377,10 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
 
   const reactToMessage = useCallback((id: number, emoji: string) => {
     setReactionError(undefined);
-    void messageReactionsStore.toggle(accountId, chatId, id, emoji).then(setReactions).catch(() => {
+    void localData.toggleReaction(chatId, legacyReference(id), emoji).catch(() => {
       setReactionError("Reaktion konnte nicht gespeichert werden.");
     });
-  }, [accountId, chatId]);
+  }, [chatId]);
 
   // `messages` is newest-first (for the inverted list); `pending` is oldest-first (the
   // repository's contract). Pending rows are always newer than any confirmed message, so they
@@ -458,17 +463,18 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           isOwn={item.message.userid === currentUserId}
           isGroupStart={isGroupStart}
           isNewest={isNewest}
-          tags={tagsByMessage?.[item.message.id] ?? NO_TAGS}
+          tags={tagsByMessage.get(item.message.id) ?? NO_TAGS}
           onOpenMenu={setMenuMessage}
-          onEditTags={tagsByMessage ? setEditingMessageId : undefined}
-          reaction={reactions[item.message.id]}
+          onEditTags={chatData.loading ? undefined : setEditingMessageId}
+          reactions={reactionsByMessage.get(item.message.id) ?? NO_REACTIONS}
           onReact={reactToMessage}
           onReply={startReply}
           highlighted={item.message.id === activeTargetId}
         />
       );
     },
-    [entries, currentUserId, tagsByMessage, activeTargetId, reactions, reactToMessage, startReply, isReadOnly],
+    [entries, currentUserId, tagsByMessage, reactionsByMessage, chatData.loading, activeTargetId,
+      reactToMessage, startReply, isReadOnly],
   );
 
   const canSend = !isReadOnly && text.trim().length > 0 && !sending;
@@ -584,12 +590,14 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           onNavigate={setSearchIndex} />
       )}
       {!searching && chatTags.length > 0 && (
-        <MessageTagFilter tags={chatTags} selected={selectedTag} onSelect={(tag) => {
+        <MessageTagFilter tags={chatTags} selected={activeTag} onSelect={(tag) => {
           setTargetId(null);
           setSelectedTag(tag);
         }} />
       )}
-      {tagsLoadFailed && <Text color="error" px={Spacing.three}>Tags konnten nicht geladen werden.</Text>}
+      {chatData.error && (
+        <Text color="error" px={Spacing.three}>Tags und Reaktionen konnten nicht geladen werden.</Text>
+      )}
       {reactionError && <Text color="error" px={Spacing.three}>{reactionError}</Text>}
       {!searching && targetId !== null && (
         <YStack px={Spacing.three} pb={Spacing.two} gap={Spacing.one}>
@@ -641,13 +649,11 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
         </Text>
       ) : !searching && <KeyboardAvoidingView behavior="padding">
         {editingMessageId !== null && (
-          <MessageTagEditor key={editingMessageId} initialTags={tagsByMessage?.[editingMessageId] ?? NO_TAGS}
+          <MessageTagEditor key={editingMessageId} initialTags={tagsByMessage.get(editingMessageId) ?? NO_TAGS}
             availableTags={chatTags}
             onCancel={() => setEditingMessageId(null)}
             onSave={async (tags) => {
-              const updated = await messageTagsStore.set(accountId, chatId, editingMessageId, tags);
-              setTagsByMessage(updated);
-              setSelectedTag((current) => current !== null && Object.values(updated).some((values) => values.includes(current)) ? current : null);
+              await localData.setMessageTags(chatId, legacyReference(editingMessageId), tags);
               setEditingMessageId((current) => current === editingMessageId ? null : current);
             }} />
         )}
@@ -770,10 +776,12 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
         }}
         onCancel={() => setMenuMessage(null)}
       >
-        <MessageReactionPicker selected={menuMessage ? reactions[menuMessage.id] : undefined} onSelect={(emoji) => {
-          if (menuMessage) reactToMessage(menuMessage.id, emoji);
-          setMenuMessage(null);
-        }} />
+        <MessageReactionPicker
+          selected={menuMessage ? (reactionsByMessage.get(menuMessage.id) ?? NO_REACTIONS).map(({ emoji }) => emoji) : NO_EMOJI}
+          onSelect={(emoji) => {
+            if (menuMessage) reactToMessage(menuMessage.id, emoji);
+            setMenuMessage(null);
+          }} />
         <Button size="sm" variant="quiet" onPress={() => {
           if (menuMessage) startReply(menuMessage);
           setMenuMessage(null);

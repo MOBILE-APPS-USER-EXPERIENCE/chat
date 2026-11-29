@@ -21,7 +21,7 @@ function copyReaction(row: MessageReactionRow): MessageReactionRow {
   };
 }
 
-/** Order: target, userid, emoji, plain code-unit comparison. */
+/** Order: target, userid, emoji, then chat id, plain code-unit comparison. */
 function compareReactions(
   left: MessageReactionRow,
   right: MessageReactionRow,
@@ -29,7 +29,8 @@ function compareReactions(
   return (
     compareCodeUnits(left.target, right.target) ||
     compareCodeUnits(left.userid, right.userid) ||
-    compareCodeUnits(left.emoji, right.emoji)
+    compareCodeUnits(left.emoji, right.emoji) ||
+    left.chatId - right.chatId
   );
 }
 
