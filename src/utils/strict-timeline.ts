@@ -1,4 +1,6 @@
-import type { OutsiderGroup, TimelineItem } from "../envelope";
+import type { OutsiderGroup, ProjectChatResult, TimelineItem } from "../envelope";
+import type { ProfileRow } from "../storage/types";
+import type { ReactionSummary } from "./chat-data-view";
 
 export type StrictEntry =
   | { kind: "item"; item: TimelineItem; time: number }
@@ -39,4 +41,103 @@ export function buildStrictEntries(
     }
   });
   return withSeparators;
+}
+
+/** Nickname, else fullname, else the userid. */
+export function profileName(
+  userid: string,
+  profiles: readonly ProfileRow[],
+): string {
+  const profile = profiles.find(
+    (row) => row.userid.toLowerCase() === userid.toLowerCase(),
+  );
+  return profile?.nickname?.trim() || profile?.fullname?.trim() || userid;
+}
+
+/** The reference of a timeline item: its event id, else `m<serverId>` for a plain or legacy row. */
+export function strictTarget(item: TimelineItem): string {
+  return item.eventId ?? `m${item.serverId}`;
+}
+
+/** Reaction chips of one target, one entry per distinct emoji, sorted by emoji. */
+export function reactionSummaries(
+  projection: ProjectChatResult,
+  key: string,
+  selfUserid: string,
+): ReactionSummary[] {
+  const byEmoji = projection.reactions[key];
+  if (byEmoji === undefined) return [];
+  const self = selfUserid.toLowerCase();
+  return Object.entries(byEmoji)
+    .map(([emoji, authors]) => ({
+      emoji,
+      count: authors.length,
+      mine: authors.some((author) => author.toLowerCase() === self),
+    }))
+    .sort((left, right) =>
+      left.emoji < right.emoji ? -1 : left.emoji > right.emoji ? 1 : 0,
+    );
+}
+
+/** The active tag display names of one target. */
+export function tagDisplays(
+  projection: ProjectChatResult,
+  key: string,
+): string[] {
+  const tags = projection.tags[key];
+  return tags === undefined ? [] : tags.map((tag) => tag.display);
+}
+
+/** The distinct tag display names of the whole chat, sorted for German. */
+export function projectionTagList(projection: ProjectChatResult): string[] {
+  const byKey = new Map<string, string>();
+  for (const tags of Object.values(projection.tags)) {
+    for (const tag of tags) {
+      if (!byKey.has(tag.key)) byKey.set(tag.key, tag.display);
+    }
+  }
+  return [...byKey.values()].sort((left, right) => left.localeCompare(right, "de"));
+}
+
+/** Longest quote shown above a bubble, in UTF-16 units. */
+export const QUOTE_PREVIEW_LENGTH = 80;
+
+/**
+ * The single-line quote of a referenced message, clipped to about 80 units. A deleted target
+ * shows "Nachricht gelöscht", a target that is not in the timeline "Nachricht nicht verfügbar".
+ */
+export function replyQuoteText(
+  timeline: readonly TimelineItem[],
+  reference: string,
+): string {
+  const target = timeline.find(
+    (item) => item.kind === "message" && strictTarget(item) === reference,
+  );
+  if (target === undefined) return "Nachricht nicht verfügbar";
+  if (target.deleted === true) return "Nachricht gelöscht";
+  const singleLine = (target.text ?? "").replace(/\s+/g, " ").trim();
+  if (singleLine.length === 0) return "Nachricht";
+  return singleLine.length > QUOTE_PREVIEW_LENGTH
+    ? `${singleLine.slice(0, QUOTE_PREVIEW_LENGTH - 1)}…`
+    : singleLine;
+}
+
+/** The reply draft of a strict chat: the reference and the quote text of the target. */
+export function strictReplyPreview(
+  item: TimelineItem,
+  profiles: readonly ProfileRow[],
+  selfUserid: string,
+): { author: string; text: string; target: string } {
+  const author =
+    item.author.toLowerCase() === selfUserid.toLowerCase()
+      ? "Du"
+      : profileName(item.author, profiles);
+  const singleLine = (item.text ?? "").replace(/\s+/g, " ").trim();
+  const text =
+    item.deleted === true
+      ? "Nachricht gelöscht"
+      : singleLine.length === 0
+        ? "Nachricht"
+        : singleLine;
+  return { author, text, target: strictTarget(item) };
 }

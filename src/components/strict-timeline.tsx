@@ -1,47 +1,15 @@
 import { useMemo, useState } from "react";
 import { FlatList } from "react-native";
-import { Button, Spinner, Text, XStack, YStack } from "tamagui";
+import { Button, Spinner, Text, YStack } from "tamagui";
 
-import MessageMarkdown from "@/components/message-markdown";
-import { reactionLabel } from "@/components/message-reaction-picker";
+import StrictMessageRow from "@/components/strict-message-row";
 import { Spacing } from "@/config/layout";
 import type { ProjectChatResult, TimelineItem } from "@/envelope";
+import type { PendingEvent } from "@/messaging/strictChat";
 import type { ProfileRow } from "@/storage/types";
-import type { ReactionSummary } from "@/utils/chat-data-view";
-import { formatClock } from "@/utils/format-date-times";
-import { buildStrictEntries, type StrictEntry } from "@/utils/strict-timeline";
+import { buildStrictEntries, profileName, type StrictEntry } from "@/utils/strict-timeline";
 
 const GROUP_GAP_MS = 5 * 60 * 1000; // 5 minutes
-const NO_REACTIONS: ReactionSummary[] = [];
-const NO_TAGS: string[] = [];
-
-/** Nickname, else fullname, else the userid. */
-function profileName(userid: string, profiles: readonly ProfileRow[]): string {
-  const profile = profiles.find((row) => row.userid.toLowerCase() === userid.toLowerCase());
-  return profile?.nickname?.trim() || profile?.fullname?.trim() || userid;
-}
-
-function reactionSummaries(
-  projection: ProjectChatResult,
-  key: string,
-  selfUserid: string,
-): ReactionSummary[] {
-  const byEmoji = projection.reactions[key];
-  if (byEmoji === undefined) return NO_REACTIONS;
-  const self = selfUserid.toLowerCase();
-  return Object.entries(byEmoji)
-    .map(([emoji, authors]) => ({
-      emoji,
-      count: authors.length,
-      mine: authors.some((author) => author.toLowerCase() === self),
-    }))
-    .sort((left, right) => (left.emoji < right.emoji ? -1 : left.emoji > right.emoji ? 1 : 0));
-}
-
-function tagDisplays(projection: ProjectChatResult, key: string): string[] {
-  const tags = projection.tags[key];
-  return tags === undefined ? NO_TAGS : tags.map((tag) => tag.display);
-}
 
 function SystemLine({ text }: Readonly<{ text: string }>) {
   return (
@@ -68,134 +36,6 @@ function MutedLine({ text }: Readonly<{ text: string }>) {
   );
 }
 
-function StrictBubble({
-  isOwn,
-  isGroupStart,
-  isNewest,
-  highlighted,
-  children,
-}: Readonly<{
-  isOwn: boolean;
-  isGroupStart: boolean;
-  isNewest: boolean;
-  highlighted: boolean;
-  children: React.ReactNode;
-}>) {
-  const topLeftRadius = !isGroupStart || isOwn ? 8 : 0;
-  const topRightRadius = !isGroupStart || !isOwn ? 8 : 0;
-  return (
-    <YStack
-      w="100%"
-      px={Spacing.three}
-      mb={isNewest ? Spacing.two : 0}
-      mt={isGroupStart ? Spacing.two : Spacing.one}
-      items={isOwn ? "flex-end" : "flex-start"}
-    >
-      <YStack maxW="90%">
-        <YStack
-          gap={Spacing.one}
-          px={Spacing.three}
-          py={Spacing.two}
-          borderTopLeftRadius={topLeftRadius}
-          borderTopRightRadius={topRightRadius}
-          borderBottomLeftRadius={8}
-          borderBottomRightRadius={8}
-          backgroundColor={isOwn ? "backgroundSelected" : "backgroundElement"}
-          borderWidth={highlighted ? 2 : 0}
-          borderColor="accent"
-        >
-          {children}
-        </YStack>
-      </YStack>
-    </YStack>
-  );
-}
-
-function MessageBody({
-  item,
-  time,
-  projection,
-  selfUserid,
-  profiles,
-  isOwn,
-  isGroupStart,
-  isNewest,
-  highlighted,
-}: Readonly<{
-  item: TimelineItem;
-  time: number;
-  projection: ProjectChatResult;
-  selfUserid: string;
-  profiles: readonly ProfileRow[];
-  isOwn: boolean;
-  isGroupStart: boolean;
-  isNewest: boolean;
-  highlighted: boolean;
-}>) {
-  const key = item.eventId ?? `m${item.serverId}`;
-  const reactions = reactionSummaries(projection, key, selfUserid);
-  const tags = tagDisplays(projection, key);
-  const author = profileName(item.author, profiles);
-  const unverified = item.participation === "unverified" ? " (nicht verifiziert)" : "";
-
-  return (
-    <StrictBubble isOwn={isOwn} isGroupStart={isGroupStart} isNewest={isNewest} highlighted={highlighted}>
-      {isGroupStart && !isOwn && (
-        <Text fontWeight="600" color="text">{author}{unverified}</Text>
-      )}
-      {item.source === "plain" && item.displayLabel !== undefined && (
-        <Text fontSize={11} color="textSecondary">{item.displayLabel}</Text>
-      )}
-      {item.deleted === true ? (
-        <Text color="textSecondary">Nachricht gelöscht</Text>
-      ) : (
-        <MessageMarkdown text={item.text ?? ""} />
-      )}
-      {item.edited === true && (
-        <Text fontSize={11} color="textSecondary">bearbeitet</Text>
-      )}
-      {reactions.length > 0 && (
-        <XStack gap={Spacing.one} flexWrap="wrap">
-          {reactions.map(({ emoji, count, mine }) => (
-            <Text
-              key={emoji}
-              self="flex-start"
-              color="text"
-              backgroundColor={mine ? "backgroundSelected" : "backgroundSecondary"}
-              rounded={Spacing.one}
-              px={Spacing.two}
-              py={Spacing.one}
-              aria-label={`Reaktion: ${reactionLabel(emoji)}`}
-            >
-              {count > 1 ? `${emoji} ${count}` : emoji}
-            </Text>
-          ))}
-        </XStack>
-      )}
-      {tags.length > 0 && (
-        <XStack gap={Spacing.one} flexWrap="wrap">
-          {tags.map((tag) => (
-            <Text
-              key={tag}
-              color="text"
-              backgroundColor="backgroundSecondary"
-              px={Spacing.two}
-              py={Spacing.one}
-              rounded={Spacing.one}
-              overflowWrap="anywhere"
-            >
-              {tag}
-            </Text>
-          ))}
-        </XStack>
-      )}
-      <Text color="textSecondary" fontSize={11} self="flex-end">
-        {formatClock(time)}
-      </Text>
-    </StrictBubble>
-  );
-}
-
 export default function StrictTimeline({
   projection,
   times,
@@ -204,6 +44,13 @@ export default function StrictTimeline({
   loading,
   error,
   highlightedId,
+  pending,
+  readOnly,
+  onReact,
+  onEditTags,
+  onReply,
+  onOpenMenu,
+  onDiscard,
 }: Readonly<{
   projection: ProjectChatResult | null;
   times: Readonly<Record<number, number>>;
@@ -212,6 +59,15 @@ export default function StrictTimeline({
   loading: boolean;
   error: boolean;
   highlightedId: number | null;
+  /** Outbox state per virtual server id; a message with an entry is still on its way. */
+  pending: Readonly<Record<number, PendingEvent>>;
+  /** True when the chat is left or gone: no menu, no swipe, no reaction toggle. */
+  readOnly: boolean;
+  onReact: (target: string, emoji: string, currentlyActive: boolean) => void;
+  onEditTags: (target: string, currentDisplays: string[]) => void;
+  onReply: (item: TimelineItem) => void;
+  onOpenMenu: (item: TimelineItem) => void;
+  onDiscard: (clientMessageId: string) => void;
 }>) {
   const [expandedGroups, setExpandedGroups] = useState<readonly number[]>([]);
   const entries = useMemo(
@@ -270,7 +126,7 @@ export default function StrictTimeline({
             </Text>
           </Button>
           {expanded && [...item.items].reverse().map((outsiderItem) => (
-            <MessageBody
+            <StrictMessageRow
               key={outsiderItem.serverId}
               item={outsiderItem}
               time={times[outsiderItem.serverId] ?? 0}
@@ -281,6 +137,13 @@ export default function StrictTimeline({
               isGroupStart
               isNewest={false}
               highlighted={outsiderItem.serverId === highlightedId}
+              pending={pending[outsiderItem.serverId]}
+              readOnly={readOnly}
+              onReact={onReact}
+              onEditTags={onEditTags}
+              onReply={onReply}
+              onOpenMenu={onOpenMenu}
+              onDiscard={onDiscard}
             />
           ))}
         </YStack>
@@ -306,7 +169,7 @@ export default function StrictTimeline({
       older !== undefined && older.kind === "item" && older.item.author === timelineItem.author;
     const closeInTime = older !== undefined && time - older.time < GROUP_GAP_MS;
     return (
-      <MessageBody
+      <StrictMessageRow
         item={timelineItem}
         time={time}
         projection={projection}
@@ -316,6 +179,13 @@ export default function StrictTimeline({
         isGroupStart={!(sameAuthor && closeInTime)}
         isNewest={isNewest}
         highlighted={timelineItem.serverId === highlightedId}
+        pending={pending[timelineItem.serverId]}
+        readOnly={readOnly}
+        onReact={onReact}
+        onEditTags={onEditTags}
+        onReply={onReply}
+        onOpenMenu={onOpenMenu}
+        onDiscard={onDiscard}
       />
     );
   };

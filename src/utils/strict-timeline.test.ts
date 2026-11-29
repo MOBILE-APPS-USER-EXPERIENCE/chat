@@ -1,7 +1,17 @@
 /** @jest-environment node */
 
-import type { TimelineItem } from "../envelope";
-import { buildStrictEntries } from "./strict-timeline";
+import type { ProjectChatResult, TimelineItem } from "../envelope";
+import type { ProfileRow } from "../storage/types";
+import {
+  buildStrictEntries,
+  profileName,
+  projectionTagList,
+  reactionSummaries,
+  replyQuoteText,
+  strictReplyPreview,
+  strictTarget,
+  tagDisplays,
+} from "./strict-timeline";
 
 const item = (serverId: number, overrides: Partial<TimelineItem> = {}): TimelineItem => ({
   serverId,
@@ -50,5 +60,115 @@ describe("buildStrictEntries", () => {
     ], {});
     expect(entries.filter((entry) => entry.kind === "outsider")).toHaveLength(2);
     expect(entries[0].time).toBe(0);
+  });
+});
+
+describe("strictTarget", () => {
+  test("prefers the event id and falls back to the plain reference", () => {
+    expect(strictTarget(item(4))).toBe("event-4");
+    expect(strictTarget(item(4, { eventId: null, source: "plain" }))).toBe("m4");
+  });
+});
+
+describe("replyQuoteText", () => {
+  test("finds the target by event id and by plain reference", () => {
+    const timeline = [
+      item(1, { text: "Hallo" }),
+      item(2, { eventId: null, source: "plain", text: "Alt" }),
+    ];
+    expect(replyQuoteText(timeline, "event-1")).toBe("Hallo");
+    expect(replyQuoteText(timeline, "m2")).toBe("Alt");
+  });
+
+  test("reports a missing and a deleted target", () => {
+    const timeline = [item(1, { deleted: true, text: "Nachricht gelöscht" })];
+    expect(replyQuoteText(timeline, "event-9")).toBe("Nachricht nicht verfügbar");
+    expect(replyQuoteText(timeline, "event-1")).toBe("Nachricht gelöscht");
+  });
+
+  test("collapses whitespace and clips to about 80 characters", () => {
+    const long = `${"a".repeat(60)}\n\n${"b".repeat(60)}`;
+    const quote = replyQuoteText([item(1, { text: long })], "event-1");
+    expect(quote).not.toContain("\n");
+    expect(quote.length).toBe(80);
+    expect(quote.endsWith("…")).toBe(true);
+  });
+
+  test("keeps a short text unchanged and names an empty one", () => {
+    expect(replyQuoteText([item(1, { text: "kurz" })], "event-1")).toBe("kurz");
+    expect(replyQuoteText([item(1, { text: "   " })], "event-1")).toBe("Nachricht");
+  });
+});
+
+describe("strictReplyPreview", () => {
+  const profiles = [
+    { userid: "bea", nickname: "Bea", fullname: "Bea Beispiel" },
+  ] as unknown as ProfileRow[];
+
+  test("uses the profile name of the author and the target reference", () => {
+    expect(strictReplyPreview(item(3, { author: "bea" }), profiles, "abcdit01")).toEqual({
+      author: "Bea",
+      text: "Text 3",
+      target: "event-3",
+    });
+  });
+
+  test("names the own author Du and marks a deleted target", () => {
+    expect(strictReplyPreview(item(3, { deleted: true }), profiles, "abcdit01")).toEqual({
+      author: "Du",
+      text: "Nachricht gelöscht",
+      target: "event-3",
+    });
+  });
+});
+
+describe("profileName", () => {
+  const profiles = [
+    { userid: "bea", nickname: "Bea", fullname: "Bea Beispiel" },
+    { userid: "carl", nickname: "  ", fullname: "Carl Carlsen" },
+  ] as unknown as ProfileRow[];
+
+  test("prefers the nickname, then the fullname, then the userid", () => {
+    expect(profileName("BEA", profiles)).toBe("Bea");
+    expect(profileName("carl", profiles)).toBe("Carl Carlsen");
+    expect(profileName("dora", profiles)).toBe("dora");
+  });
+});
+
+describe("reactionSummaries", () => {
+  const projection = {
+    reactions: { "event-1": { "👍": ["abcdit01", "bea"], "🎉": ["bea"] } },
+  } as unknown as ProjectChatResult;
+
+  test("counts the authors, marks the own reaction and sorts by emoji", () => {
+    expect(reactionSummaries(projection, "event-1", "ABCDIT01")).toEqual([
+      { emoji: "🎉", count: 1, mine: false },
+      { emoji: "👍", count: 2, mine: true },
+    ]);
+  });
+
+  test("returns an empty list for an unknown target", () => {
+    expect(reactionSummaries(projection, "event-9", "abcdit01")).toEqual([]);
+  });
+});
+
+describe("tagDisplays and projectionTagList", () => {
+  const projection = {
+    tags: {
+      "event-1": [{ key: "pruefung", display: "Prüfung" }],
+      "event-2": [
+        { key: "pruefung", display: "PRÜFUNG" },
+        { key: "wichtig", display: "Wichtig" },
+      ],
+    },
+  } as unknown as ProjectChatResult;
+
+  test("lists the displays of one target", () => {
+    expect(tagDisplays(projection, "event-2")).toEqual(["PRÜFUNG", "Wichtig"]);
+    expect(tagDisplays(projection, "event-9")).toEqual([]);
+  });
+
+  test("lists every distinct tag once, sorted for German", () => {
+    expect(projectionTagList(projection)).toEqual(["Prüfung", "Wichtig"]);
   });
 });

@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { chatHeaderOf, projectChat } from "../envelope";
 import type { ProjectChatResult } from "../envelope";
-import { toProjectionInput } from "../messaging/strictChat";
+import { appendPendingRows, toProjectionInput } from "../messaging/strictChat";
+import type { PendingEvent } from "../messaging/strictChat";
 import { storageEvents, syncRuntime } from "../messaging/runtime";
-import type { ChatRow, RawMessage } from "../storage/types";
+import type { ChatRow, OutboxRow, RawMessage } from "../storage/types";
 import { keepIfEqual } from "../utils/keep-if-equal";
 
 const STORAGE_RETRY_MS = 200;
@@ -30,15 +31,22 @@ const EMPTY_STATE: TimelineState = {
  * the paged message path. A strict chat loads its whole log, because the projection needs every
  * event in order; that is acceptable for the current chat sizes and documented in
  * docs/ai-use/local-storage-and-messaging.md.
+ *
+ * The outbox rows of the chat are appended to the projection input as virtual rows of the sender
+ * (`appendPendingRows`), so a pending message, reaction or tag shows up before the server echoes
+ * it. `pending` maps the virtual server id of each row to its outbox state.
  */
 export function useChatTimeline(
   chatId: number,
   selfUserid: string,
+  outbox: readonly OutboxRow[],
 ): {
   strict: boolean;
   projection: ProjectChatResult | null;
   /** Display time per server id: the server timestamp, else the local receive time. */
   times: Record<number, number>;
+  /** Outbox state per virtual server id of the projection input. */
+  pending: Record<number, PendingEvent>;
   loading: boolean;
   error: boolean;
 } {
@@ -111,33 +119,52 @@ export function useChatTimeline(
   const membersKey = JSON.stringify(state.members);
   const rowCount = state.rows.length;
   const maxRowId = rowCount === 0 ? 0 : state.rows[rowCount - 1].id;
+  // Compact identity of the outbox rows: the projection only needs to know which events are
+  // queued and in which state, not their full text.
+  const outboxKey = outbox
+    .map((row) => `${row.clientMessageId}:${row.status}`)
+    .join(",");
 
-  const projection = useMemo(() => {
+  const projected = useMemo(() => {
     if (!strict || state.chat === null) return null;
-    return projectChat(
-      toProjectionInput({
-        chat: state.chat,
-        members: state.members,
-        rows: state.rows,
-        selfUserid,
-      }),
-    );
-    // The projection only depends on the chat name, the member list and the loaded rows; the
-    // row count plus the highest id identify the row set without hashing every text. The state
-    // fields are read through the closure, so they are intentionally not dependencies.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by name, members JSON, row count and max id
-  }, [strict, chatName, membersKey, rowCount, maxRowId, selfUserid]);
+    const input = toProjectionInput({
+      chat: state.chat,
+      members: state.members,
+      rows: state.rows,
+      selfUserid,
+    });
+    const appended = appendPendingRows(input.rows, outbox, selfUserid);
+    return {
+      projection: projectChat({ ...input, rows: appended.rows }),
+      pending: appended.pending,
+    };
+    // The projection only depends on the chat name, the member list, the loaded rows and the
+    // outbox rows; the row count plus the highest id identify the row set without hashing every
+    // text, and the outbox key identifies the queued events. The state fields are read through
+    // the closure, so they are intentionally not dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by name, members JSON, row count, max id and outbox key
+  }, [strict, chatName, membersKey, rowCount, maxRowId, outboxKey, selfUserid]);
+
+  const projection = projected?.projection ?? null;
+
+  const pending = useMemo(() => {
+    const result: Record<number, PendingEvent> = {};
+    for (const event of projected?.pending ?? []) result[event.serverId] = event;
+    return result;
+  }, [projected]);
 
   const times = useMemo(() => {
     const result: Record<number, number> = {};
     for (const row of state.rows) result[row.id] = row.sentAt ?? row.receivedAt;
+    for (const event of projected?.pending ?? []) result[event.serverId] = event.createdAt;
     return result;
-  }, [state.rows]);
+  }, [state.rows, projected]);
 
   return {
     strict,
     projection,
     times,
+    pending,
     loading: state.loading,
     error: state.error,
   };
