@@ -53,9 +53,14 @@ dieses Repositories.
   eine Korrektur-Nachricht `[edit:<id>] <Text>`; diese App zeigt daraufhin den neuen Text mit
   „bearbeitet“. Das ist eine Client-Konvention ([ADR-006](docs/adr/adr-006_message-edit-convention.md)):
   Andere Apps zeigen die Korrektur als normale Nachricht, und der alte Text bleibt auf dem Server.
+- Eigene Nachrichten löschen (Menü → „Nachricht löschen“, mit Bestätigung). Ungesendete
+  Nachrichten werden aus der Outbox entfernt. Gesendete Nachrichten erhalten eine
+  Lösch-Nachricht `[delete:<id>]`; diese App zeigt dann „Diese Nachricht wurde gelöscht“ und
+  findet sie in der Suche nicht mehr. Client-Konvention
+  ([ADR-007](docs/adr/adr-007_message-delete-convention.md)): Die Nachricht wird **nicht
+  wirklich gelöscht**. Sie bleibt auf dem Server gespeichert, und andere Apps zeigen sie weiter.
 
-Nicht implementiert sind das Löschen gesendeter Nachrichten,
-Reaktionen, Anhänge/Uploads, QR-Code-Scannen und Push-Nachrichten.
+Nicht implementiert sind Reaktionen, Anhänge/Uploads, QR-Code-Scannen und Push-Nachrichten.
 
 ## Architektur
 
