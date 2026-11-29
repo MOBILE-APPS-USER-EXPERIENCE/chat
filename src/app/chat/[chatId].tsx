@@ -10,6 +10,8 @@ import Header from "@/components/header";
 import MessageMarkdown from "@/components/message-markdown";
 import MessageOptionsButton from "@/components/message-options-button";
 import MessageReactionPicker, { reactionLabel } from "@/components/message-reaction-picker";
+import QuestionPin from "@/components/question-pin";
+import QuestionVoteButton from "@/components/question-vote-button";
 import { MessageTagEditor, MessageTagFilter } from "@/components/message-tag-controls";
 import { ChatSearchNavigation, MessageSearchInput } from "@/components/message-search";
 import {
@@ -23,6 +25,7 @@ import {
 import { Spacing } from "@/config/layout";
 import { useChat } from "@/hooks/use-chat";
 import { useChatMembers } from "@/hooks/use-chat-members";
+import { useMenuAccessibility } from "@/hooks/use-menu-accessibility";
 import { useMessageDelete } from "@/hooks/use-message-delete";
 import { useMessageEdit, type EditTarget } from "@/hooks/use-message-edit";
 import { useMessageSwipe } from "@/hooks/use-message-swipe";
@@ -30,6 +33,7 @@ import { useMessages, useTaggedMessages } from "@/hooks/use-messages";
 import { useMessageSearch } from "@/hooks/use-message-search";
 import { useOutbox } from "@/hooks/use-outbox";
 import { useProfiles } from "@/hooks/use-profiles";
+import { useStudyRoomQuestions } from "@/hooks/use-study-room-questions";
 import { syncRuntime } from "@/messaging/runtime";
 import { useSession } from "@/session/useSession";
 import { messageReactionsStore, messageTagsStore } from "@/storage";
@@ -49,6 +53,8 @@ import {
   type PendingAction,
 } from "@/utils/message-actions";
 import { replyPreview, replyText } from "@/utils/message-reply";
+import { parseStudyRoomName } from "@/utils/study-room-name";
+import type { StudyRoomQuestion } from "@/utils/study-room-questions";
 import {
   formatMessageSelection,
   type MessageFormat,
@@ -123,6 +129,9 @@ const MessageRow = memo(function MessageRow({
   onEdit,
   onDelete,
   onRetryEdit,
+  question,
+  onToggleVote,
+  onToggleQuestion,
 }: Readonly<{
   message: RawMessage;
   isOwn: boolean;
@@ -141,20 +150,22 @@ const MessageRow = memo(function MessageRow({
   onEdit?: (message: RawMessage) => void;
   onDelete?: (message: RawMessage) => void;
   onRetryEdit: () => void;
+  /** Study rooms only (ADR-008): set when this message is a question. */
+  question?: StudyRoomQuestion;
+  onToggleVote?: (question: StudyRoomQuestion) => void;
+  onToggleQuestion?: (message: RawMessage) => void;
 }>) {
   const topLeftRadius = !isGroupStart || isOwn ? 8 : 0;
   const topRightRadius = !isGroupStart || !isOwn ? 8 : 0;
   const openMenu = useCallback(() => onOpenMenu(message), [message, onOpenMenu]);
   const reply = useCallback(() => onReply(message), [message, onReply]);
   const gesture = useMessageSwipe(reply, openMenu);
+  const menuA11y = useMenuAccessibility(openMenu);
 
   return (
     <Bubble
       onLongPress={gesture.onLongPress}
-      accessibilityActions={[{ name: "longpress", label: "Nachrichtenoptionen" }]}
-      onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === "longpress") openMenu();
-      }}
+      {...menuA11y}
       gestureSurface={gesture.surface}
       offset={gesture.offset}
       className="message-with-options"
@@ -175,7 +186,9 @@ const MessageRow = memo(function MessageRow({
           <MessageOptionsButton messageId={message.id} onEditTags={() => onEditTags(message.id)}
             reaction={reaction} onReact={(emoji) => onReact(message.id, emoji)} onReply={reply}
             onEdit={onEdit ? () => onEdit(message) : undefined}
-            onDelete={onDelete ? () => onDelete(message) : undefined} />
+            onDelete={onDelete ? () => onDelete(message) : undefined}
+            onToggleQuestion={onToggleQuestion ? () => onToggleQuestion(message) : undefined}
+            isQuestion={question !== undefined} />
         </XStack>
       )}
       {isGroupStart && !isOwn && (
@@ -183,6 +196,7 @@ const MessageRow = memo(function MessageRow({
           {message.userNick ?? message.userFullname ?? message.userid}
         </Text>
       )}
+      {question && <Text color="accent" fontSize={11} fontWeight="700">Frage</Text>}
       {deleted || pendingAction?.action === "delete" ? (
         <Text color="textSecondary" fontStyle="italic">{DELETED_MESSAGE_TEXT}</Text>
       ) : (
@@ -204,6 +218,10 @@ const MessageRow = memo(function MessageRow({
             </Text>
           ))}
         </XStack>
+      )}
+      {question && (
+        <QuestionVoteButton votes={question.votes} active={question.votedBySelf}
+          onPress={question.isOwn || !onToggleVote ? undefined : () => onToggleVote(question)} />
       )}
 
       <XStack
@@ -257,13 +275,11 @@ function PendingRow({
   onDiscard: (row: OutboxRow) => void;
   onOpenMenu: (row: OutboxRow) => void;
 }>) {
+  const menuA11y = useMenuAccessibility(() => onOpenMenu(row));
   return (
     <Bubble
       onLongPress={() => onOpenMenu(row)}
-      accessibilityActions={[{ name: "longpress", label: "Nachrichtenoptionen" }]}
-      onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === "longpress") onOpenMenu(row);
-      }}
+      {...menuA11y}
       isOwn
       isGroupStart={isGroupStart}
       isNewest={isNewest}
@@ -372,6 +388,10 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   const activeTargetId = (searching ? searchResult?.hits[activeIndex]?.message.id : undefined) ?? targetId;
   const { messages, loading, loadOlder } = useMessages(chatId, { targetId: activeTargetId });
   const { pending, sending, send, discard } = useOutbox(chatId);
+  // ADR-008: questions and upvotes only in study rooms ("[Lernraum]" chats).
+  const isStudyRoom = chat !== null && parseStudyRoomName(chat.name) !== null;
+  const studyQuestions = useStudyRoomQuestions(chatId, currentUserId, pending, isStudyRoom);
+  const { byId: questionsById, toggleVote, toggleQuestion } = studyQuestions;
   const messageEdit = useMessageEdit(chatId);
   const { start: startEditMode, cancel: cancelEditMode } = messageEdit;
   const messageDelete = useMessageDelete(chatId);
@@ -560,11 +580,16 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           onDelete={!isDeleted(item.message.id) && canDeleteMessage(item.message, currentUserId)
             ? deleteMessage : undefined}
           onRetryEdit={retryEdits}
+          question={questionsById.get(item.message.id)}
+          onToggleVote={isStudyRoom ? toggleVote : undefined}
+          onToggleQuestion={isStudyRoom && !isDeleted(item.message.id) &&
+            canDeleteMessage(item.message, currentUserId) ? toggleQuestion : undefined}
         />
       );
     },
     [entries, currentUserId, tagsByMessage, activeTargetId, reactions, reactToMessage, startReply,
-      shown, pendingActions, editMessage, deleteMessage, isDeleted, retryEdits],
+      shown, pendingActions, editMessage, deleteMessage, isDeleted, retryEdits,
+      isStudyRoom, questionsById, toggleVote, toggleQuestion],
   );
 
   const canSend = (messageEdit.target ? isEditChange(messageEdit.target.text, text) : text.trim().length > 0)
@@ -679,6 +704,12 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           ) : undefined
         }
       />
+      {isStudyRoom && !searching && (
+        <QuestionPin questions={studyQuestions.questions} onOpen={(id) => {
+          setSelectedTag(null);
+          setTargetId(id);
+        }} />
+      )}
       <MessageSearchInput value={searchQuery} onChange={(value) => {
         setSearchQuery(value);
         setSearchIndex(0);
@@ -695,6 +726,12 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
       )}
       {tagsLoadFailed && <Text color="error" px={Spacing.three}>Tags konnten nicht geladen werden.</Text>}
       {reactionError && <Text color="error" px={Spacing.three}>{reactionError}</Text>}
+      {!!studyQuestions.error && (
+        <XStack items="center" gap={Spacing.two} px={Spacing.three}>
+          <Text flex={1} color="error">{studyQuestions.error}</Text>
+          <Button size="sm" onPress={() => void studyQuestions.retry()}>Erneut versuchen</Button>
+        </XStack>
+      )}
       {!searching && targetId !== null && (
         <YStack px={Spacing.three} pb={Spacing.two} gap={Spacing.one}>
           <Button size="sm" self="flex-start" onPress={() => setTargetId(null)}>Zu den neuesten Nachrichten</Button>
@@ -900,6 +937,12 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
             deleteMessage(menuMessage);
             setMenuMessage(null);
           }}>Nachricht löschen</Button>
+        )}
+        {menuMessage && isStudyRoom && !isDeleted(menuMessage.id) && canDeleteMessage(menuMessage, currentUserId) && (
+          <Button size="sm" variant="quiet" onPress={() => {
+            void toggleQuestion(menuMessage);
+            setMenuMessage(null);
+          }}>{questionsById.has(menuMessage.id) ? "Frage zurücknehmen" : "Als Frage markieren"}</Button>
         )}
       </ConfirmDialog>
       <ConfirmDialog

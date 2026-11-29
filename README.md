@@ -59,6 +59,13 @@ dieses Repositories.
   findet sie in der Suche nicht mehr. Client-Konvention
   ([ADR-007](docs/adr/adr-007_message-delete-convention.md)): Die Nachricht wird **nicht
   wirklich gelöscht**. Sie bleibt auf dem Server gespeichert, und andere Apps zeigen sie weiter.
+- Fragen in Lernräumen (nur in Chats mit `[Lernraum]`-Präfix): Eigene Nachrichten lassen sich
+  im Menü „Als Frage markieren“, andere können sie mit ↑ upvoten. Die Frage mit den meisten
+  Stimmen steht oben im Chat; „Alle Fragen (n)“ zeigt alle. Client-Konvention
+  ([ADR-008](docs/adr/adr-008_study-room-questions.md)) mit den Nachrichten `[question:<id>]`,
+  `[unquestion:<id>]`, `[upvote:<id>]` und `[unvote:<id>]`. Die Stimmen sind **nicht
+  fälschungssicher**, jedes Gerät zählt nur die Nachrichten, die es lokal gespeichert hat, und
+  andere Apps zeigen diese Nachrichten als normalen Text.
 
 Nicht implementiert sind Reaktionen, Anhänge/Uploads, QR-Code-Scannen und Push-Nachrichten.
 

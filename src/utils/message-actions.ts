@@ -9,6 +9,7 @@ import type { OutboxRow, RawMessage } from "../storage/types";
  *
  *   [edit:<id of the original message>] <new text>
  *   [delete:<id of the original message>]
+ *   [question:<id>] [unquestion:<id>] [upvote:<id>] [unvote:<id>]   (study rooms, ADR-008)
  *
  * This app hides these action messages and shows their effect on the original. Other chat apps
  * show them as normal messages, and the original text stays on the server.
@@ -19,6 +20,11 @@ export const EDIT_PREFIX = "[edit:";
 export const DELETE_PREFIX = "[delete:";
 const EDIT_PATTERN = /^\[edit:(\d+)\] ([\s\S]*)$/;
 const DELETE_PATTERN = /^\[delete:(\d+)\]$/;
+
+/** Questions and upvotes in study rooms, see docs/adr/adr-008_study-room-questions.md. */
+export type QuestionActionType = "question" | "unquestion" | "upvote" | "unvote";
+const QUESTION_ACTION_PREFIXES = ["[question:", "[unquestion:", "[upvote:", "[unvote:"];
+const QUESTION_ACTION_PATTERN = /^\[(question|unquestion|upvote|unvote):(\d+)\]$/;
 
 /** Shown instead of a deleted message in the chat, and in the chat list preview. */
 export const DELETED_MESSAGE_TEXT = "Diese Nachricht wurde gelöscht";
@@ -56,14 +62,33 @@ export function parseDeleteText(text: string | null | undefined): { targetId: nu
   return Number.isSafeInteger(targetId) ? { targetId } : null;
 }
 
+/** Builds a question or vote event for the original message `originalId` (ADR-008). */
+export function buildQuestionActionText(type: QuestionActionType, originalId: number): string {
+  return `[${type}:${originalId}]`;
+}
+
+/** Reads a question or vote event, or returns null for any other text. */
+export function parseQuestionActionText(
+  text: string | null | undefined,
+): { type: QuestionActionType; targetId: number } | null {
+  if (!text?.startsWith("[")) return null;
+  const match = QUESTION_ACTION_PATTERN.exec(text.trim());
+  if (!match) return null;
+  const targetId = Number(match[2]);
+  return Number.isSafeInteger(targetId)
+    ? { type: match[1] as QuestionActionType, targetId }
+    : null;
+}
+
 /** True when the text uses the edit format, valid or not. */
 export function isEditMessageText(text: string | null | undefined): boolean {
   return text?.startsWith(EDIT_PREFIX) ?? false;
 }
 
-/** True for edit and delete messages, valid or not. Such messages are never shown as bubbles. */
+/** True for edit, delete, question and vote messages, valid or not. Such messages are never shown as bubbles. */
 export function isActionMessageText(text: string | null | undefined): boolean {
-  return isEditMessageText(text) || (text?.startsWith(DELETE_PREFIX) ?? false);
+  return isEditMessageText(text) || (text?.startsWith(DELETE_PREFIX) ?? false) ||
+    QUESTION_ACTION_PREFIXES.some((prefix) => text?.startsWith(prefix) ?? false);
 }
 
 function sameUser(a: string, b: string): boolean {
@@ -211,8 +236,12 @@ export function isEditChange(oldText: string, newText: string): boolean {
   return next.length > 0 && next !== oldText.trim();
 }
 
-/** Text for previews: the new text of an edit, "Nachricht gelöscht" for a delete, else unchanged. */
+/**
+ * Text for previews: the new text of an edit, "Nachricht gelöscht" for a delete, nothing for
+ * question and vote events, else unchanged.
+ */
 export function displayText(text: string | null): string | null {
   if (parseDeleteText(text) !== null) return DELETED_PREVIEW_TEXT;
+  if (parseQuestionActionText(text) !== null) return "";
   return parseEditText(text)?.text ?? text;
 }
