@@ -68,6 +68,12 @@ describe("chat-list-view", () => {
     expect(previewText(message(1, 5, { text: "", fileId: "f", userid: "user1" }), "user1", true)).toBe("Du: Datei");
   });
 
+  test("previewText decodes the HS quote entities", () => {
+    expect(previewText(message(1, 6, { userid: "user2", text: "He said &#34;hi&#34;" }), "user1", true))
+      .toBe('He said "hi"');
+    expect(previewText(message(1, 7, { userid: "user2", text: "it&#39;s" }), "user1", true)).toBe("it's");
+  });
+
   test("formatChatListTime named behavior", () => {
     const now = new Date(2026, 0, 7, 12, 0).getTime();
     expect(formatChatListTime(new Date(2026, 0, 7, 3, 4).getTime(), now)).toBe("03:04");

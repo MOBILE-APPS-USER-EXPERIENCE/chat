@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { FlatList } from "react-native";
 import { Button, isWeb, Spinner, Text, XStack, YStack } from "tamagui";
 
@@ -14,6 +14,7 @@ import { useChatMembers } from "@/hooks/use-chat-members";
 import { useAccessTokenState } from "@/hooks/use-access-token-state";
 import { useChatPreviews } from "@/hooks/use-chat-previews";
 import { useChats } from "@/hooks/use-chats";
+import { useNow } from "@/hooks/use-now";
 import { useProfiles } from "@/hooks/use-profiles";
 import { useSyncStatus } from "@/hooks/use-sync-status";
 import { useSession } from "@/session";
@@ -179,7 +180,6 @@ export default function Index() {
   const previews = useChatPreviews();
   const { profiles } = useProfiles();
   const syncStatus = useSyncStatus();
-  const [nowMs, setNowMs] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const session = useSession();
   const selfUserid =
@@ -191,10 +191,7 @@ export default function Index() {
     () => sortChatsByActivity(chats, previews.latestByChat),
     [chats, previews.latestByChat],
   );
-  useEffect(() => {
-    const timer = setTimeout(() => setNowMs(Date.now()), 0);
-    return () => clearTimeout(timer);
-  }, []);
+  const nowMs = useNow(60_000);
 
   return (
     <YStack flex={1} backgroundColor="background" pb={Spacing.four}>

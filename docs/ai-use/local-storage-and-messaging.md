@@ -39,7 +39,7 @@ AI-assisted work included:
 - Adding a shared FIFO request gate for sync, chat actions and outbox sends, capped at three request starts per second.
   HTTP 403 responses with the generic invalid-response message trigger an escalating probe backoff and an `access_denied` sync status; login, logout and ping remain ungated.
 - Implementing time display: server wall-clock `time` is converted to epoch
-  `sentAt` through a per-server zone map, with a local 12/24-hour clock formatter.
+  `sentAt` through a per-server zone map, with a 24-hour `formatClock`.
 
 The team also made changes independently, including UI improvements, temporary
 server selection and web hosting configuration. AI output was reviewed and
@@ -108,8 +108,8 @@ iterated on with human feedback; it was not accepted automatically.
 AI-generated code and recommendations require human review and testing. Some
 steps were checked with automated tests, typechecking and linting; reports from
 chatbots without repository access were proposals and could not independently
-verify their code. Web storage was tested manually in the browser, while native
-testing and login under the deployed COOP/COEP configuration remain open.
+verify their code. Web storage and login were verified manually on Chrome and
+Firefox (also with COOP/COEP) and on Android; iOS was not tested (no hardware).
 
 The team owns the resulting implementation, acceptance criteria and remaining
 technical decisions.

@@ -1,4 +1,5 @@
 import { messageIdOf } from "../utils/chat-data-view";
+import { displayMessageText } from "../utils/message-text";
 import { normalizeSearchText } from "../utils/search-text";
 import type { MessageRepository } from "./ports";
 import type { ChatRow, MessageTagRow, RawMessage } from "./types";
@@ -44,7 +45,7 @@ export async function searchMessages(
       if (signal?.aborted) return [];
       for (const message of page) {
         const messageTags = chatTags?.get(message.id) ?? [];
-        if (normalizeSearchText(message.text ?? "").includes(term) ||
+        if (normalizeSearchText(displayMessageText(message)).includes(term) ||
           messageTags.some((tag) => normalizeSearchText(tag).includes(term))) {
           hits.push({ chat, message, tags: messageTags });
         }

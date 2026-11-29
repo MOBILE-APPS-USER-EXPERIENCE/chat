@@ -47,6 +47,7 @@ import {
   type MessageSelection,
 } from "@/utils/format-message-selection";
 import { replyPreview, replyText } from "@/utils/message-reply";
+import { displayMessageText } from "@/utils/message-text";
 import { chatAccess } from "@/utils/chat-access";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -154,7 +155,7 @@ const MessageRow = memo(function MessageRow({
           {message.userNick ?? message.userFullname ?? message.userid}
         </Text>
       )}
-      <MessageMarkdown text={message.text ?? ""} />
+      <MessageMarkdown text={displayMessageText(message)} />
       {reactions.length > 0 && (
         <XStack gap={Spacing.one} flexWrap="wrap">
           {reactions.map(({ emoji, count, mine }) => (

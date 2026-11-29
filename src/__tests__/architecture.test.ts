@@ -86,9 +86,10 @@ const RULES: Rule[] = [
   },
   {
     name: "Date.now() and Math.random() only in composition roots and tests",
-    allowed: (name) => isTest(name) || name === "src/storage/index.ts" || name === "src/messaging/runtime/index.ts",
+    allowed: (name) => isTest(name) || name === "src/storage/index.ts" || name === "src/messaging/runtime/index.ts"
+      || name === "src/hooks/use-now.ts",
     violates: (f) => /\b(Date\.now\(\)|Math\.random\(\))/.test(f.code),
-    knownViolations: ["src/app/(tabs)/index.tsx"],
+    knownViolations: [],
   },
 ];
 

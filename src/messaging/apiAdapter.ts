@@ -67,6 +67,7 @@ export function createSyncApi(
   options: SyncApiOptions = { timeZone: "UTC" },
   gate?: RequestGate,
 ): SyncApi {
+  // Unknown servers are UTC, see `serverTimeZoneForUrl` in src/session/serverTimeZone.ts.
   const timeZone = options.timeZone ?? "UTC";
   // `useAdminKey` is always false: sync must never fetch admin-visible data.
   return {

@@ -1,5 +1,6 @@
 import { decodeText, validateEvent } from "./codec";
 import { parseChatHeader, tagKey, normalizeTag } from "./header";
+import { decodeLegacyText } from "./legacyText";
 import type {
   ChatHeader,
   ChatKind,
@@ -35,10 +36,6 @@ interface ResolvedTarget {
 
 function isCompatibleKind(kind: ChatKind, directchat: boolean): boolean {
   return (kind === "direct") === directchat;
-}
-
-function decodeLegacyText(text: string): string {
-  return text.replace(/&#34;/g, "\"").replace(/&#39;/g, "'");
 }
 
 function rowAuthor(row: ProjectionRow): string {

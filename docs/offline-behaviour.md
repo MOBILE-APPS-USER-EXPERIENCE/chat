@@ -45,8 +45,8 @@ Die Code-Zonenkarte in [src/session/serverTimeZone.ts](/src/session/serverTimeZo
 
 | Server | Zone |
 |---|---|
-| HS-Default-URL `https:/www2.hs-esslingen.de/~chkohl/chat` | `Europe/Berlin` |
-| Backup-URL `https:/api.chat.throin.de` | `UTC` |
+| HS-Default-URL `https://www2.hs-esslingen.de/~chkohl/chat` | `Europe/Berlin` |
+| Backup-URL `https://api.chat.throin.de` | `UTC` |
 | Andere/custom URLs | `UTC` |
 
 Annahme **unverified**: Der HS-Server verwendet tatsächlich Europe/Berlin inklusive Sommer-/Winterzeit. Der Code bildet die Berliner Übergänge nach; wenn diese Annahme falsch ist, verschieben sich angezeigte Uhrzeiten um eine konstante Stundenabweichung, während Server-ID, Reihenfolge und Gruppierung unverändert bleiben. `sentAt` darf bei nicht parsebarem `time` `null` bleiben.
