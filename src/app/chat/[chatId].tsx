@@ -52,7 +52,7 @@ import {
 import { replyPreview, replyText } from "@/utils/message-reply";
 import { displayMessageText } from "@/utils/message-text";
 import { chatAccess } from "@/utils/chat-access";
-import { describeOutboxError, failedNonMessageEvents } from "@/utils/strict-outbox";
+import { describeOutboxError, describeSendError, failedNonMessageEvents } from "@/utils/strict-outbox";
 import {
   projectionTagList,
   reactionSummaries,
@@ -470,8 +470,8 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   const discardFailedEvents = useCallback(() => {
     setDiscardFailedVisible(false);
     setError(undefined);
-    void Promise.all(failedEvents.map((event) => discard(event.clientMessageId))).catch(() => {
-      setError("Änderungen konnten nicht verworfen werden.");
+    void Promise.all(failedEvents.map((event) => discard(event.clientMessageId))).catch((caughtError) => {
+      setError(describeSendError(caughtError));
     });
   }, [failedEvents, discard]);
 
@@ -602,11 +602,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
       setSelection(undefined);
       setRestoredSelection(undefined);
     } catch (caughtError) {
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Senden fehlgeschlagen.",
-      );
+      setError(describeSendError(caughtError));
     }
   }
 
@@ -643,11 +639,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
     try {
       await discard(clientMessageId);
     } catch (caughtError) {
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Nachricht konnte nicht verworfen werden.",
-      );
+      setError(describeSendError(caughtError));
     }
   }
 

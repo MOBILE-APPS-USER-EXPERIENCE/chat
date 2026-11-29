@@ -60,9 +60,13 @@ vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
 - Öffentliche Chats suchen und beitreten.
 - Offline-Lesen gespeicherter Daten, lokale Outbox und automatischer Retry:
   [Offline-Verhalten](docs/offline-behaviour.md).
+- Reaktionen, Tags und Antworten. In normalen Chats bleiben sie auf dem Gerät; in
+  strikten Chats werden sie als Ereignisse im Nachrichtentext geteilt (Format:
+  [docs/envelope-v1.md](docs/envelope-v1.md)). Strikte Chats entstehen bisher nur
+  über das Seed-Skript `docs/envelope/seed-strict-chat.mjs`.
 
-Nicht implementiert sind das Bearbeiten oder Löschen gesendeter Nachrichten,
-Reaktionen, Anhänge/Uploads, QR-Code-Scannen und Push-Nachrichten.
+Nicht implementiert sind in diesem Branch das Bearbeiten oder Löschen gesendeter
+Nachrichten, Anhänge/Uploads, QR-Code-Scannen und Push-Nachrichten.
 
 ## Architektur
 

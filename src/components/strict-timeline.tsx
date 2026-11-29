@@ -7,7 +7,12 @@ import { Spacing } from "@/config/layout";
 import type { ProjectChatResult, TimelineItem } from "@/envelope";
 import type { PendingEvent } from "@/messaging/strictChat";
 import type { ProfileRow } from "@/storage/types";
-import { buildStrictEntries, profileName, type StrictEntry } from "@/utils/strict-timeline";
+import {
+  buildStrictEntries,
+  profileName,
+  strictEntryKey,
+  type StrictEntry,
+} from "@/utils/strict-timeline";
 
 const GROUP_GAP_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -193,13 +198,7 @@ export default function StrictTimeline({
   return (
     <FlatList
       data={entries}
-      keyExtractor={(entry) =>
-        entry.kind === "day"
-          ? `day-${entry.text}`
-          : entry.kind === "outsider"
-            ? `o-${entry.group.id}`
-            : `m-${entry.item.serverId}`
-      }
+      keyExtractor={strictEntryKey}
       renderItem={renderItem}
       inverted
     />

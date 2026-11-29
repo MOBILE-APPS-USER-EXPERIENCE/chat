@@ -56,8 +56,9 @@ function normalizeTags(tags: readonly string[]): { key: string; display: string 
 
 /**
  * The tag events needed to turn `current` into `desired`, compared by key. A tag that only
- * changed its spelling appears in both lists: removed with the current spelling, added with the
- * new one. An unchanged set yields two empty lists.
+ * changed its spelling is a single addition with the new spelling, because the key already
+ * matches; only a tag whose key disappears is removed, with its current spelling. An unchanged
+ * set yields two empty lists.
  */
 export function diffTags(
   current: readonly string[],

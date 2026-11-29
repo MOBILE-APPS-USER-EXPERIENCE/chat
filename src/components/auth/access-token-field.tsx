@@ -18,6 +18,24 @@ const STATUS_LABELS: Record<AccessTokenState, string> = {
 
 const ACCESS_DENIED_HINT = 'Zugriff verweigert: Zugangstoken fehlt oder ist ungültig.';
 
+/**
+ * The validation errors of `session.setAccessToken` (see sessionService.ts). They are plain
+ * `Error`s with English messages, so they are matched by prefix and never shown as they are.
+ */
+const INVALID_TOKEN_PREFIXES = [
+    'Access token must not be empty',
+    'Access token must not contain whitespace',
+    'Access token must not be longer than',
+];
+const INVALID_TOKEN_HINT = 'Das Zugangstoken ist ungültig (leer, mit Leerzeichen oder zu lang).';
+
+function isInvalidTokenError(error: unknown): boolean {
+    return (
+        error instanceof Error &&
+        INVALID_TOKEN_PREFIXES.some((prefix) => error.message.startsWith(prefix))
+    );
+}
+
 type Props = {
     serverId: string;
     serverUrl: string;
@@ -54,7 +72,11 @@ export function AccessTokenField({ serverId, serverUrl, disabled, confirmRemoval
             else if (result === 'ok') setNotice('Zugangstoken gespeichert, Server erreichbar.');
             else setNotice('Zugangstoken gespeichert. Der Server ist gerade nicht erreichbar.');
         } catch (caughtError) {
-            setError(caughtError instanceof Error ? caughtError.message : 'Zugangstoken konnte nicht gespeichert werden.');
+            setError(
+                isInvalidTokenError(caughtError)
+                    ? INVALID_TOKEN_HINT
+                    : 'Zugangstoken konnte nicht gespeichert werden.',
+            );
         } finally {
             setBusy(false);
         }
@@ -69,8 +91,8 @@ export function AccessTokenField({ serverId, serverUrl, disabled, confirmRemoval
             await session.clearAccessToken(serverId);
             setToken('');
             setNotice('Zugangstoken entfernt.');
-        } catch (caughtError) {
-            setError(caughtError instanceof Error ? caughtError.message : 'Zugangstoken konnte nicht entfernt werden.');
+        } catch {
+            setError('Zugangstoken konnte nicht entfernt werden.');
         } finally {
             setBusy(false);
         }

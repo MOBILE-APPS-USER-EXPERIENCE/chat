@@ -9,6 +9,17 @@ export function describeOutboxError(lastError: string | null): string {
 }
 
 /**
+ * German text for a failed write of the chat screen. The writer throws plain `Error`s with
+ * English messages, so the message itself must never reach the UI.
+ */
+export function describeSendError(error: unknown): string {
+  if (error instanceof Error && error.message === "Chat is read-only") {
+    return "Dieser Chat ist schreibgeschützt.";
+  }
+  return "Senden fehlgeschlagen.";
+}
+
+/**
  * The failed outbox events of a strict chat that are not message bubbles. Reactions, tags, edits
  * and deletes are already visible through the optimistic overlay, so a failure of one of them is
  * reported by the banner instead of a bubble.

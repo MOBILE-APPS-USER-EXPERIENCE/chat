@@ -236,25 +236,25 @@ const StrictMessageRow = memo(function StrictMessageRow({
           ))}
         </XStack>
       )}
-      {outbox === undefined ? (
-        <XStack gap={Spacing.two} items="center" justify="space-between" mr={-Spacing.two}>
-          {!readOnly && (
-            <MessageOptionsButton
-              messageId={item.serverId}
-              onEditTags={editTags}
-              reactions={reactions.map(({ emoji }) => emoji)}
-              onReact={react}
-              onReply={reply}
-              shared
-            />
-          )}
+      <XStack gap={Spacing.two} items="center" justify="space-between" mr={-Spacing.two}>
+        {!readOnly && (
+          <MessageOptionsButton
+            messageId={item.serverId}
+            onEditTags={editTags}
+            reactions={reactions.map(({ emoji }) => emoji)}
+            onReact={react}
+            onReply={reply}
+            shared
+          />
+        )}
+        {outbox === undefined ? (
           <Text color="textSecondary" fontSize={11} self="flex-end">
             {formatClock(time)}
           </Text>
-        </XStack>
-      ) : (
-        <PendingStatus pending={outbox} />
-      )}
+        ) : (
+          <PendingStatus pending={outbox} />
+        )}
+      </XStack>
       {outbox !== undefined && outbox.status === "failed" && (
         <Button
           py={Spacing.one}

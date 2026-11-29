@@ -68,6 +68,7 @@ This file is for AI agents **and** humans. Humans own every line that lands in t
 - `src/tamagui.config.ts` – theme and tokens
 - `docs/adr/` – decisions; `docs/ai-use/` – documentation of AI-assisted design work
 - `docs/envelope/` – reference codec (`make-vectors.mjs`) and golden vectors (`vectors.json`)
+- `docs/envelope-v1.md` – the envelope wire format (events inside `text`), see ADR-007
 - `docs/offline-behaviour.md` – offline reads, outbox, sync, storage and manual test matrix
 - `export_issues.md` – snapshot of the backlog. The issue tracker is the source of truth.
 

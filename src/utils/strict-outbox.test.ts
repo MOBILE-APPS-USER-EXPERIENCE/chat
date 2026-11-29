@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
 import type { PendingEvent } from "../messaging/strictChat";
-import { describeOutboxError, failedNonMessageEvents } from "./strict-outbox";
+import { describeOutboxError, describeSendError, failedNonMessageEvents } from "./strict-outbox";
 
 const event = (overrides: Partial<PendingEvent> = {}): PendingEvent => ({
   serverId: 1,
@@ -23,6 +23,23 @@ describe("describeOutboxError", () => {
   test("falls back for unknown codes and for no error", () => {
     expect(describeOutboxError("boom")).toBe("Senden fehlgeschlagen");
     expect(describeOutboxError(null)).toBe("Senden fehlgeschlagen");
+  });
+});
+
+describe("describeSendError", () => {
+  test("names the read-only chat in German", () => {
+    expect(describeSendError(new Error("Chat is read-only"))).toBe(
+      "Dieser Chat ist schreibgeschützt.",
+    );
+  });
+
+  test("never passes an English message through", () => {
+    expect(describeSendError(new Error("Unknown chat: 42"))).toBe("Senden fehlgeschlagen.");
+    expect(describeSendError(new Error("No account storage available"))).toBe(
+      "Senden fehlgeschlagen.",
+    );
+    expect(describeSendError("boom")).toBe("Senden fehlgeschlagen.");
+    expect(describeSendError(undefined)).toBe("Senden fehlgeschlagen.");
   });
 });
 

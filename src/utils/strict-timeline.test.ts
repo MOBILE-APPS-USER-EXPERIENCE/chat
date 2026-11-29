@@ -8,6 +8,7 @@ import {
   projectionTagList,
   reactionSummaries,
   replyQuoteText,
+  strictEntryKey,
   strictReplyPreview,
   strictTarget,
   tagDisplays,
@@ -60,6 +61,40 @@ describe("buildStrictEntries", () => {
     ], {});
     expect(entries.filter((entry) => entry.kind === "outsider")).toHaveLength(2);
     expect(entries[0].time).toBe(0);
+  });
+});
+
+describe("strictEntryKey", () => {
+  test("a pending virtual item and the real item with the same author and event id share a key", () => {
+    const pending = buildStrictEntries(
+      [item(9001, { author: "ABCDIT01", eventId: "3f2a1b4c-5d6e-7f80-9a1b-2c3d4e5f6071" })],
+      { 9001: day(6) },
+    )[0];
+    const confirmed = buildStrictEntries(
+      [item(12, { author: "abcdit01", eventId: "3f2a1b4c-5d6e-7f80-9a1b-2c3d4e5f6071" })],
+      { 12: day(6) },
+    )[0];
+    expect(strictEntryKey(pending)).toBe("e-abcdit01-3f2a1b4c-5d6e-7f80-9a1b-2c3d4e5f6071");
+    expect(strictEntryKey(confirmed)).toBe(strictEntryKey(pending));
+  });
+
+  test("a plain row without an event id yields m-<serverId>", () => {
+    const plain = buildStrictEntries(
+      [item(7, { eventId: null, source: "plain" })],
+      { 7: day(6) },
+    )[0];
+    expect(strictEntryKey(plain)).toBe("m-7");
+  });
+
+  test("day separators and outsider groups get their own prefixes", () => {
+    const entries = buildStrictEntries(
+      [item(1, { participation: "outsider", outsiderGroup: { id: 4, count: 1 } })],
+      { 1: day(6) },
+    );
+    expect(entries.map(strictEntryKey)).toEqual([
+      "o-4",
+      `day-${new Date(day(6)).toLocaleDateString()}`,
+    ]);
   });
 });
 

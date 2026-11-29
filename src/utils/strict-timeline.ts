@@ -43,6 +43,20 @@ export function buildStrictEntries(
   return withSeparators;
 }
 
+/**
+ * Stable list key of one entry. A pending virtual item and the real row it becomes carry the same
+ * author and event id, so the key survives the switch from pending to confirmed and the bubble is
+ * not remounted. A plain or legacy row has no event id and falls back to its server id.
+ */
+export function strictEntryKey(entry: StrictEntry): string {
+  if (entry.kind === "day") return `day-${entry.text}`;
+  if (entry.kind === "outsider") return `o-${entry.group.id}`;
+  const { item } = entry;
+  return item.eventId === null
+    ? `m-${item.serverId}`
+    : `e-${item.author.toLowerCase()}-${item.eventId}`;
+}
+
 /** Nickname, else fullname, else the userid. */
 export function profileName(
   userid: string,

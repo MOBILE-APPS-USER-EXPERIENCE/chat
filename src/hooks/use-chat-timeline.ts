@@ -122,7 +122,7 @@ export function useChatTimeline(
   // Compact identity of the outbox rows: the projection only needs to know which events are
   // queued and in which state, not their full text.
   const outboxKey = outbox
-    .map((row) => `${row.clientMessageId}:${row.status}`)
+    .map((row) => `${row.clientMessageId}:${row.status}:${row.attempts}:${row.lastError ?? ""}`)
     .join(",");
 
   const projected = useMemo(() => {
