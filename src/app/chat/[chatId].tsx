@@ -30,10 +30,11 @@ import { useMessageSwipe } from "@/hooks/use-message-swipe";
 import { useMessages, useTaggedMessages } from "@/hooks/use-messages";
 import { useOutbox } from "@/hooks/use-outbox";
 import { useProfiles } from "@/hooks/use-profiles";
-import { chatWriter, localData } from "@/messaging/runtime";
+import { chatWriter, localData, syncRuntime } from "@/messaging/runtime";
+import { PendingOutboxError } from "@/messaging/errors";
 import { useSession } from "@/session/useSession";
 import type { OutboxRow, RawMessage } from "@/storage/types";
-import { chatDisplayName } from "@/utils/chat-actions";
+import { chatDisplayName, describeChatActionError } from "@/utils/chat-actions";
 import {
   chatTagList,
   messageIdsWithTag,
@@ -379,6 +380,8 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   const [editingTarget, setEditingTarget] = useState<StrictTagTarget | null>(null);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const [discardFailedVisible, setDiscardFailedVisible] = useState(false);
+  const [leaveVisible, setLeaveVisible] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const { profiles } = useProfiles();
   const { members } = useChatMembers(chatId);
   const insets = useSafeAreaInsets();
@@ -643,6 +646,37 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
     }
   }
 
+  async function handleLeave() {
+    setLeaveVisible(false);
+    setError(undefined);
+    setLeaving(true);
+    try {
+      await syncRuntime.leaveChat(chatId);
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.push("/");
+      }
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof PendingOutboxError
+          ? "Es warten noch Nachrichten oder Änderungen. Bitte erst senden oder verwerfen."
+          : describeChatActionError(caughtError, "leave"),
+      );
+    } finally {
+      setLeaving(false);
+    }
+  }
+
+  const canLeave =
+    chat !== null && access === "active" && chat.role !== "owner" && chat.id !== 0;
+  const canInvite =
+    chat !== null &&
+    access === "active" &&
+    chat.role === "owner" &&
+    !chat.directchat &&
+    chat.id !== 0;
+
   return (
     <YStack flex={1} backgroundColor="background"
       pb={insets.bottom}>
@@ -654,23 +688,33 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
         }}
         showBackButton={true}
         action={
-          chat !== null &&
-            access === "active" &&
-            chat.role === "owner" &&
-            !chat.directchat &&
-            chat.id !== 0 ? (
-            <Button
-              variant="quiet"
-              aria-label="Person einladen"
-              onPress={() =>
-                router.push({
-                  pathname: "/invite/[chatId]",
-                  params: { chatId: String(chat.id) },
-                })
-              }
-            >
-              <UserPlus color="text" />
-            </Button>
+          canInvite || canLeave ? (
+            <XStack items="center" gap={Spacing.one}>
+              {canInvite && (
+                <Button
+                  variant="quiet"
+                  aria-label="Person einladen"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/invite/[chatId]",
+                      params: { chatId: String(chat.id) },
+                    })
+                  }
+                >
+                  <UserPlus color="text" />
+                </Button>
+              )}
+              {canLeave && (
+                <Button
+                  variant="quiet"
+                  color="text"
+                  disabled={leaving}
+                  onPress={() => setLeaveVisible(true)}
+                >
+                  Verlassen
+                </Button>
+              )}
+            </XStack>
           ) : undefined
         }
       />
@@ -970,6 +1014,15 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
         destructive
         onConfirm={discardFailedEvents}
         onCancel={() => setDiscardFailedVisible(false)}
+      />
+      <ConfirmDialog
+        visible={leaveVisible}
+        title="Chat verlassen"
+        message="Du kannst den Verlauf danach nur noch lesen."
+        confirmLabel="Verlassen"
+        destructive
+        onConfirm={() => void handleLeave()}
+        onCancel={() => setLeaveVisible(false)}
       />
     </YStack>
   );

@@ -9,9 +9,10 @@ import type { ChatActionsApi } from "../ports";
 import {
   ChatActionRejectedError,
   InvalidTokenError,
+  PendingOutboxError,
   StrictHeaderLostError,
 } from "../errors";
-import { buildChatName } from "../../envelope";
+import { buildChatName, decodeText } from "../../envelope";
 
 class FakeChatActionsApi implements ChatActionsApi {
   chatId = 42;
@@ -25,6 +26,12 @@ class FakeChatActionsApi implements ChatActionsApi {
   deleteError: unknown;
   joinCalls: number[] = [];
   rejectCalls: number[] = [];
+  leaveCalls: number[] = [];
+  postTextCalls: { chatId: number; text: string }[] = [];
+  leaveError: unknown;
+  postTextError: unknown;
+  /** Records the order of the two calls that matter for leaving a strict chat. */
+  order: string[] = [];
 
   async createChat(name: string, isPublic: boolean, directChat: boolean) {
     this.createCalls.push({ name, isPublic, directChat });
@@ -48,6 +55,16 @@ class FakeChatActionsApi implements ChatActionsApi {
     this.deleteCalls.push(chatId);
     if (this.deleteError !== undefined) throw this.deleteError;
   }
+  async leaveChat(chatId: number) {
+    this.leaveCalls.push(chatId);
+    this.order.push("leave");
+    if (this.leaveError !== undefined) throw this.leaveError;
+  }
+  async postText(chatId: number, text: string) {
+    this.postTextCalls.push({ chatId, text });
+    this.order.push("post");
+    if (this.postTextError !== undefined) throw this.postTextError;
+  }
 }
 
 /** The deps every test needs; strict chats are off and nothing is enqueued by default. */
@@ -61,6 +78,9 @@ function deps(
     strictCreation: () => false,
     readChatName: async () => null,
     enqueueJoined: async () => undefined,
+    isStrict: async () => false,
+    hasOutboxRows: async () => false,
+    newId: () => "event-left-0001",
     ...overrides,
   };
 }
@@ -422,5 +442,81 @@ describe("ChatActions with strict chats", () => {
 
     await expect(actions.joinChat(42)).resolves.toEqual({ refreshed: true });
     expect(enqueueJoined).not.toHaveBeenCalled();
+  });
+
+  describe("leaveChat", () => {
+    it("posts the left event before leaving a strict chat", async () => {
+      const api = new FakeChatActionsApi();
+      const refreshChats = jest.fn().mockResolvedValue("updated");
+      const actions = new ChatActions(
+        deps(api, { isStrict: async () => true, refreshChats }),
+      );
+
+      await expect(actions.leaveChat(42)).resolves.toEqual({ refreshed: true });
+      expect(api.order).toEqual(["post", "leave"]);
+      expect(api.leaveCalls).toEqual([42]);
+      expect(api.postTextCalls).toHaveLength(1);
+      expect(api.postTextCalls[0].chatId).toBe(42);
+      const decoded = decodeText(api.postTextCalls[0].text);
+      expect(decoded.ok && decoded.event.type).toBe("left");
+      expect(decoded.ok && decoded.event.id).toBe("event-left-0001");
+      expect(refreshChats).toHaveBeenCalledTimes(1);
+    });
+
+    it("aborts without leaving when posting the left event fails", async () => {
+      const api = new FakeChatActionsApi();
+      api.postTextError = new Error("offline");
+      const refreshChats = jest.fn().mockResolvedValue("updated");
+      const actions = new ChatActions(
+        deps(api, { isStrict: async () => true, refreshChats }),
+      );
+
+      await expect(actions.leaveChat(42)).rejects.toThrow("offline");
+      expect(api.leaveCalls).toEqual([]);
+      expect(refreshChats).not.toHaveBeenCalled();
+    });
+
+    it("refuses to leave a strict chat while the outbox still has rows", async () => {
+      const api = new FakeChatActionsApi();
+      const actions = new ChatActions(
+        deps(api, { isStrict: async () => true, hasOutboxRows: async () => true }),
+      );
+
+      await expect(actions.leaveChat(42)).rejects.toBeInstanceOf(PendingOutboxError);
+      expect(api.postTextCalls).toEqual([]);
+      expect(api.leaveCalls).toEqual([]);
+    });
+
+    it("leaves a foreign chat without posting anything", async () => {
+      const api = new FakeChatActionsApi();
+      const actions = new ChatActions(deps(api, { isStrict: async () => false }));
+
+      await expect(actions.leaveChat(42)).resolves.toEqual({ refreshed: true });
+      expect(api.postTextCalls).toEqual([]);
+      expect(api.leaveCalls).toEqual([42]);
+    });
+
+    it("rethrows a failing leave after the left event was posted", async () => {
+      const api = new FakeChatActionsApi();
+      api.leaveError = new Error("461");
+      const refreshChats = jest.fn().mockResolvedValue("updated");
+      const actions = new ChatActions(
+        deps(api, { isStrict: async () => true, refreshChats }),
+      );
+
+      await expect(actions.leaveChat(42)).rejects.toThrow("461");
+      expect(api.order).toEqual(["post", "leave"]);
+      expect(refreshChats).not.toHaveBeenCalled();
+    });
+
+    it("reports an invalid token and still rethrows", async () => {
+      const api = new FakeChatActionsApi();
+      api.leaveError = new InvalidTokenError();
+      const onInvalidToken = jest.fn();
+      const actions = new ChatActions(deps(api, { onInvalidToken }));
+
+      await expect(actions.leaveChat(42)).rejects.toBeInstanceOf(InvalidTokenError);
+      expect(onInvalidToken).toHaveBeenCalledTimes(1);
+    });
   });
 });

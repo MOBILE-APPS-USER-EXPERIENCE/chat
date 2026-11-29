@@ -3,7 +3,7 @@
 import { buildChatName, encodeEvent, projectChat } from "../../envelope";
 import type { ProjectionRow } from "../../envelope";
 import type { ChatRow, OutboxRow, RawMessage } from "../../storage/types";
-import { appendPendingRows, strictChatName, toProjectionInput } from "../strictChat";
+import { appendPendingRows, needsJoinedEvent, strictChatName, toProjectionInput } from "../strictChat";
 
 const owner = "abcdit01";
 const member = "efghit02";
@@ -294,6 +294,66 @@ describe("appendPendingRows", () => {
   test("reports a null event type for a row that does not decode", () => {
     const { pending } = appendPendingRows([], [outboxRow("event-pending-07", "kein Ereignis")], owner);
     expect(pending[0]).toMatchObject({ eventType: null, serverId: 1 });
+  });
+});
+
+describe("needsJoinedEvent", () => {
+  const joined = (id: number, userid: string) =>
+    row(id, userid, event(`event-joined-${id}`, "joined"));
+  const left = (id: number, userid: string) =>
+    row(id, userid, event(`event-left-${id}`, "left"));
+
+  function needs(rows: RawMessage[], outbox: readonly OutboxRow[] = [], selfUserid = owner) {
+    const projection = projectChat(
+      toProjectionInput({
+        chat: chat(),
+        members: [
+          { userid: owner, role: "owner" },
+          { userid: member, role: "member" },
+        ],
+        rows,
+        selfUserid,
+      }),
+    );
+    return needsJoinedEvent({ projection, selfUserid, outbox });
+  }
+
+  test("is true when the user has no system item at all", () => {
+    expect(needs([row(1, member, event("event-msg-1", "message", { text: "Hallo" }))])).toBe(true);
+  });
+
+  test("is false when the last own system item is joined", () => {
+    expect(needs([joined(1, owner), joined(2, member)])).toBe(false);
+  });
+
+  test("is true when the last own system item is left", () => {
+    expect(needs([joined(1, owner), left(2, owner)])).toBe(true);
+  });
+
+  test("is false after a rejoin", () => {
+    expect(needs([joined(1, owner), left(2, owner), joined(3, owner)])).toBe(false);
+  });
+
+  test("ignores the system items of other users", () => {
+    expect(needs([joined(1, member), left(2, member)])).toBe(true);
+  });
+
+  test("compares the author case-insensitively", () => {
+    expect(needs([joined(1, owner.toUpperCase())])).toBe(false);
+  });
+
+  test("is false when a queued outbox row is a joined event", () => {
+    const pendingId = "event-pending-joined";
+    expect(
+      needs([], [outboxRow(pendingId, event(pendingId, "joined"))]),
+    ).toBe(false);
+  });
+
+  test("ignores queued rows that are not joined events", () => {
+    const pendingId = "event-pending-msg";
+    expect(
+      needs([], [outboxRow(pendingId, event(pendingId, "message", { text: "Hallo" }))]),
+    ).toBe(true);
   });
 });
 

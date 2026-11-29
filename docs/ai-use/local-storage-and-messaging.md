@@ -128,6 +128,17 @@ iterated on with human feedback; it was not accepted automatically.
   after the refresh, deletes the chat and reports `StrictHeaderLostError` when the server changed
   it, and enqueues one `joined` event through the outbox. Joining a strict chat enqueues `joined`
   as well; a failing enqueue never fails the action, because the next sync self-heals it.
+- Leaving a chat is `ChatActions.leaveChat` (exposed as `syncRuntime.leaveChat`). In a strict chat
+  it posts the `left` event through `ChatActionsApi.postText` before it calls `leavechat`, so the
+  membership interval closes in the log first; a failing post aborts the leave, and a non-empty
+  outbox for that chat is refused with `PendingOutboxError` (those rows would be sent after
+  `left`). A foreign chat only calls `leavechat`. The chat screen shows the action as a quiet
+  "Verlassen" button next to the invite action for active chats the user does not own, guarded by
+  a `ConfirmDialog`.
+- The `joined` self-heal is the pure `needsJoinedEvent` in `src/messaging/strictChat.ts` (last own
+  system item missing or `left`, and no queued `joined`), applied by `SyncScheduler` after every
+  successful cycle for strict chats that were polled at least once, at most once per chat and
+  account session.
 
 ## Verification and responsibility
 

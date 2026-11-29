@@ -1,8 +1,9 @@
-import { parseChatHeader } from "../envelope";
+import { buildEventText, parseChatHeader } from "../envelope";
 import type { ChatActionsApi, ChatRefreshResult } from "./ports";
 import {
   ChatActionRejectedError,
   InvalidTokenError,
+  PendingOutboxError,
   StrictHeaderLostError,
 } from "./errors";
 import { strictChatName } from "./strictChat";
@@ -32,6 +33,12 @@ export type ChatActionsDeps = {
   readChatName: (chatId: number) => Promise<string | null>;
   /** Enqueues the `joined` event of the current user for a strict chat. */
   enqueueJoined: (chatId: number) => Promise<void>;
+  /** True when the stored chat carries a strict name header (ADR-007 section 3). */
+  isStrict: (chatId: number) => Promise<boolean>;
+  /** True when the outbox still holds rows for the chat. */
+  hasOutboxRows: (chatId: number) => Promise<boolean>;
+  /** Generates the envelope event id of the `left` event. */
+  newId: () => string;
 };
 
 export class ChatActions {
@@ -139,6 +146,33 @@ export class ChatActions {
       if (error instanceof ChatActionRejectedError) {
         await this.refreshAfterCreate();
       }
+      return this.rethrowAfterInvalidToken(error);
+    }
+  }
+
+  /**
+   * Leaves a chat. In a strict chat the `left` event is posted first, so the membership interval
+   * closes in the log before the server drops the membership (ADR-007 section 5). A queued
+   * outbox row would be sent after `left` and would then belong to a closed interval, so leaving
+   * is refused while rows are pending. A failing `left` post aborts everything: the user stays a
+   * member and can retry. A failing `leavechat` after a posted `left` is rethrown; the log then
+   * already says `left`, and the self-heal of the next sync re-enqueues `joined` if the user
+   * comes back.
+   */
+  async leaveChat(chatId: number): Promise<{ refreshed: boolean }> {
+    this.validateChatId(chatId);
+    try {
+      if (await this.deps.isStrict(chatId)) {
+        if (await this.deps.hasOutboxRows(chatId)) throw new PendingOutboxError();
+        const text = buildEventText(this.deps.newId(), {
+          type: "left",
+          payload: {},
+        });
+        await this.deps.api.postText(chatId, text);
+      }
+      await this.deps.api.leaveChat(chatId);
+      return { refreshed: await this.refreshAfterCreate() };
+    } catch (error) {
       return this.rethrowAfterInvalidToken(error);
     }
   }

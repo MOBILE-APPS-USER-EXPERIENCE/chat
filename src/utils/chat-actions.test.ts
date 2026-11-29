@@ -231,4 +231,19 @@ describe("describeChatActionError", () => {
       "Der Server hat den Chatnamen verändert. Der Chat wurde nicht angelegt.",
     );
   });
+
+  it("explains why an owner cannot leave", () => {
+    expect(describeChatActionError(new ApiError(461, "x"), "leave")).toBe(
+      "Besitzer können den Chat nicht verlassen.",
+    );
+  });
+
+  it("uses leave context for 458 and ChatActionRejectedError", () => {
+    expect(describeChatActionError(new ApiError(458, "x"), "leave")).toBe(
+      "Der Chat existiert nicht mehr.",
+    );
+    expect(describeChatActionError(new ChatActionRejectedError(), "leave")).toBe(
+      "Verlassen nicht möglich: Der Chat existiert nicht mehr.",
+    );
+  });
 });

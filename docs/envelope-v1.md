@@ -126,7 +126,11 @@ silently and is not counted as `rejected`. Drafts are never events.
 - Foreign chats: plain text. The composer warns that `<` can truncate text on the server.
 - The owner enqueues `joined` right after `createchat`. A user who joins a strict chat enqueues
   `joined` after `joinchat` succeeded. A user leaving a strict chat first sends `left` (and waits
-  for success), then calls `leavechat`. If `left` fails, the leave is aborted.
+  for success), then calls `leavechat`. If `left` fails, the leave is aborted. Leaving is refused
+  while the outbox still holds rows for that chat (`PendingOutboxError`): those rows would be sent
+  after `left` and would then belong to a closed interval. A failing `leavechat` after a posted
+  `left` is reported to the user; the log already says `left`, and the self-heal below re-enqueues
+  `joined` if the user comes back. The owner cannot leave (server code 461).
 - Creation as built (`STRICT_CHATS_ENABLED`, off by default): the display name is sanitised
   (`<`/`>` stripped, whitespace collapsed, clipped to 100 units without splitting a surrogate
   pair, at least 2 characters left) and the header is appended. After `createchat` the client
@@ -136,7 +140,10 @@ silently and is not counted as `rejected`. Drafts are never events.
   enqueued once; a failing enqueue is swallowed, because the chat exists and the self-heal below
   repairs the missing event. A direct chat runs create, check, `joined`, then invite.
 - Self-heal: a current participant of a strict chat with no open interval in the log and no queued
-  `joined` enqueues one.
+  `joined` enqueues one. As built, the check runs after every successful sync cycle for each joined,
+  known, not-gone strict chat that was polled at least once in that cycle, at most once per chat and
+  account session (the set of healed chats dies with the account session). A chat that was never
+  polled is skipped, because its log may still be incomplete. Errors are swallowed per chat.
 - Personal chat: private chat, header kind `personal`, owner is the current user, name
   `[cc1...] Cloud-Sync`. If none exists after the first sync, create it. If several exist, the
   lowest id wins and the others are deleted by their owner. It is hidden from our chat list.

@@ -87,4 +87,11 @@ export interface ChatActionsApi {
   rejectInvite(chatId: number): Promise<void>;
   /** Deletes a chat the current user owns. Used to undo a creation whose header was lost. */
   deleteChat(chatId: number): Promise<void>;
+  /**
+   * Leaves a chat. The owner cannot leave (461) and chat 0 cannot be left (464); both pass
+   * through unchanged so the caller can explain them.
+   */
+  leaveChat(chatId: number): Promise<void>;
+  /** Posts one already-built text (a strict chat's `left` event) into a chat. */
+  postText(chatId: number, text: string): Promise<void>;
 }

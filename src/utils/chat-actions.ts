@@ -147,7 +147,7 @@ export function chatTitle(chat: Pick<ChatRow, "id" | "name" | "directchat">): st
 
 export function describeChatActionError(
   error: unknown,
-  context: "create" | "invite" | "join" | "reject" = "invite",
+  context: "create" | "invite" | "join" | "reject" | "leave" = "invite",
 ): string {
   if (error instanceof AccessDeniedError)
     return "Zugriff verweigert";
@@ -158,10 +158,14 @@ export function describeChatActionError(
       return "Der Name ist zu kurz (mindestens 2 Zeichen).";
     if (error.code === 463)
       return "Dieser Einladungshash ist unbekannt.";
+    if (error.code === 461 && context === "leave")
+      return "Besitzer können den Chat nicht verlassen.";
     if (error.code === 458 && context === "join")
       return "Beitritt nicht möglich: Der Chat existiert nicht mehr oder ist privat.";
     if (error.code === 458 && context === "reject")
       return "Die Einladung existiert nicht mehr.";
+    if (error.code === 458 && context === "leave")
+      return "Der Chat existiert nicht mehr.";
     if (error.code === 458)
       return "Einladung nicht möglich: Du bist nicht Besitzer, der Chat existiert nicht oder der Direktchat hat schon eine Einladung.";
   }
@@ -170,6 +174,8 @@ export function describeChatActionError(
       return "Beitritt nicht möglich: Der Chat existiert nicht mehr oder ist privat.";
     if (context === "reject")
       return "Die Einladung existiert nicht mehr.";
+    if (context === "leave")
+      return "Verlassen nicht möglich: Der Chat existiert nicht mehr.";
     if (context === "create" || context === "invite")
       return "Die Aktion ist nicht mehr möglich. Die Liste wurde aktualisiert.";
   }

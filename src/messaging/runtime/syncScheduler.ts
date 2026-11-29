@@ -1,10 +1,13 @@
 // Type-only import of the storage port: no runtime value from `src/storage` is pulled in, and
 // `src/messaging/ports.ts` already type-imports `AccountStorage` the same way.
 import type { AccountStorage } from "../../storage/ports";
+import type { ChatRow } from "../../storage/types";
 import type { NewEnvelopeEvent } from "../../envelope";
+import { chatHeaderOf, projectChat } from "../../envelope";
 import { STRICT_CHATS_ENABLED } from "../../config/features";
 import { OutboxService, type OutboxDeps } from "../outboxService";
 import { ChatActions, type ChatActionResult } from "../chatActions";
+import { needsJoinedEvent, toProjectionInput } from "../strictChat";
 import type {
   CycleOptions,
   CycleResult,
@@ -23,7 +26,7 @@ const DEFAULT_INTERVAL_MS = 5000;
 export type SessionLike = {
   getState(): {
     status: "initializing" | "signed_out" | "signed_in";
-    account?: { id: string };
+    account?: { id: string; userid: string };
     server?: { url: string };
   };
   subscribe(listener: () => void): () => void;
@@ -83,6 +86,11 @@ export class SyncScheduler {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight = false;
   private outboxDrainState: { inFlight: boolean; dirty: boolean } | null = null;
+  /**
+   * Chats whose `joined` self-heal already ran in this account session. It dies with the
+   * generation, so a new account (or a restart) heals once more (ADR-007 section 5).
+   */
+  private healedJoinedChats = new Set<number>();
   private sessionUnsub: (() => void) | null = null;
   private foregroundUnsub: (() => void) | null = null;
   private statusSnapshot: SyncRuntimeStatus = {
@@ -126,6 +134,7 @@ export class SyncScheduler {
     this.chatActions = null;
     this.storage = null;
     this.currentAccountId = null;
+    this.healedJoinedChats = new Set<number>();
     this.resetStatus();
     if (service !== null) service.dispose();
     if (outboxService !== null) outboxService.dispose();
@@ -222,6 +231,19 @@ export class SyncScheduler {
   }
 
   /**
+   * Leaves a chat. In a strict chat `ChatActions.leaveChat` posts the `left` event directly
+   * (not through the outbox) before it calls `leavechat`, so the membership interval closes in
+   * the log first.
+   */
+  async leaveChat(chatId: number): Promise<{ refreshed: boolean }> {
+    if (this.chatActions === null)
+      throw new Error("No active account to leave a chat");
+    const result = await this.chatActions.leaveChat(chatId);
+    if (result.refreshed) this.deps.events.emitChats();
+    return result;
+  }
+
+  /**
    * Enqueues one text message for the active account and immediately kicks off a send attempt.
    * Throws (plain `Error`) when there is no active account storage yet, or when `text` is empty
    * after trimming — the caller (the composer UI) shows this to the user.
@@ -288,6 +310,7 @@ export class SyncScheduler {
     this.outboxDrainState = null;
     this.chatActions = null;
     this.storage = null;
+    this.healedJoinedChats = new Set<number>();
     this.currentAccountId = nextAccountId;
     this.resetStatus();
 
@@ -378,6 +401,65 @@ export class SyncScheduler {
     if (result.status === "ok") {
       // The outbox is drained alongside an ok sync cycle, not alongside token/offline/aborted results.
       await this.runOutboxDrain(generation);
+      await this.healJoinedEvents(generation, result);
+    }
+  }
+
+  /**
+   * Enqueues a missing `joined` event once per chat and account session (ADR-007 section 5).
+   * Only chats that are joined, known, not gone, strict, and were polled at least once are
+   * considered: a chat that was never polled has no complete log yet, so its projection could
+   * report a missing interval that the next poll fills in. Errors are swallowed per chat — the
+   * heal is a repair, never a reason to fail a cycle.
+   */
+  private async healJoinedEvents(
+    generation: number,
+    result: Extract<CycleResult, { status: "ok" }>,
+  ): Promise<void> {
+    const storage = this.storage;
+    const outboxService = this.outboxService;
+    if (storage === null || outboxService === null) return;
+    const state = this.deps.session.getState();
+    if (state.status !== "signed_in" || state.account === undefined) return;
+    const selfUserid = state.account.userid;
+    const polled = new Set(result.polled.map((entry) => entry.chatId));
+    const gone = new Set(result.gone);
+    let chats: ChatRow[];
+    try {
+      chats = await storage.chats.list({ joined: true });
+    } catch {
+      return;
+    }
+    for (const chat of chats) {
+      if (this.stopped || generation !== this.generation) return;
+      if (this.storage !== storage || this.outboxService !== outboxService) return;
+      if (!polled.has(chat.id)) continue;
+      if (gone.has(chat.id)) continue;
+      if (chat.missingSince !== null || chat.goneAt !== null) continue;
+      if (chat.lastPolledAt === null) continue;
+      if (chatHeaderOf(chat) === null) continue;
+      if (this.healedJoinedChats.has(chat.id)) continue;
+      this.healedJoinedChats.add(chat.id);
+      try {
+        const [members, rows, outbox] = await Promise.all([
+          storage.chats.listMembers(chat.id),
+          storage.messages.listAll(chat.id),
+          storage.outbox.listByChat(chat.id),
+        ]);
+        if (this.stopped || generation !== this.generation) return;
+        const projection = projectChat(
+          toProjectionInput({ chat, members, rows, selfUserid }),
+        );
+        if (!needsJoinedEvent({ projection, selfUserid, outbox })) continue;
+        await outboxService.enqueueEvent(chat.id, {
+          type: "joined",
+          payload: {},
+        });
+        this.deps.events.emitOutbox(chat.id);
+        this.flushOutbox(chat.id);
+      } catch {
+        // A single chat must not break the heal of the others; the next session retries it.
+      }
     }
   }
 
@@ -509,6 +591,15 @@ export class SyncScheduler {
           this.deps.events.emitOutbox(chatId);
           this.flushOutbox(chatId);
         },
+        isStrict: async (chatId) => {
+          const chat = await accountStorage.chats.get(chatId);
+          return chat !== null && chatHeaderOf(chat) !== null;
+        },
+        hasOutboxRows: async (chatId) => {
+          const rows = await accountStorage.outbox.listByChat(chatId);
+          return rows.length > 0;
+        },
+        newId: this.deps.newId,
       });
       // Recovers rows left 'sending' by a crash mid-send. Treated the same as a failed storage
       // open on failure: discard everything constructed so far and retry on the next tick.

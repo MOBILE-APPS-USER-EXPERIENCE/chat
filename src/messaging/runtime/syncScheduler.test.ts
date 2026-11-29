@@ -1,8 +1,8 @@
 /** @jest-environment node */
-import { buildChatName, decodeText } from "../../envelope";
+import { buildChatName, decodeText, encodeEvent } from "../../envelope";
 import { MemoryAccountStorageFactory } from "../../storage/memory";
 import type { AccountStorage } from "../../storage/ports";
-import { FakeNetworkError, FakeSyncApi, isFakeNetworkError, snap } from "../__tests__/fakes";
+import { FakeNetworkError, FakeSyncApi, isFakeNetworkError, msg, snap } from "../__tests__/fakes";
 import { ChatNotFoundError, InvalidTokenError } from "../errors";
 import type { ForegroundSignal } from "./foregroundSignal";
 import { StorageEvents } from "./storageEvents";
@@ -11,6 +11,19 @@ import { SyncService } from "../syncService";
 import { OutboxService } from "../outboxService";
 
 type SessionState = ReturnType<SessionLike["getState"]>;
+
+/** What a test passes to `setState`: the server and the self userid get defaults. */
+type SessionInput =
+  | { status: "initializing" }
+  | { status: "signed_out" }
+  | {
+      status: "signed_in";
+      account: { id: string; userid?: string };
+      server?: { url: string };
+    };
+
+/** The self userid every test signs in with unless it says otherwise. */
+const SELF_USERID = "abcdit01";
 
 class FakeSession implements SessionLike {
   private state: SessionState = { status: "signed_out" };
@@ -27,12 +40,18 @@ class FakeSession implements SessionLike {
     };
   }
 
-  setState(state: SessionState): void {
+  setState(state: SessionInput): void {
     this.state =
-      state.status === "signed_in" && state.server === undefined
+      state.status === "signed_in"
         ? {
             ...state,
-            server: { url: "https://www2.hs-esslingen.de/~chkohl/chat" },
+            account: {
+              id: state.account.id,
+              userid: state.account.userid ?? SELF_USERID,
+            },
+            server: state.server ?? {
+              url: "https://www2.hs-esslingen.de/~chkohl/chat",
+            },
           }
         : state;
     for (const listener of [...this.listeners]) listener();
@@ -115,6 +134,8 @@ function setup(intervalMs = 5000) {
       joinChat: async () => undefined,
       rejectInvite: async () => undefined,
       deleteChat: async () => undefined,
+      leaveChat: async () => undefined,
+      postText: async () => undefined,
     }),
     intervalMs,
   });
@@ -180,11 +201,13 @@ describe("SyncScheduler", () => {
     const { session, scheduler } = setup();
     await expect(scheduler.joinChat(42)).rejects.toThrow("No active account");
     await expect(scheduler.rejectInvite(42)).rejects.toThrow("No active account");
+    await expect(scheduler.leaveChat(42)).rejects.toThrow("No active account");
     session.setState({ status: "signed_in", account: { id: "acc1" } });
     scheduler.start();
     await flush();
     await expect(scheduler.joinChat(42)).resolves.toMatchObject({ refreshed: expect.any(Boolean) });
     await expect(scheduler.rejectInvite(42)).resolves.toMatchObject({ refreshed: expect.any(Boolean) });
+    await expect(scheduler.leaveChat(42)).resolves.toMatchObject({ refreshed: expect.any(Boolean) });
     scheduler.stop();
   });
 
@@ -210,15 +233,121 @@ describe("SyncScheduler", () => {
     const joined = api.postMessageCalls.filter(
       (call) => decodeText(call.text).ok,
     );
-    expect(joined).toHaveLength(1);
+    // The self-heal of the first ok cycle may already have enqueued one; the join adds exactly
+    // one more, and the second join of a foreign chat adds none.
+    expect(joined.length).toBeGreaterThanOrEqual(1);
     expect(joined[0].chatId).toBe(1);
     const decoded = decodeText(joined[0].text);
     expect(decoded.ok && decoded.event.type).toBe("joined");
+    const afterFirstJoin = joined.length;
 
     await expect(scheduler.joinChat(2)).resolves.toEqual({ refreshed: true });
     await flush(200);
-    expect(api.postMessageCalls).toHaveLength(1);
+    expect(api.postMessageCalls).toHaveLength(afterFirstJoin);
     scheduler.stop();
+  });
+
+  describe("joined self-heal", () => {
+    const strictName = buildChatName("Strict", { kind: "group", moderation: false });
+    const joinedRow = (id: number, userid: string) =>
+      msg(id, encodeEvent({ id: `event-joined-${id}`, type: "joined", payload: {} }));
+    const leftRow = (id: number, userid: string) =>
+      msg(id, encodeEvent({ id: `event-left-${id}`, type: "left", payload: {} }));
+
+    /** Seeds one strict chat (id 1) and one foreign chat (id 2) on the fake server. */
+    async function seed(factory: MemoryAccountStorageFactory, api: FakeSyncApi) {
+      const storage = await factory.open("acc1");
+      await storage.chats.applySnapshot(
+        [snap(1, { name: strictName }), snap(2)],
+        Date.now(),
+      );
+      api.chats = [snap(1, { name: strictName }), snap(2)];
+      api.messages.set(1, []);
+      api.messages.set(2, []);
+      return storage;
+    }
+
+    const joinedPosts = (api: FakeSyncApi) =>
+      api.postMessageCalls.filter((call) => {
+        const decoded = decodeText(call.text);
+        return decoded.ok && decoded.event.type === "joined";
+      });
+
+    test("enqueues a missing joined event once per chat and session", async () => {
+      jest.useFakeTimers();
+      const { session, scheduler, factory, api } = setup(5000);
+      await seed(factory, api);
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(200);
+
+      expect(joinedPosts(api)).toHaveLength(1);
+      expect(joinedPosts(api)[0].chatId).toBe(1);
+
+      // A second ok cycle must not heal the same chat again.
+      await jest.advanceTimersByTimeAsync(5000);
+      await flush(200);
+      expect(joinedPosts(api)).toHaveLength(1);
+      scheduler.stop();
+    });
+
+    test("does not heal a foreign chat", async () => {
+      const { session, scheduler, factory, api } = setup(60_000);
+      await seed(factory, api);
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(200);
+
+      expect(joinedPosts(api).map((call) => call.chatId)).toEqual([1]);
+      scheduler.stop();
+    });
+
+    test("does not heal a chat whose membership interval is open", async () => {
+      const { session, scheduler, factory, api } = setup(60_000);
+      await seed(factory, api);
+      api.messages.set(1, [joinedRow(1, SELF_USERID)]);
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(200);
+
+      expect(joinedPosts(api)).toEqual([]);
+      scheduler.stop();
+    });
+
+    test("heals a chat whose last own system item is left", async () => {
+      const { session, scheduler, factory, api } = setup(60_000);
+      await seed(factory, api);
+      api.messages.set(1, [joinedRow(1, SELF_USERID), leftRow(2, SELF_USERID)]);
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(200);
+
+      expect(joinedPosts(api)).toHaveLength(1);
+      scheduler.stop();
+    });
+
+    test("does not heal a chat that was never polled", async () => {
+      const { session, scheduler, factory, api } = setup(60_000);
+      const storage = await factory.open("acc1");
+      // Not joined locally, so the cycle never polls it and `lastPolledAt` stays null.
+      await storage.chats.applySnapshot(
+        [snap(1, { name: strictName, joined: false })],
+        Date.now(),
+      );
+      api.chats = [snap(1, { name: strictName, joined: false })];
+      api.messages.set(1, []);
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(200);
+
+      expect(joinedPosts(api)).toEqual([]);
+      scheduler.stop();
+    });
   });
 
   test("disposes and closes storage on sign-out", async () => {

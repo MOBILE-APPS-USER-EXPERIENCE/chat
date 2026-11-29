@@ -1,5 +1,5 @@
 import { buildChatName, decodeText } from "../envelope";
-import type { ChatHeader, ProjectChatInput, ProjectionRow } from "../envelope";
+import type { ChatHeader, ProjectChatInput, ProjectChatResult, ProjectionRow } from "../envelope";
 import type { ChatRow, MemberRole, OutboxRow, OutboxStatus, RawMessage } from "../storage/types";
 
 /** Maximum length of a strict chat display name, in UTF-16 units (envelope spec section 3). */
@@ -96,4 +96,31 @@ export function toProjectionInput(input: {
       .map((member) => member.userid),
     selfUserid: input.selfUserid,
   };
+}
+
+/**
+ * True when the current user's membership interval is not open in the log (ADR-007 section 5):
+ * the last system item the user authored is missing or is `left`, and no queued outbox row is a
+ * `joined` event. A queued `joined` counts, because it will open the interval as soon as it is
+ * sent; enqueueing a second one would only add a duplicate line.
+ */
+export function needsJoinedEvent(args: {
+  projection: ProjectChatResult;
+  selfUserid: string;
+  outbox: readonly OutboxRow[];
+}): boolean {
+  const self = args.selfUserid.toLowerCase();
+  let last: "joined" | "left" | null = null;
+  for (const item of args.projection.timeline) {
+    if (item.kind !== "system") continue;
+    if (item.systemEvent !== "joined" && item.systemEvent !== "left") continue;
+    if (item.author.toLowerCase() !== self) continue;
+    last = item.systemEvent;
+  }
+  if (last === "joined") return false;
+  return !args.outbox.some((row) => {
+    if (row.text === null) return false;
+    const decoded = decodeText(row.text);
+    return decoded.ok && decoded.event.type === "joined";
+  });
 }

@@ -3,7 +3,7 @@ import {
   INVALID_RESPONSE_MESSAGE,
   NetworkError,
 } from "../api/apiClient";
-import { createChat, deleteChat, getChats, joinChat } from "../api/chatService";
+import { createChat, deleteChat, getChats, joinChat, leaveChat } from "../api/chatService";
 import { invite, rejectInvite } from "../api/inviteService";
 import {
   postMessage as apiPostMessage,
@@ -156,6 +156,18 @@ export function createChatActionsApi(gate?: RequestGate): ChatActionsApi {
       // `useAdminKey` is always false: deleting an own chat must never need the admin key.
       await throughGate(gate, () =>
         translated(false, () => deleteChat(chatId, false)),
+      );
+    },
+    async leaveChat(chatId) {
+      // 461 (owner or not a member) and 464 (chat 0) pass through: the caller explains them.
+      await throughGate(gate, () =>
+        translated(false, () => leaveChat(chatId)),
+      );
+    },
+    async postText(chatId, text) {
+      // `postmessage` is chat-scoped: an invalid/non-member chatid answers 458 (docs/openapi.yaml).
+      await throughGate(gate, () =>
+        translated(true, () => apiPostMessage({ chatid: chatId, text })),
       );
     },
   };

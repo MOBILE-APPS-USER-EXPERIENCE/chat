@@ -42,6 +42,18 @@ export class StrictHeaderLostError extends Error {
     }
 }
 
+/**
+ * Leaving a strict chat was refused because the outbox still holds rows for it (ADR-007
+ * section 5). Sending `left` before those rows would close the membership interval too early,
+ * so the user has to send or discard them first.
+ */
+export class PendingOutboxError extends Error {
+    constructor(message = 'Outbox still has rows for this chat') {
+        super(message);
+        this.name = 'PendingOutboxError';
+    }
+}
+
 /** Server data failed validation. The message names the field only, never the data. */
 export class InvalidServerDataError extends Error {
     constructor(message = 'Invalid server data') {

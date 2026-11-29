@@ -5,7 +5,7 @@ import {
   INVALID_RESPONSE_MESSAGE,
   NetworkError,
 } from "../../api/apiClient";
-import { createChat, deleteChat, getChats, joinChat } from "../../api/chatService";
+import { createChat, deleteChat, getChats, joinChat, leaveChat } from "../../api/chatService";
 import { invite, rejectInvite } from "../../api/inviteService";
 import { getMessages, postMessage } from "../../api/messageService";
 import type { Chat, Message, User } from "../../api/types";
@@ -36,6 +36,7 @@ const createChatMock = jest.mocked(createChat);
 const deleteChatMock = jest.mocked(deleteChat);
 const inviteMock = jest.mocked(invite);
 const joinChatMock = jest.mocked(joinChat);
+const leaveChatMock = jest.mocked(leaveChat);
 const rejectInviteMock = jest.mocked(rejectInvite);
 const profilesMock = jest.mocked(getProfiles);
 const messagesMock = jest.mocked(getMessages);
@@ -82,6 +83,7 @@ beforeEach(() => {
   deleteChatMock.mockResolvedValue(undefined);
   inviteMock.mockResolvedValue(undefined);
   joinChatMock.mockResolvedValue(undefined);
+  leaveChatMock.mockResolvedValue(undefined);
   rejectInviteMock.mockResolvedValue(undefined);
 });
 
@@ -386,6 +388,58 @@ describe("createSyncApi", () => {
       const network = new NetworkError();
       deleteChatMock.mockRejectedValue(network);
       await expect(createChatActionsApi().deleteChat(7)).rejects.toBe(network);
+    });
+
+    it("leaves a chat and maps 456 and invalid-response 403", async () => {
+      await createChatActionsApi().leaveChat(7);
+      expect(leaveChatMock).toHaveBeenCalledWith(7);
+
+      leaveChatMock.mockRejectedValue(new ApiError(456, "secret"));
+      await expect(createChatActionsApi().leaveChat(7)).rejects.toBeInstanceOf(
+        InvalidTokenError,
+      );
+      leaveChatMock.mockRejectedValue(
+        new ApiError(403, INVALID_RESPONSE_MESSAGE),
+      );
+      await expect(createChatActionsApi().leaveChat(7)).rejects.toBeInstanceOf(
+        AccessDeniedError,
+      );
+    });
+
+    it("passes 461 and other leave errors through unchanged", async () => {
+      const owner = new ApiError(461, "owner");
+      leaveChatMock.mockRejectedValue(owner);
+      await expect(createChatActionsApi().leaveChat(7)).rejects.toBe(owner);
+      const network = new NetworkError();
+      leaveChatMock.mockRejectedValue(network);
+      await expect(createChatActionsApi().leaveChat(7)).rejects.toBe(network);
+    });
+
+    it("posts a text with chatid and text only", async () => {
+      await createChatActionsApi().postText(7, "cc1.text");
+      expect(postMessageMock).toHaveBeenCalledWith({
+        chatid: 7,
+        text: "cc1.text",
+      });
+    });
+
+    it("maps postText 456 to InvalidTokenError and 458 to ChatNotFoundError", async () => {
+      postMessageMock.mockRejectedValue(new ApiError(456, "secret"));
+      await expect(
+        createChatActionsApi().postText(7, "cc1.text"),
+      ).rejects.toBeInstanceOf(InvalidTokenError);
+      postMessageMock.mockRejectedValue(new ApiError(458, "gone"));
+      await expect(
+        createChatActionsApi().postText(7, "cc1.text"),
+      ).rejects.toBeInstanceOf(ChatNotFoundError);
+    });
+
+    it("passes postText network errors through unchanged", async () => {
+      const network = new NetworkError();
+      postMessageMock.mockRejectedValue(network);
+      await expect(createChatActionsApi().postText(7, "cc1.text")).rejects.toBe(
+        network,
+      );
     });
 
     it("routes sync and chat action requests through the same gate", async () => {
