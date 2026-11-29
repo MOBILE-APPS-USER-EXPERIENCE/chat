@@ -1,8 +1,9 @@
 /** @jest-environment node */
 
 import { buildChatName, encodeEvent, projectChat } from "../../envelope";
-import type { ChatRow, RawMessage } from "../../storage/types";
-import { toProjectionInput } from "../strictChat";
+import type { ProjectionRow } from "../../envelope";
+import type { ChatRow, OutboxRow, RawMessage } from "../../storage/types";
+import { appendPendingRows, toProjectionInput } from "../strictChat";
 
 const owner = "abcdit01";
 const member = "efghit02";
@@ -44,6 +45,48 @@ const row = (id: number, userid: string, text: string | null): RawMessage => ({
 
 const event = (id: string, type: string, payload: Record<string, unknown> = {}): string =>
   encodeEvent({ id, type, payload });
+
+const outboxRow = (
+  clientMessageId: string,
+  text: string | null,
+  overrides: Partial<OutboxRow> = {},
+): OutboxRow => ({
+  chatId: 42,
+  text,
+  important: false,
+  photoUri: null,
+  fileUri: null,
+  position: null,
+  clientMessageId,
+  status: "pending",
+  attempts: 0,
+  nextRetryAt: null,
+  lastError: null,
+  createdAt: 3000,
+  ...overrides,
+});
+
+/** The projection input of the strict test chat with the given rows and pending outbox rows. */
+function projectWithPending(
+  rows: RawMessage[],
+  outbox: readonly OutboxRow[],
+  selfUserid = owner,
+) {
+  const base = toProjectionInput({
+    chat: chat(),
+    members: [
+      { userid: owner, role: "owner" },
+      { userid: member, role: "member" },
+    ],
+    rows,
+    selfUserid,
+  });
+  const appended = appendPendingRows(base.rows, outbox, selfUserid);
+  return {
+    appended,
+    result: projectChat({ ...base, rows: appended.rows }),
+  };
+}
 
 describe("toProjectionInput", () => {
   test("excludes invited members from the participants", () => {
@@ -89,6 +132,138 @@ describe("toProjectionInput", () => {
       visibility: "public",
     });
     expect(input.selfUserid).toBe(owner);
+  });
+});
+
+describe("appendPendingRows", () => {
+  const hello = "event-hello-0001";
+  const baseRows = [
+    row(1, owner, event("event-joined-a1", "joined")),
+    row(2, member, event("event-joined-b1", "joined")),
+    row(3, owner, event(hello, "message", { text: "Hallo" })),
+  ];
+
+  test("appends a pending message after the real rows with its marker data", () => {
+    const pendingId = "event-pending-01";
+    const { appended, result } = projectWithPending(baseRows, [
+      outboxRow(pendingId, event(pendingId, "message", { text: "Noch unterwegs" })),
+    ]);
+
+    expect(appended.pending).toEqual([
+      {
+        serverId: 4,
+        clientMessageId: pendingId,
+        eventType: "message",
+        status: "pending",
+        lastError: null,
+        createdAt: 3000,
+      },
+    ]);
+    expect(result.timeline.map((item) => item.serverId)).toEqual([1, 2, 3, 4]);
+    expect(result.timeline[3]).toMatchObject({
+      serverId: 4,
+      kind: "message",
+      author: owner,
+      eventId: pendingId,
+      source: "event",
+      text: "Noch unterwegs",
+    });
+  });
+
+  test("applies a pending reaction and a pending tag to a real message", () => {
+    const { result } = projectWithPending(baseRows, [
+      outboxRow("event-pending-r1", event("event-pending-r1", "reaction", {
+        target: hello, emoji: "👍", active: true,
+      })),
+      outboxRow("event-pending-t1", event("event-pending-t1", "tag", {
+        target: hello, tag: "Prüfung", active: true,
+      })),
+    ]);
+
+    expect(result.reactions[hello]).toEqual({ "👍": [owner] });
+    expect(result.tags[hello]).toEqual([{ key: "prüfung", display: "Prüfung" }]);
+    expect(result.timeline.map((item) => item.serverId)).toEqual([1, 2, 3]);
+  });
+
+  test("applies a pending edit of an own message", () => {
+    const { result } = projectWithPending(baseRows, [
+      outboxRow("event-pending-e1", event("event-pending-e1", "edit", {
+        target: hello, text: "Hallo (bearbeitet)",
+      })),
+    ]);
+
+    expect(result.timeline.find((item) => item.serverId === 3)).toMatchObject({
+      text: "Hallo (bearbeitet)",
+      edited: true,
+    });
+  });
+
+  test("resolves a pending reaction that targets an own pending message by its event id", () => {
+    const pendingId = "event-pending-02";
+    const { result } = projectWithPending(baseRows, [
+      outboxRow(pendingId, event(pendingId, "message", { text: "Neu" })),
+      outboxRow("event-pending-r2", event("event-pending-r2", "reaction", {
+        target: pendingId, emoji: "🎉", active: true,
+      })),
+    ]);
+
+    expect(result.reactions[pendingId]).toEqual({ "🎉": [owner] });
+    expect(result.counters.rejected).toBe(0);
+  });
+
+  test("shows exactly one item when the real row with the same (author, event id) is present", () => {
+    const pendingId = "event-pending-03";
+    const rows = [
+      ...baseRows,
+      row(4, owner, event(pendingId, "message", { text: "Angekommen" })),
+    ];
+    const { result } = projectWithPending(rows, [
+      outboxRow(pendingId, event(pendingId, "message", { text: "Angekommen" })),
+    ]);
+
+    const items = result.timeline.filter((item) => item.eventId === pendingId);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ serverId: 4, source: "event" });
+    expect(result.counters.duplicates).toBe(1);
+  });
+
+  test("collapses pending rows of an outsider self without crashing", () => {
+    const pendingId = "event-pending-04";
+    const { result } = projectWithPending(
+      baseRows,
+      [outboxRow(pendingId, event(pendingId, "message", { text: "Von außen" }))],
+      outsider,
+    );
+
+    const item = result.timeline.find((entry) => entry.eventId === pendingId);
+    expect(item).toMatchObject({ participation: "outsider", kind: "message" });
+    expect(item?.outsiderGroup).toEqual({ id: 4, count: 1 });
+  });
+
+  test("skips rows without text and does not mutate its inputs", () => {
+    const rows: ProjectionRow[] = [{ serverId: 7, author: owner, text: "x" }];
+    const outbox = [
+      outboxRow("event-pending-05", null),
+      outboxRow("event-pending-06", event("event-pending-06", "message", { text: "y" })),
+    ];
+    const snapshotRows = JSON.parse(JSON.stringify(rows)) as ProjectionRow[];
+    const snapshotOutbox = JSON.parse(JSON.stringify(outbox)) as OutboxRow[];
+
+    const { rows: appended, pending } = appendPendingRows(rows, outbox, owner);
+
+    // The virtual id uses the row's index in the given outbox order, so the skipped row leaves a gap.
+    expect(appended).toEqual([
+      { serverId: 7, author: owner, text: "x" },
+      { serverId: 9, author: owner, text: outbox[1].text },
+    ]);
+    expect(pending.map((entry) => entry.serverId)).toEqual([9]);
+    expect(rows).toEqual(snapshotRows);
+    expect(outbox).toEqual(snapshotOutbox);
+  });
+
+  test("reports a null event type for a row that does not decode", () => {
+    const { pending } = appendPendingRows([], [outboxRow("event-pending-07", "kein Ereignis")], owner);
+    expect(pending[0]).toMatchObject({ eventType: null, serverId: 1 });
   });
 });
 

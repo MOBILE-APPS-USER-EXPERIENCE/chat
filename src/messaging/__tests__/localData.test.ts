@@ -1,6 +1,12 @@
 import { LocalDataService, type LocalDataDeps } from "../localData";
+import { buildChatName } from "../../envelope";
 import { MemoryAccountStorageFactory } from "../../storage/memory";
 import type { AccountStorage } from "../../storage/ports";
+
+const strictName = buildChatName("Strict chat", {
+  kind: "group",
+  moderation: false,
+});
 
 type RecordingEvents = {
   chatData: number[];
@@ -144,6 +150,18 @@ describe("LocalDataService", () => {
         withoutStorage.setMessageTags(1, "m5", ["a"]),
       ).rejects.toThrow(/storage/i);
     });
+
+    it("throws in a strict chat and writes nothing", async () => {
+      await storage.chats.applySnapshot(
+        [snapshot(1), { ...snapshot(2), name: strictName }],
+        1000,
+      );
+      await expect(service.setMessageTags(2, "m5", ["a"])).rejects.toThrow(
+        "Local writes are not allowed in a strict chat",
+      );
+      expect(await storage.messageTags.listAll()).toEqual([]);
+      expect(events.chatData).toEqual([]);
+    });
   });
 
   describe("toggleReaction", () => {
@@ -213,6 +231,18 @@ describe("LocalDataService", () => {
       await expect(
         withoutStorage.toggleReaction(1, "m5", "👍"),
       ).rejects.toThrow(/storage/i);
+    });
+
+    it("throws in a strict chat and writes nothing", async () => {
+      await storage.chats.applySnapshot(
+        [snapshot(1), { ...snapshot(2), name: strictName }],
+        1000,
+      );
+      await expect(service.toggleReaction(2, "m5", "👍")).rejects.toThrow(
+        "Local writes are not allowed in a strict chat",
+      );
+      expect(await storage.messageReactions.listAll()).toEqual([]);
+      expect(events.chatData).toEqual([]);
     });
   });
 

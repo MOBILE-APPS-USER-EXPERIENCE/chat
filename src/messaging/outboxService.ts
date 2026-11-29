@@ -1,3 +1,5 @@
+import { buildEventText } from "../envelope";
+import type { NewEnvelopeEvent } from "../envelope";
 import type { AccountStorage } from "../storage/ports";
 import type { OutboxRow } from "../storage/types";
 import {
@@ -97,6 +99,29 @@ export class OutboxService {
       clientMessageId,
       this.deps.now(),
     );
+  }
+
+  /**
+   * Validates and enqueues one envelope event (ADR-007 section 5). The event id is the outbox
+   * `clientMessageId`, so a retry posts the same text and the projection dedups it. An invalid
+   * event throws before anything is stored. Returns the event id.
+   */
+  async enqueueEvent(chatId: number, event: NewEnvelopeEvent): Promise<string> {
+    const id = this.deps.newId();
+    const text = buildEventText(id, event);
+    await this.deps.storage.outbox.enqueue(
+      {
+        chatId,
+        text,
+        important: false,
+        photoUri: null,
+        fileUri: null,
+        position: null,
+      },
+      id,
+      this.deps.now(),
+    );
+    return id;
   }
 
   /** Sends every due row, oldest first, one at a time. Never throws for ordinary send failures. */

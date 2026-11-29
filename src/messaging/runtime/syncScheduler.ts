@@ -1,6 +1,7 @@
 // Type-only import of the storage port: no runtime value from `src/storage` is pulled in, and
 // `src/messaging/ports.ts` already type-imports `AccountStorage` the same way.
 import type { AccountStorage } from "../../storage/ports";
+import type { NewEnvelopeEvent } from "../../envelope";
 import { OutboxService, type OutboxDeps } from "../outboxService";
 import { ChatActions, type ChatActionResult } from "../chatActions";
 import type {
@@ -228,6 +229,20 @@ export class SyncScheduler {
       throw new Error("No active account to enqueue a message into");
     }
     await this.outboxService.enqueue(chatId, text);
+    this.deps.events.emitOutbox(chatId);
+    this.flushOutbox(chatId);
+  }
+
+  /**
+   * Enqueues one envelope event for the active account and immediately kicks off a send attempt.
+   * The event id becomes the outbox `clientMessageId`, so a retry posts the same text. Throws
+   * (plain `Error`) when there is no active account storage yet, or when the event is invalid.
+   */
+  async enqueueEvent(chatId: number, event: NewEnvelopeEvent): Promise<void> {
+    if (this.outboxService === null) {
+      throw new Error("No active account to enqueue an event into");
+    }
+    await this.outboxService.enqueueEvent(chatId, event);
     this.deps.events.emitOutbox(chatId);
     this.flushOutbox(chatId);
   }

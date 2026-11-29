@@ -133,6 +133,11 @@ silently and is not counted as `rejected`. Drafts are never events.
   `[cc1...] Cloud-Sync`. If none exists after the first sync, create it. If several exist, the
   lowest id wins and the others are deleted by their owner. It is hidden from our chat list.
 
+Implementation: pending events are appended to the projection input as virtual rows of the sender
+(server id above all real ids); the `(author, id)` dedup hides them once the real row arrives.
+Strict detection is by name header only; a chat made strict by an upgrade event is not detected by
+the sending code yet.
+
 ## 6. Projection
 
 Pure function of the input. No clock, no randomness, no storage.
@@ -185,7 +190,7 @@ membership cannot be verified.
 | `ccN.` with N not 1 | Muted line "neuere App-Version nötig" |
 | Valid unknown or rejected event | Hidden, counted |
 | `joined`, `left`, `chat.rename` from a participant at row | System line (unverified marker for ex-members) |
-| Legacy region and foreign chats | Normal. Entities `&#34;` and `&#39;` are decoded to `"` and `'` in one function, for these rows only. |
+| Legacy region and foreign chats | Normal. Entities `&#34;`, `&#39;`, `&quot;` and `&amp;` are decoded to `"`, `'`, `"` and `&` in one function, for legacy, foreign and plain rows only. |
 
 Unverified authors are marked. Nothing is presented as secure, enforced or private.
 Unread counts only count visible rows.

@@ -112,6 +112,15 @@ iterated on with human feedback; it was not accepted automatically.
   local write would violate the origin rule of ADR-006; the chat-list preview of a strict chat
   shows the text of the latest row only when it decodes to a valid `message` event and otherwise
   "Neue Aktivität".
+- The non-UI write engine for strict chats exists, but the screens are not wired to it yet.
+  Every event goes through the outbox, so it survives a restart and is retried like a plain
+  message. The event id is the outbox `clientMessageId`, so a retry posts byte-identical text and
+  the `(author, id)` dedup of the projector hides the duplicate. Pending events are appended to
+  the projection input as virtual rows of the sender (`appendPendingRows`), which is how a pending
+  bubble, reaction, tag or edit shows up before the server echoes it. `ChatWriter` in
+  `src/messaging/chatWriter.ts` routes each write: a strict chat (detected by `chatHeaderOf` only)
+  gets envelope events, a foreign chat keeps the plain-text and local-only paths, and
+  `LocalDataService` refuses local tags and reactions in a strict chat.
 
 ## Verification and responsibility
 

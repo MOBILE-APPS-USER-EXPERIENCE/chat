@@ -245,7 +245,8 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       const participation = participationAt(rowAuthor(row), row.serverId);
       const item: TimelineItem = {
         serverId: row.serverId, kind: "message", author: rowAuthor(row), eventId: null,
-        source: "plain", participation, text: row.text ?? "", edited: false, deleted: false, replyTo: null,
+        source: "plain", participation, text: decodeLegacyText(row.text ?? ""), edited: false, deleted: false,
+        replyTo: null,
         ...(participation === "outsider" ? {} : { displayLabel: "Fremd-Client, nicht verifiziert" }),
       };
       timeline.push(item);

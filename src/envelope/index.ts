@@ -1,3 +1,4 @@
+export { buildEventText } from "./build";
 export { decodeText, encodeEvent, validateEvent } from "./codec";
 export { buildChatName, chatHeaderOf, normalizeTag, parseChatHeader, tagKey } from "./header";
 export { decodeLegacyText } from "./legacyText";

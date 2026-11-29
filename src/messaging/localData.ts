@@ -1,4 +1,4 @@
-import { isReference, normalizeTag, tagKey } from "../envelope";
+import { chatHeaderOf, isReference, normalizeTag, tagKey } from "../envelope";
 import type { AccountStorage } from "../storage/ports";
 import type { AccountSettingKey } from "../storage/settingsRegistry";
 import type { MessageTagInput } from "../storage/types";
@@ -42,6 +42,7 @@ export class LocalDataService {
     tags: readonly string[],
   ): Promise<void> {
     const storage = this.requireStorage();
+    await this.requireWritableChat(storage, chatId);
     if (!isReference(target)) {
       throw new Error(`Invalid message reference: ${target}`);
     }
@@ -82,6 +83,7 @@ export class LocalDataService {
     emoji: string,
   ): Promise<boolean> {
     const storage = this.requireStorage();
+    await this.requireWritableChat(storage, chatId);
     const userid = this.deps.getSelfUserid()?.toLowerCase() ?? null;
     if (userid === null) throw new Error("Not signed in");
     if (!isReference(target)) {
@@ -136,5 +138,20 @@ export class LocalDataService {
     const storage = this.deps.getStorage();
     if (storage === null) throw new Error("No account storage available");
     return storage;
+  }
+
+  /**
+   * Local tags and reactions are device-only and never shared, so they must not be written in a
+   * strict chat: there the same action is an envelope event (ADR-007 section 3). An unknown chat
+   * keeps the existing failure of the repository call.
+   */
+  private async requireWritableChat(
+    storage: AccountStorage,
+    chatId: number,
+  ): Promise<void> {
+    const chat = await storage.chats.get(chatId);
+    if (chat !== null && chatHeaderOf(chat) !== null) {
+      throw new Error("Local writes are not allowed in a strict chat");
+    }
   }
 }

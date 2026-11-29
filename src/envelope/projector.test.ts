@@ -280,6 +280,14 @@ describe("projectChat membership, visibility, and metadata", () => {
     });
   });
 
+  test("a plain row in a strict chat decodes the server's quote entities", () => {
+    const result = projectChat(strict([row(1, member, "He said &#34;hi&#34;")]));
+    expect(timeline(result)[0]).toMatchObject({
+      source: "plain",
+      text: 'He said "hi"',
+    });
+  });
+
   test("undecodable and newer-version rows are visible; unknown and rejected events are hidden", () => {
     const result = projectChat(strict([
       row(1, member, "cc1.!"),

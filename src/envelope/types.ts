@@ -89,6 +89,15 @@ export type KnownEnvelopeEvent =
   | EnvelopeEvent<"chat.upgrade", ChatUpgradePayload>
   | EnvelopeEvent<"preference.set", PreferenceSetPayload>;
 
+/**
+ * `Omit` that distributes over a union, so each member keeps its own payload type instead of
+ * collapsing into the union of all payloads.
+ */
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+/** A known event before its id is assigned: the id is generated when the event is enqueued. */
+export type NewEnvelopeEvent = DistributiveOmit<KnownEnvelopeEvent, "id">;
+
 export interface DecodedEnvelopeEvent extends EnvelopeEvent {
   payload: Record<string, unknown>;
 }

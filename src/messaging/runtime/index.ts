@@ -10,6 +10,7 @@ import {
   isNetworkError,
 } from "../apiAdapter";
 import { LocalDataService } from "../localData";
+import { ChatWriter } from "../chatWriter";
 import { createForegroundSignal } from "./foregroundSignal";
 import { StorageEvents } from "./storageEvents";
 import { SyncScheduler } from "./syncScheduler";
@@ -62,4 +63,16 @@ export const localData = new LocalDataService({
   },
   now: Date.now,
   events: storageEvents,
+});
+
+/**
+ * Routes every chat write to the right path (ADR-007 section 3): envelope events through the
+ * outbox in a strict chat, the plain-text and local-only paths in a foreign chat. Storage is read
+ * lazily, so the instance is safe to construct before the session is restored.
+ */
+export const chatWriter = new ChatWriter({
+  getStorage: () => syncRuntime.getAccountStorage(),
+  sendPlain: (chatId, text) => syncRuntime.enqueueMessage(chatId, text),
+  sendEvent: (chatId, event) => syncRuntime.enqueueEvent(chatId, event),
+  local: localData,
 });

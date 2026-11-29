@@ -75,6 +75,8 @@ Quellen: [src/utils/chat-list-view.ts](/src/utils/chat-list-view.ts), [src/app/(
 
 - Strikte Chats werden nur am Chatnamen erkannt (gültiger `[cc1.<base64>] Anzeigename`-Header, Art passend zum `directchat`-Flag, nie Chat 0) und über den Projektor gelesen: Der Chatbildschirm lädt Chat, Mitglieder und alle Zeilen und zeigt Zeitachse, Reaktionen und Tags aus `projectChat` statt aus den Rohzeilen. Die Chatliste zeigt als Vorschau den Text der neuesten Zeile nur dann, wenn sie zu einem gültigen `message`-Event dekodiert, sonst `Neue Aktivität`.
 - Schreiben ist in strikten Chats vorerst deaktiviert (kein Composer, keine Reaktionen, keine Tags, keine Antwort), weil ein lokaler Schreibvorgang die Origin-Regel aus ADR-006 verletzen würde. Die Suche arbeitet weiter auf den Rohzeilen.
+- Ereignisse in strikten Chats laufen durch die Outbox und überstehen Neustarts: Die Zeile enthält den fertigen Wire-Text, wird wie eine Textnachricht wiederholt und beim nächsten Öffnen aus einem `sending`-Zustand zurückgesetzt.
+- Ein erneuter Versand ist idempotent, weil die Ereignis-ID gleich bleibt: Sie ist die `clientMessageId` der Outbox-Zeile, sodass ein Wiederholungsversuch byte-identischen Text sendet und der Projektor das Duplikat über `(Autor, ID)` ausblendet.
 
 ## Einmaliger Reset bei fehlendem `sentAt`
 

@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { decodeText, validateEvent } from "../../envelope";
 import { MemoryAccountStorageFactory } from "../../storage/memory";
 import type { AccountStorage } from "../../storage/ports";
 import {
@@ -385,5 +386,109 @@ describe("OutboxService", () => {
     expect(await storage.outbox.listByChat(1)).toEqual([]);
     expect(await storage.outbox.listByChat(2)).toEqual([]);
     expect(sentChats).toEqual([2, 1]);
+  });
+
+  describe("enqueueEvent", () => {
+    let eventCounter: number;
+
+    beforeEach(() => {
+      eventCounter = 0;
+    });
+
+    /** `newId` must produce an id that satisfies the envelope id pattern (8..64 chars). */
+    function createEventService(): OutboxService {
+      return createService(api, { newId: () => `event-id-${++eventCounter}` });
+    }
+
+    it("stores text that decodes to an event whose id is the clientMessageId", async () => {
+      const service = createEventService();
+      const id = await service.enqueueEvent(1, {
+        type: "message",
+        payload: { text: "hallo" },
+      });
+
+      const [row] = await storage.outbox.listByChat(1);
+      expect(row?.clientMessageId).toBe(id);
+      const decoded = decodeText(row?.text ?? "");
+      expect(decoded).toMatchObject({
+        ok: true,
+        event: { id, type: "message", payload: { text: "hallo" } },
+      });
+      if (!decoded.ok) throw new Error("expected a decodable event");
+      expect(validateEvent(decoded.event)).toMatchObject({ ok: true, known: true });
+    });
+
+    it("drains exactly the stored event text", async () => {
+      const service = createEventService();
+      const id = await service.enqueueEvent(1, {
+        type: "reaction",
+        payload: { target: "evt-1234", emoji: "👍", active: true },
+      });
+      const [row] = await storage.outbox.listByChat(1);
+
+      await service.drain();
+
+      expect(api.postMessageCalls).toEqual([
+        { chatId: 1, text: row?.text, important: false },
+      ]);
+      expect(decodeText(api.postMessageCalls[0]?.text ?? "")).toMatchObject({
+        ok: true,
+        event: { id },
+      });
+    });
+
+    it("posts byte-identical text after a failed attempt and a retry", async () => {
+      const failingApi = new FakeSyncApi();
+      failingApi.failWith("postMessage", new FakeNetworkError());
+      const service = createService(failingApi, {
+        newId: () => "event-id-1",
+      });
+      await service.enqueueEvent(1, {
+        type: "message",
+        payload: { text: "hallo" },
+      });
+      const [row] = await storage.outbox.listByChat(1);
+
+      await service.drain();
+      expect(failingApi.postMessageCalls).toEqual([]);
+      expect((await storage.outbox.listByChat(1))[0]?.status).toBe("failed");
+
+      // A retry after the backoff, on a fresh service (as after a reconnect).
+      now += 60_000;
+      const retryApi = new FakeSyncApi();
+      const retryService = createService(retryApi, {
+        newId: () => "event-id-2",
+      });
+      await retryService.drain();
+
+      expect(retryApi.postMessageCalls).toEqual([
+        { chatId: 1, text: row?.text, important: false },
+      ]);
+      expect(await storage.outbox.listByChat(1)).toEqual([]);
+    });
+
+    it("throws for an invalid payload and creates no row", async () => {
+      const service = createEventService();
+      await expect(
+        service.enqueueEvent(1, { type: "message", payload: { text: "   " } }),
+      ).rejects.toThrow("Invalid envelope event");
+      expect(await storage.outbox.listByChat(1)).toEqual([]);
+    });
+
+    it("keeps per-chat order when a plain message was queued before", async () => {
+      const service = createEventService();
+      await service.enqueue(1, "plain first");
+      await service.enqueueEvent(1, {
+        type: "message",
+        payload: { text: "event second" },
+      });
+
+      await service.drain();
+
+      expect(api.postMessageCalls.map((call) => call.text)).toEqual([
+        "plain first",
+        expect.stringMatching(/^cc1\./),
+      ]);
+    });
   });
 });

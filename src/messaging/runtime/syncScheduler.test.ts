@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { decodeText } from "../../envelope";
 import { MemoryAccountStorageFactory } from "../../storage/memory";
 import type { AccountStorage } from "../../storage/ports";
 import { FakeNetworkError, FakeSyncApi, isFakeNetworkError, snap } from "../__tests__/fakes";
@@ -86,7 +87,8 @@ function setup(intervalMs = 5000) {
     events,
     now: Date.now,
     isNetworkError: isFakeNetworkError,
-    newId: () => `cid-${++idCounter}`,
+    // Padded so the generated id also satisfies the envelope id pattern (8..64 chars).
+    newId: () => `cid-${String(++idCounter).padStart(4, "0")}`,
     onInvalidToken: () => {
       invalidTokenCalls.push(Date.now());
     },
@@ -517,6 +519,46 @@ describe("SyncScheduler", () => {
   test("enqueueMessage throws when there is no active account", async () => {
     const { scheduler } = setup();
     await expect(scheduler.enqueueMessage(1, "hi")).rejects.toThrow();
+  });
+
+  test("enqueueEvent stores an event row, emits an outbox event, and sends it without waiting for the next tick", async () => {
+    const { session, scheduler, factory, api, events } = setup(60_000); // long interval: only flushOutbox should send it
+    const storage = await factory.open("acc1");
+    await storage.chats.applySnapshot([snap(1)], Date.now());
+    api.chats = [snap(1)];
+    api.messages.set(1, []);
+
+    const outboxListener = jest.fn();
+    events.subscribeOutbox(1, outboxListener);
+
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush(80);
+
+    await scheduler.enqueueEvent(1, {
+      type: "message",
+      payload: { text: "hello" },
+    });
+    await flush(80);
+
+    expect(api.postMessageCalls).toHaveLength(1);
+    const posted = api.postMessageCalls[0];
+    expect(posted?.chatId).toBe(1);
+    expect(posted?.important).toBe(false);
+    expect(decodeText(posted?.text ?? "")).toMatchObject({
+      ok: true,
+      event: { type: "message", payload: { text: "hello" } },
+    });
+    expect(await storage.outbox.listByChat(1)).toEqual([]);
+    expect(outboxListener).toHaveBeenCalled();
+    scheduler.stop();
+  });
+
+  test("enqueueEvent throws when there is no active account", async () => {
+    const { scheduler } = setup();
+    await expect(
+      scheduler.enqueueEvent(1, { type: "message", payload: { text: "hi" } }),
+    ).rejects.toThrow();
   });
 
   test("disposes the outbox service on sign-out", async () => {
