@@ -66,6 +66,13 @@ dieses Repositories.
   `[unquestion:<id>]`, `[upvote:<id>]` und `[unvote:<id>]`. Die Stimmen sind **nicht
   fälschungssicher**, jedes Gerät zählt nur die Nachrichten, die es lokal gespeichert hat, und
   andere Apps zeigen diese Nachrichten als normalen Text.
+- Chat verlassen und Chat löschen (Chatliste: nach links wischen oder ⋯-Menü; außerdem in den
+  Chat-Infos). Mitglieder können verlassen, der Ersteller kann nur löschen (für alle,
+  `deletechat`). Den allgemeinen Chat kann niemand verlassen. Erst nach Bestätigung durch den
+  Server werden Chat, Nachrichten und offene Outbox-Einträge lokal entfernt. Nur online möglich.
+- Chat-Infos (Tippen auf den Chatnamen im Chat): Initialen-Avatar, Name, Öffentlich/Privat/
+  Direktchat, Mitgliederzahl, Beschreibung (nur bei Lernräumen aus dem Namen gebaut, der Server
+  hat kein Beschreibungsfeld), Mitglieder (Du, Ersteller, dann alphabetisch) und Eingeladene.
 
 Nicht implementiert sind Reaktionen, Anhänge/Uploads, QR-Code-Scannen und Push-Nachrichten.
 

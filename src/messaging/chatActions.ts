@@ -19,6 +19,8 @@ export class InviteAfterCreateError extends Error {
 export type ChatActionsDeps = {
   api: ChatActionsApi;
   refreshChats: () => Promise<ChatRefreshResult>;
+  /** Removes the chat with its messages and outbox rows from local storage. */
+  removeChatLocally: (chatId: number) => Promise<void>;
   onInvalidToken?: () => void;
 };
 
@@ -107,6 +109,32 @@ export class ChatActions {
       }
       return this.rethrowAfterInvalidToken(error);
     }
+  }
+
+  /** Leaves the chat on the server; only after success it is removed locally. */
+  async leaveChat(chatId: number): Promise<{ refreshed: boolean }> {
+    return this.removeAfter(chatId, () => this.deps.api.leaveChat(chatId));
+  }
+
+  /** Deletes the chat on the server (owner only); only after success it is removed locally. */
+  async deleteChat(chatId: number): Promise<{ refreshed: boolean }> {
+    return this.removeAfter(chatId, () => this.deps.api.deleteChat(chatId));
+  }
+
+  private async removeAfter(
+    chatId: number,
+    serverCall: () => Promise<void>,
+  ): Promise<{ refreshed: boolean }> {
+    // The main chat (id 0) can be neither left nor deleted (docs/openapi.yaml).
+    if (!Number.isSafeInteger(chatId) || chatId <= 0)
+      throw new Error("Ungültige Chat-ID.");
+    try {
+      await serverCall();
+    } catch (error) {
+      return this.rethrowAfterInvalidToken(error);
+    }
+    await this.deps.removeChatLocally(chatId);
+    return { refreshed: await this.refreshAfterCreate() };
   }
 
   private validateChatId(chatId: number): void {

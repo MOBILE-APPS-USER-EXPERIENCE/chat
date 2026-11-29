@@ -133,7 +133,7 @@ export function chatDisplayName(args: {
 
 export function describeChatActionError(
   error: unknown,
-  context: "create" | "invite" | "join" | "reject" = "invite",
+  context: "create" | "invite" | "join" | "reject" | "leave" | "delete" = "invite",
 ): string {
   if (error instanceof ApiError) {
     if (error.code === 462)
@@ -144,6 +144,12 @@ export function describeChatActionError(
       return "Beitritt nicht möglich: Der Chat existiert nicht mehr oder ist privat.";
     if (error.code === 458 && context === "reject")
       return "Die Einladung existiert nicht mehr.";
+    if (error.code === 461 && context === "leave")
+      return "Verlassen nicht möglich: Als Ersteller kannst du den Chat nur löschen, oder du bist kein Mitglied mehr.";
+    if (error.code === 464)
+      return "Den allgemeinen Chat kann niemand verlassen.";
+    if (error.code === 460 && context === "delete")
+      return "Löschen nicht möglich: Du bist nicht Ersteller oder der Chat existiert nicht mehr.";
     if (error.code === 458)
       return "Einladung nicht möglich: Du bist nicht Besitzer, der Chat existiert nicht oder der Direktchat hat schon eine Einladung.";
   }

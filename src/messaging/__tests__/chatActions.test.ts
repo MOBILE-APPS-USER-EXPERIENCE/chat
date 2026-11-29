@@ -36,13 +36,26 @@ class FakeChatActionsApi implements ChatActionsApi {
     this.rejectCalls.push(chatId);
     if (this.rejectError !== undefined) throw this.rejectError;
   }
+  leaveError: unknown;
+  deleteError: unknown;
+  calls: string[] = [];
+  async leaveChat(chatId: number) {
+    this.calls.push(`leave:${chatId}`);
+    if (this.leaveError !== undefined) throw this.leaveError;
+  }
+  async deleteChat(chatId: number) {
+    this.calls.push(`delete:${chatId}`);
+    if (this.deleteError !== undefined) throw this.deleteError;
+  }
 }
+
+const noRemove = async () => undefined;
 
 describe("ChatActions", () => {
   it("creates a trimmed private or public group and refreshes chats", async () => {
     const api = new FakeChatActionsApi();
     const refreshChats = jest.fn().mockResolvedValue("updated");
-    const actions = new ChatActions({ api, refreshChats });
+    const actions = new ChatActions({ api, refreshChats, removeChatLocally: noRemove });
 
     await expect(
       actions.createGroup({ name: "  Test  ", isPublic: false }),
@@ -56,6 +69,7 @@ describe("ChatActions", () => {
     const api = new FakeChatActionsApi();
     const actions = new ChatActions({
       api,
+      removeChatLocally: noRemove,
       refreshChats: async () => "updated",
     });
     await expect(
@@ -72,6 +86,7 @@ describe("ChatActions", () => {
     const refreshChats = jest.fn().mockResolvedValue("updated");
     const actions = new ChatActions({
       api,
+      removeChatLocally: noRemove,
       refreshChats,
     });
     await expect(
@@ -95,7 +110,7 @@ describe("ChatActions", () => {
       .fn()
       .mockResolvedValueOnce("updated")
       .mockResolvedValueOnce("offline");
-    const actions = new ChatActions({ api, refreshChats });
+    const actions = new ChatActions({ api, refreshChats, removeChatLocally: noRemove });
 
     await expect(
       actions.createDirectChat({ name: "Test", inviteeHash: "AbCd1234" }),
@@ -107,7 +122,7 @@ describe("ChatActions", () => {
     const api = new FakeChatActionsApi();
     api.inviteError = new Error("invite failed");
     const refreshChats = jest.fn().mockResolvedValue("updated");
-    const actions = new ChatActions({ api, refreshChats });
+    const actions = new ChatActions({ api, refreshChats, removeChatLocally: noRemove });
 
     await expect(
       actions.createDirectChat({ name: "Test", inviteeHash: "AbCd1234" }),
@@ -120,6 +135,7 @@ describe("ChatActions", () => {
     api.inviteError = new Error("unknown");
     const actions = new ChatActions({
       api,
+      removeChatLocally: noRemove,
       refreshChats: async () => "updated",
     });
     await expect(
@@ -133,6 +149,7 @@ describe("ChatActions", () => {
     const onInvalidToken = jest.fn();
     const actions = new ChatActions({
       api,
+      removeChatLocally: noRemove,
       refreshChats: async () => "updated",
       onInvalidToken,
     });
@@ -146,6 +163,7 @@ describe("ChatActions", () => {
     const api = new FakeChatActionsApi();
     const actions = new ChatActions({
       api,
+      removeChatLocally: noRemove,
       refreshChats: async () => "offline",
     });
     await expect(
@@ -157,6 +175,7 @@ describe("ChatActions", () => {
     const api = new FakeChatActionsApi();
     const actions = new ChatActions({
       api,
+      removeChatLocally: noRemove,
       refreshChats: async () => "unchanged",
     });
     await expect(
@@ -170,6 +189,7 @@ describe("ChatActions", () => {
     api.inviteError = networkError;
     const actions = new ChatActions({
       api,
+      removeChatLocally: noRemove,
       refreshChats: async () => "updated",
     });
     await expect(actions.invite(42, "AbCd1234")).rejects.toBe(networkError);
@@ -179,6 +199,7 @@ describe("ChatActions", () => {
     const api = new FakeChatActionsApi();
     const actions = new ChatActions({
       api,
+      removeChatLocally: noRemove,
       refreshChats: async () => "updated",
     });
 
@@ -190,6 +211,7 @@ describe("ChatActions", () => {
     const api = new FakeChatActionsApi();
     const actions = new ChatActions({
       api,
+      removeChatLocally: noRemove,
       refreshChats: async () => "updated",
     });
     await expect(actions.joinChat(-1)).rejects.toThrow();
@@ -203,7 +225,7 @@ describe("ChatActions", () => {
     api.joinError = new ChatActionRejectedError();
     api.rejectError = new ChatActionRejectedError();
     const refreshChats = jest.fn().mockResolvedValue("updated");
-    const actions = new ChatActions({ api, refreshChats });
+    const actions = new ChatActions({ api, refreshChats, removeChatLocally: noRemove });
     await expect(actions.joinChat(42)).rejects.toBe(api.joinError);
     await expect(actions.rejectInvite(43)).rejects.toBe(api.rejectError);
     expect(refreshChats).toHaveBeenCalledTimes(2);
@@ -215,10 +237,56 @@ describe("ChatActions", () => {
     const onInvalidToken = jest.fn();
     const actions = new ChatActions({
       api,
+      removeChatLocally: noRemove,
       refreshChats: async () => "updated",
       onInvalidToken,
     });
     await expect(actions.joinChat(42)).rejects.toBe(api.joinError);
     expect(onInvalidToken).toHaveBeenCalledTimes(1);
+  });
+
+  describe("leaveChat / deleteChat", () => {
+    function setup() {
+      const api = new FakeChatActionsApi();
+      const removeChatLocally = jest.fn(async (chatId: number) => {
+        api.calls.push(`remove:${chatId}`);
+      });
+      const refreshChats = jest.fn().mockResolvedValue("updated");
+      const onInvalidToken = jest.fn();
+      const actions = new ChatActions({ api, refreshChats, removeChatLocally, onInvalidToken });
+      return { api, actions, removeChatLocally, refreshChats, onInvalidToken };
+    }
+
+    it("calls the server first, then removes the chat locally and refreshes", async () => {
+      const { api, actions, refreshChats } = setup();
+      await expect(actions.leaveChat(7)).resolves.toEqual({ refreshed: true });
+      await expect(actions.deleteChat(8)).resolves.toEqual({ refreshed: true });
+      expect(api.calls).toEqual(["leave:7", "remove:7", "delete:8", "remove:8"]);
+      expect(refreshChats).toHaveBeenCalledTimes(2);
+    });
+
+    it("removes nothing locally when the server refuses", async () => {
+      const { api, actions, removeChatLocally } = setup();
+      api.leaveError = new Error("461");
+      api.deleteError = new Error("460");
+      await expect(actions.leaveChat(7)).rejects.toBe(api.leaveError);
+      await expect(actions.deleteChat(7)).rejects.toBe(api.deleteError);
+      expect(removeChatLocally).not.toHaveBeenCalled();
+    });
+
+    it("hands an invalid token to the existing handling", async () => {
+      const { api, actions, onInvalidToken, removeChatLocally } = setup();
+      api.leaveError = new InvalidTokenError();
+      await expect(actions.leaveChat(7)).rejects.toBe(api.leaveError);
+      expect(onInvalidToken).toHaveBeenCalledTimes(1);
+      expect(removeChatLocally).not.toHaveBeenCalled();
+    });
+
+    it("refuses the main chat and invalid ids without calling the server", async () => {
+      const { api, actions } = setup();
+      await expect(actions.leaveChat(0)).rejects.toThrow("Ungültige Chat-ID.");
+      await expect(actions.deleteChat(-1)).rejects.toThrow("Ungültige Chat-ID.");
+      expect(api.calls).toEqual([]);
+    });
   });
 });

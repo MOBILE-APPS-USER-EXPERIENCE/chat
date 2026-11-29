@@ -71,6 +71,14 @@ export class SyncService {
         }
     }
 
+    /** Removes a chat the user left or deleted. Serialized with polls, so no poll re-inserts it. */
+    removeChatLocally(chatId: number): Promise<void> {
+        return this.serialized(chatId, async () => {
+            await this.deps.storage.chats.purge(chatId);
+            this.forget(chatId);
+        });
+    }
+
     /**
      * Refreshes only the chat list. If a cycle is already running, wait for it to finish first
      * and then fetch once more, so a stale snapshot cannot overwrite a newer server snapshot.

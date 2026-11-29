@@ -217,6 +217,30 @@ export class SyncScheduler {
     return result;
   }
 
+  /** Leaves a chat on the server, then removes it locally (chat, messages, outbox rows). */
+  async leaveChat(chatId: number): Promise<{ refreshed: boolean }> {
+    if (this.chatActions === null)
+      throw new Error("No active account to leave a chat");
+    const result = await this.chatActions.leaveChat(chatId);
+    this.emitRemoved(chatId);
+    return result;
+  }
+
+  /** Deletes a chat on the server (owner only), then removes it locally. */
+  async deleteChat(chatId: number): Promise<{ refreshed: boolean }> {
+    if (this.chatActions === null)
+      throw new Error("No active account to delete a chat");
+    const result = await this.chatActions.deleteChat(chatId);
+    this.emitRemoved(chatId);
+    return result;
+  }
+
+  private emitRemoved(chatId: number): void {
+    this.deps.events.emitChats();
+    this.deps.events.emitMessages(chatId);
+    this.deps.events.emitOutbox(chatId);
+  }
+
   /**
    * Enqueues one text message for the active account and immediately kicks off a send attempt.
    * Throws (plain `Error`) when there is no active account storage yet, or when `text` is empty
@@ -475,6 +499,7 @@ export class SyncScheduler {
           if (result === "updated") this.deps.events.emitChats();
           return result;
         },
+        removeChatLocally: (chatId) => syncService.removeChatLocally(chatId),
         onInvalidToken: this.deps.onInvalidToken,
       });
       // Recovers rows left 'sending' by a crash mid-send. Treated the same as a failed storage

@@ -112,6 +112,8 @@ function setup(intervalMs = 5000) {
       invite: async () => undefined,
       joinChat: async () => undefined,
       rejectInvite: async () => undefined,
+      leaveChat: async () => undefined,
+      deleteChat: async () => undefined,
     }),
     intervalMs,
   });
@@ -182,6 +184,35 @@ describe("SyncScheduler", () => {
     await flush();
     await expect(scheduler.joinChat(42)).resolves.toMatchObject({ refreshed: expect.any(Boolean) });
     await expect(scheduler.rejectInvite(42)).resolves.toMatchObject({ refreshed: expect.any(Boolean) });
+    scheduler.stop();
+  });
+
+  test("leaving or deleting a chat removes it with messages and outbox rows locally", async () => {
+    const { session, scheduler, factory, api, events } = setup();
+    const storage = await factory.open("acc1");
+    await storage.chats.applySnapshot([snap(5), snap(6, { role: "owner" }), snap(7)], Date.now());
+    await storage.messages.appendBatch(5, [], Date.now());
+    const input = { text: "Hallo", important: false, photoUri: null, fileUri: null, position: null };
+    await storage.outbox.enqueue({ ...input, chatId: 5 }, "c-5", Date.now());
+    api.chats = [snap(7)];
+    api.messages.set(7, []);
+    const emitted: string[] = [];
+    events.subscribeChats(() => emitted.push("chats"));
+    events.subscribeOutbox(5, () => emitted.push("outbox:5"));
+
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush();
+    await scheduler.leaveChat(5);
+    await scheduler.deleteChat(6);
+
+    const active = scheduler.getAccountStorage();
+    expect(await active?.chats.get(5)).toBeNull();
+    expect(await active?.chats.get(6)).toBeNull();
+    expect(await active?.outbox.listByChat(5)).toEqual([]);
+    // Other chats stay untouched.
+    expect(await active?.chats.get(7)).not.toBeNull();
+    expect(emitted).toEqual(expect.arrayContaining(["chats", "outbox:5"]));
     scheduler.stop();
   });
 

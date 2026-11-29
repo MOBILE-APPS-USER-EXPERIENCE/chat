@@ -1,5 +1,5 @@
 import { ApiError, NetworkError } from "../api/apiClient";
-import { createChat, getChats, joinChat } from "../api/chatService";
+import { createChat, deleteChat, getChats, joinChat, leaveChat } from "../api/chatService";
 import { invite, rejectInvite } from "../api/inviteService";
 import {
   postMessage as apiPostMessage,
@@ -110,6 +110,13 @@ export function createChatActionsApi(): ChatActionsApi {
         }
         throw error;
       }
+    },
+    async leaveChat(chatId) {
+      await translated(false, () => leaveChat(chatId));
+    },
+    async deleteChat(chatId) {
+      // Never the admin key: only owners delete their own chats in this app.
+      await translated(false, () => deleteChat(chatId, false));
     },
   };
 }

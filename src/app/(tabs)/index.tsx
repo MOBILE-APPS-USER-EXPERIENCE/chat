@@ -4,6 +4,8 @@ import { FlatList } from "react-native";
 import { Button, isWeb, Spinner, Text, XStack, YStack } from "tamagui";
 
 import Avatar from "@/components/avatar";
+import { ChatMembershipConfirm, ChatMembershipStatus } from "@/components/chat-membership-dialogs";
+import ChatRowActions from "@/components/chat-row-actions";
 import ExamPhaseCard from "@/components/exam-phase-card";
 import Header from "@/components/header";
 import { MessageSearchInput, MessageSearchResults } from "@/components/message-search";
@@ -11,8 +13,10 @@ import { Plus } from "@/components/icons";
 import { config } from "@/config/config";
 import { Spacing } from "@/config/layout";
 import { useChatMembers } from "@/hooks/use-chat-members";
+import { useChatMembership, type ChatMembership } from "@/hooks/use-chat-membership";
 import { useChatPreviews } from "@/hooks/use-chat-previews";
 import { useChats } from "@/hooks/use-chats";
+import { useNotice } from "@/hooks/use-notice";
 import { useProfiles } from "@/hooks/use-profiles";
 import { useSession } from "@/session";
 import type { ChatRow, RawMessage } from "@/storage/types";
@@ -29,12 +33,18 @@ function ChatListItem({
   selfUserid,
   latest,
   nowMs,
+  open,
+  onOpenChange,
+  membership,
 }: Readonly<{
   chat: ChatRow;
   profiles: import("@/storage/types").ProfileRow[];
   selfUserid: string;
   latest: RawMessage | undefined;
   nowMs: number;
+  open: boolean;
+  onOpenChange: (chatId: number | null) => void;
+  membership: ChatMembership;
 }>) {
   const { members } = useChatMembers(chat.id, chat.directchat);
   const displayName = chatDisplayName({
@@ -44,6 +54,8 @@ function ChatListItem({
     selfUserid,
   });
   return (
+    <ChatRowActions chat={chat} name={displayName} open={open} onOpenChange={onOpenChange}
+      membership={membership}>
     <Button
       variant={"quiet"}
       justify="flex-start"
@@ -96,6 +108,7 @@ function ChatListItem({
         </YStack>
       </XStack>
     </Button>
+    </ChatRowActions>
   );
 }
 
@@ -114,6 +127,8 @@ function ChatListBody({
   latestByChat: Record<number, RawMessage>;
   nowMs: number;
 }>) {
+  const [openRowId, setOpenRowId] = useState<number | null>(null);
+  const membership = useChatMembership();
   if (loading) {
     return (
       <YStack flex={1} items="center" justify="center">
@@ -129,6 +144,8 @@ function ChatListBody({
     );
   }
   return (
+    <>
+    <ChatMembershipStatus membership={membership} showOffline={false} />
     <FlatList
       data={chats}
       keyExtractor={(chat) => String(chat.id)}
@@ -139,9 +156,14 @@ function ChatListBody({
           selfUserid={selfUserid}
           latest={latestByChat[item.id]}
           nowMs={nowMs}
+          open={openRowId === item.id}
+          onOpenChange={setOpenRowId}
+          membership={membership}
         />
       )}
     />
+    <ChatMembershipConfirm membership={membership} />
+    </>
   );
 }
 
@@ -165,6 +187,7 @@ export default function Index() {
   const [nowMs, setNowMs] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const session = useSession();
+  const notice = useNotice();
   const selfUserid =
     session.status === "signed_in" ? session.account.userid : "";
   const sortedChats = useMemo(
@@ -189,6 +212,7 @@ export default function Index() {
       />
 
       <YStack flex={1} gap={Spacing.two} pt={Spacing.two}>
+        {notice && <Text color="textSecondary" px={Spacing.four} aria-live="polite">{notice}</Text>}
         <MessageSearchInput value={searchQuery} onChange={setSearchQuery} />
         {searchQuery.trim() ? (
           <MessageSearchResults accountId={session.status === "signed_in" ? session.account.id : undefined}

@@ -83,4 +83,6 @@ export interface ChatActionsApi {
   invite(chatId: number, hash: string): Promise<void>;
   joinChat(chatId: number): Promise<void>;
   rejectInvite(chatId: number): Promise<void>;
+  leaveChat(chatId: number): Promise<void>;
+  deleteChat(chatId: number): Promise<void>;
 }
