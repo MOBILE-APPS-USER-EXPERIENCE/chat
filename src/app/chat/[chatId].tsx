@@ -23,6 +23,7 @@ import {
 import { Spacing } from "@/config/layout";
 import { useChat } from "@/hooks/use-chat";
 import { useChatMembers } from "@/hooks/use-chat-members";
+import { useMenuAccessibility } from "@/hooks/use-menu-accessibility";
 import { useMessageDelete } from "@/hooks/use-message-delete";
 import { useMessageEdit, type EditTarget } from "@/hooks/use-message-edit";
 import { useMessageSwipe } from "@/hooks/use-message-swipe";
@@ -147,14 +148,12 @@ const MessageRow = memo(function MessageRow({
   const openMenu = useCallback(() => onOpenMenu(message), [message, onOpenMenu]);
   const reply = useCallback(() => onReply(message), [message, onReply]);
   const gesture = useMessageSwipe(reply, openMenu);
+  const menuA11y = useMenuAccessibility(openMenu);
 
   return (
     <Bubble
       onLongPress={gesture.onLongPress}
-      accessibilityActions={[{ name: "longpress", label: "Nachrichtenoptionen" }]}
-      onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === "longpress") openMenu();
-      }}
+      {...menuA11y}
       gestureSurface={gesture.surface}
       offset={gesture.offset}
       className="message-with-options"
@@ -257,13 +256,11 @@ function PendingRow({
   onDiscard: (row: OutboxRow) => void;
   onOpenMenu: (row: OutboxRow) => void;
 }>) {
+  const menuA11y = useMenuAccessibility(() => onOpenMenu(row));
   return (
     <Bubble
       onLongPress={() => onOpenMenu(row)}
-      accessibilityActions={[{ name: "longpress", label: "Nachrichtenoptionen" }]}
-      onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === "longpress") onOpenMenu(row);
-      }}
+      {...menuA11y}
       isOwn
       isGroupStart={isGroupStart}
       isNewest={isNewest}
