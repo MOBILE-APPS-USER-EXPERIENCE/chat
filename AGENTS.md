@@ -61,6 +61,7 @@ This file is for AI agents **and** humans. Humans own every line that lands in t
   backend selected at runtime: SQLite, or memory degradation on web)
 - `src/components/` – reusable UI (e.g. `confirm-dialog.tsx`)
 - `src/config/layout.ts` – `Spacing` scale
+- `src/config/features.ts` – feature flags (e.g. `STRICT_CHATS_ENABLED`)
 - `src/messaging/` – polling, outbox, sync runtime and foreground scheduling
 - `src/envelope/` – pure codec, header, projector; imports nothing outside itself
 - `src/hooks/`, `src/utils/` – hooks and helpers

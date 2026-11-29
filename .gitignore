@@ -52,3 +52,4 @@ flatten.sh
 git-diff.txt
 git-log.txt
 greps.txt
+merge-diff*.txt

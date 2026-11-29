@@ -106,7 +106,7 @@ Quellen: [src/messaging/runtime/syncScheduler.ts](/src/messaging/runtime/syncSch
 - Chats, die aus `getchats` verschwinden und mindestens eine gespeicherte Nachricht haben, werden höchstens alle 10 Minuten mit `getmessages(fromid = polledUpTo - 1)` geprüft. Eine leere Antwort markiert den Chat als gelöscht; Nachrichten in der Antwort bedeuten, dass der Chat noch lesbar ist und der Nutzer ihn vermutlich verlassen hat.
 - Chats ohne gespeicherte Nachrichten werden nicht geprüft. Bereits als gelöscht markierte Chats werden nicht erneut geprüft. Ein Chat, der in einem späteren `getchats`-Snapshot wieder auftaucht, wird wieder aktiv.
 - Chats werden nie automatisch gelöscht oder gepurgt. Der lokale Verlauf bleibt bei entfernten und gelöschten Chats lesbar; ein Administrator, der die Cursor-Nachricht entfernt hat, kann ohne neuere Nachricht fälschlich als Löschung erkannt werden, was wegen des erhaltenen Verlaufs unkritisch ist.
-- Identische Chat-Snapshots werden nach Merge von Task 9c.1 nicht erneut angewendet; der Code führt dafür einen in-Memory-Vergleich des vorherigen JSON-Snapshots. `Identisch` bedeutet dieselbe JSON-Darstellung des gefetchten Snapshots.
+- Identische Chat-Snapshots werden nicht erneut angewendet; der Code führt dafür einen in-Memory-Vergleich des vorherigen JSON-Snapshots. `Identisch` bedeutet dieselbe JSON-Darstellung des gefetchten Snapshots.
 - Ein Netzwerkfehler beendet den laufenden Zyklus; lokale Daten bleiben erhalten und werden weiterhin angezeigt.
 
 Quellen: [src/messaging/runtime/syncScheduler.ts](/src/messaging/runtime/syncScheduler.ts), [src/messaging/syncService.ts](/src/messaging/syncService.ts), [src/messaging/ports.ts](/src/messaging/ports.ts).

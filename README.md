@@ -64,6 +64,8 @@ vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
   strikten Chats werden sie als Ereignisse im Nachrichtentext geteilt (Format:
   [docs/envelope-v1.md](docs/envelope-v1.md)). Strikte Chats entstehen bisher nur
   über das Seed-Skript `docs/envelope/seed-strict-chat.mjs`.
+- Strikte Chats gibt es hinter einem Feature-Flag: Die App legt sie nur an, wenn
+  `STRICT_CHATS_ENABLED` in `src/config/features.ts` wahr ist (Standard: falsch).
 
 Nicht implementiert sind in diesem Branch das Bearbeiten oder Löschen gesendeter
 Nachrichten, Anhänge/Uploads, QR-Code-Scannen und Push-Nachrichten.

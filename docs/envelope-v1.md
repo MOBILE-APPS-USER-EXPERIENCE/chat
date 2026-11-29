@@ -147,6 +147,7 @@ silently and is not counted as `rejected`. Drafts are never events.
 - Personal chat: private chat, header kind `personal`, owner is the current user, name
   `[cc1...] Cloud-Sync`. If none exists after the first sync, create it. If several exist, the
   lowest id wins and the others are deleted by their owner. It is hidden from our chat list.
+  The personal chat is specified here but not implemented in the app.
 
 Implementation: pending events are appended to the projection input as virtual rows of the sender
 (server id above all real ids); the `(author, id)` dedup hides them once the real row arrives.

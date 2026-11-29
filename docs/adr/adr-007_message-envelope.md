@@ -33,6 +33,42 @@ there is no practical length limit, and a request limit exists (HTML 403, size u
 7. **Deferred:** roles in system chats, receipts, avatars, forum threads, encryption. The format
    leaves room: unknown types are tolerated, versions are explicit.
 
+## Implementation status
+
+Verified against the code on 2026-11-29.
+
+Done:
+
+- Codec (`src/envelope/codec.ts`), chat header (`header.ts`), projector (`projector.ts`) and the
+  golden vectors (`docs/envelope/vectors.json`, checked by `src/envelope/vectors.test.ts`).
+- Outbox events with an optimistic overlay: pending events are appended as virtual rows
+  (`appendPendingRows` in `src/messaging/strictChat.ts`), so a pending message, reaction or tag
+  shows up before the server echoes it.
+- `ChatWriter` (`src/messaging/chatWriter.ts`) routes message, reaction and tag writes: a strict
+  chat gets envelope events, a foreign chat keeps the plain-text and local-only paths.
+- Strict creation with the name check (`ChatActions.createGroup`/`createDirectChat` plus
+  `verifyHeader`), behind `STRICT_CHATS_ENABLED` in `src/config/features.ts`, default off.
+- `joined` and `left`: the owner enqueues `joined` after creation, a joining user enqueues it after
+  `joinchat`, and `leaveChat` posts `left` before `leavechat`.
+- Self-heal: `needsJoinedEvent` (`src/messaging/strictChat.ts`) is applied by `SyncScheduler` after
+  every successful cycle for strict chats polled at least once, at most once per chat and account
+  session.
+- Strict preview, sort and search: `use-chat-previews` projects each strict chat,
+  `sortChatsByActivity` sorts by the projection time, and `searchStrictChat` matches the projected
+  text and active tags.
+
+Not done:
+
+- The personal chat is specified but not implemented: nothing creates it and nothing sends
+  `preference.set`.
+- Upgrade-by-event detection in the sending code: a chat made strict by a `chat.upgrade` event is
+  not detected, because `ChatWriter` and `LocalDataService` decide by the name header only.
+- Writing the projection tables: `replaceProjected` exists on the tag and reaction repositories
+  (with contract tests) but no production code calls it, so the tables are not filled from the
+  projection.
+- Edit and delete UI: the projector applies `edit` and `delete` events, but the app has no way to
+  send them.
+
 ## Alternatives rejected
 
 - Hex encoding: twice the size, no benefit over base64url.

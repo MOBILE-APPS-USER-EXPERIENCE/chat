@@ -7,6 +7,7 @@ import { storageEvents, syncRuntime } from "@/messaging/runtime";
 import { searchMessages, type MessageSearchHit } from "@/storage/searchMessages";
 import type { ChatRow, ProfileRow } from "@/storage/types";
 import { chatDisplayName } from "@/utils/chat-actions";
+import { searchableChatName } from "@/utils/chat-lists";
 import { normalizeSearchText } from "@/utils/search-text";
 
 export type ChatSearchHit = { chat: ChatRow; name: string };
@@ -48,7 +49,9 @@ export function useMessageSearch(accountId: string | undefined, query: string, o
             if (abort.signal.aborted) return;
             const members = chat.directchat ? await storage.chats.listMembers(chat.id) : [];
             const name = chatDisplayName({ chat, members, profiles: profiles ?? [], selfUserid });
-            if (normalizeSearchText(name).includes(term) || normalizeSearchText(chat.name).includes(term)) {
+            // A strict chat's raw name carries the envelope header; only the display name is
+            // searchable. A foreign chat keeps its raw name.
+            if (normalizeSearchText(name).includes(term) || normalizeSearchText(searchableChatName(chat)).includes(term)) {
               chatHits.push({ chat, name });
             }
           }

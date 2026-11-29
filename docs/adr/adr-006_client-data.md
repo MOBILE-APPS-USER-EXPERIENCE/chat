@@ -31,7 +31,7 @@ queryable or syncable.
 6. Tables keyed by message reference `chats(id)` with `ON DELETE CASCADE`, never `raw_messages`, because `resetChat` deletes and re-inserts messages. Targets are text references (event id or `m<id>`).
 7. UI reads data only through hooks that subscribe to `StorageEvents`. Screens do not hold "my data" in component state or import store singletons.
 8. A new class A or C feature needs an ADR section. Class B needs a registry entry.
-9. Until ADR-007 is implemented, class A and B data is device-local in practice. The UI must not present it as shared.
+9. Class A data of a strict chat is shared through envelope events (ADR-007). Class B data and everything in foreign chats stays device-local; the UI must not present it as shared.
 
 ## Enforcement
 
