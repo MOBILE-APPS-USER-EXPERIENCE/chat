@@ -5,6 +5,7 @@ import { buildChatName } from "@/envelope";
 import {
   AccessDeniedError,
   ChatActionRejectedError,
+  StrictHeaderLostError,
 } from "@/messaging/errors";
 
 import type { ChatRow, ProfileRow } from "@/storage/types";
@@ -223,5 +224,11 @@ describe("describeChatActionError", () => {
     expect(
       describeChatActionError(new ChatActionRejectedError(), "invite"),
     ).toBe("Die Aktion ist nicht mehr möglich. Die Liste wurde aktualisiert.");
+  });
+
+  it("explains a lost strict chat header", () => {
+    expect(describeChatActionError(new StrictHeaderLostError())).toBe(
+      "Der Server hat den Chatnamen verändert. Der Chat wurde nicht angelegt.",
+    );
   });
 });

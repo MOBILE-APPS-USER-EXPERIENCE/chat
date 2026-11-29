@@ -2,6 +2,7 @@
 // `src/messaging/ports.ts` already type-imports `AccountStorage` the same way.
 import type { AccountStorage } from "../../storage/ports";
 import type { NewEnvelopeEvent } from "../../envelope";
+import { STRICT_CHATS_ENABLED } from "../../config/features";
 import { OutboxService, type OutboxDeps } from "../outboxService";
 import { ChatActions, type ChatActionResult } from "../chatActions";
 import type {
@@ -177,6 +178,7 @@ export class SyncScheduler {
   async createGroup(input: {
     name: string;
     isPublic: boolean;
+    moderation?: boolean;
   }): Promise<ChatActionResult> {
     if (this.chatActions === null)
       throw new Error("No active account to create a chat");
@@ -494,6 +496,19 @@ export class SyncScheduler {
           return result;
         },
         onInvalidToken: this.deps.onInvalidToken,
+        strictCreation: () => STRICT_CHATS_ENABLED,
+        readChatName: async (chatId) => {
+          const chat = await accountStorage.chats.get(chatId);
+          return chat === null ? null : chat.name;
+        },
+        enqueueJoined: async (chatId) => {
+          await outboxService.enqueueEvent(chatId, {
+            type: "joined",
+            payload: {},
+          });
+          this.deps.events.emitOutbox(chatId);
+          this.flushOutbox(chatId);
+        },
       });
       // Recovers rows left 'sending' by a crash mid-send. Treated the same as a failed storage
       // open on failure: discard everything constructed so far and retry on the next tick.

@@ -85,4 +85,6 @@ export interface ChatActionsApi {
   invite(chatId: number, hash: string): Promise<void>;
   joinChat(chatId: number): Promise<void>;
   rejectInvite(chatId: number): Promise<void>;
+  /** Deletes a chat the current user owns. Used to undo a creation whose header was lost. */
+  deleteChat(chatId: number): Promise<void>;
 }

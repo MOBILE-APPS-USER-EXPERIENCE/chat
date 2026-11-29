@@ -31,6 +31,17 @@ export class AccessDeniedError extends Error {
     }
 }
 
+/**
+ * The server did not keep the strict chat name header after `createchat` (ADR-007 section 3).
+ * The chat was deleted again, so the caller must not treat the creation as successful.
+ */
+export class StrictHeaderLostError extends Error {
+    constructor(message = 'Strict chat header lost') {
+        super(message);
+        this.name = 'StrictHeaderLostError';
+    }
+}
+
 /** Server data failed validation. The message names the field only, never the data. */
 export class InvalidServerDataError extends Error {
     constructor(message = 'Invalid server data') {

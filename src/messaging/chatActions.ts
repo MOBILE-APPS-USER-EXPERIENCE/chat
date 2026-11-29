@@ -1,5 +1,11 @@
+import { parseChatHeader } from "../envelope";
 import type { ChatActionsApi, ChatRefreshResult } from "./ports";
-import { ChatActionRejectedError, InvalidTokenError } from "./errors";
+import {
+  ChatActionRejectedError,
+  InvalidTokenError,
+  StrictHeaderLostError,
+} from "./errors";
+import { strictChatName } from "./strictChat";
 
 export type ChatActionResult = {
   chatId: number;
@@ -20,6 +26,12 @@ export type ChatActionsDeps = {
   api: ChatActionsApi;
   refreshChats: () => Promise<ChatRefreshResult>;
   onInvalidToken?: () => void;
+  /** True while strict chats are enabled (`STRICT_CHATS_ENABLED`). */
+  strictCreation: () => boolean;
+  /** The stored server name of a chat, or null when the chat is unknown locally. */
+  readChatName: (chatId: number) => Promise<string | null>;
+  /** Enqueues the `joined` event of the current user for a strict chat. */
+  enqueueJoined: (chatId: number) => Promise<void>;
 };
 
 export class ChatActions {
@@ -28,13 +40,25 @@ export class ChatActions {
   async createGroup(input: {
     name: string;
     isPublic: boolean;
+    moderation?: boolean;
   }): Promise<ChatActionResult> {
-    const name = input.name.trim();
-    if (name.length < 2)
+    const display = input.name.trim();
+    if (display.length < 2)
       throw new Error("Der Name ist zu kurz (mindestens 2 Zeichen).");
+    const strict = this.deps.strictCreation();
+    const name = strict
+      ? strictChatName(display, {
+          kind: "group",
+          moderation: input.moderation === true,
+        })
+      : display;
     try {
       const chatId = await this.deps.api.createChat(name, input.isPublic, false);
       const refreshed = await this.refreshAfterCreate();
+      if (strict) {
+        await this.verifyHeader(chatId, name, refreshed);
+        await this.enqueueJoined(chatId);
+      }
       return { chatId, refreshed };
     } catch (error) {
       return this.rethrowAfterInvalidToken(error);
@@ -45,12 +69,16 @@ export class ChatActions {
     name: string;
     inviteeHash: string;
   }): Promise<ChatActionResult> {
-    const name = input.name.trim();
-    if (name.length < 2)
+    const display = input.name.trim();
+    if (display.length < 2)
       throw new Error("Der Name ist zu kurz (mindestens 2 Zeichen).");
     const inviteeHash = input.inviteeHash.trim();
     if (inviteeHash.length === 0)
       throw new Error("Einladungshash darf nicht leer sein.");
+    const strict = this.deps.strictCreation();
+    const name = strict
+      ? strictChatName(display, { kind: "direct", moderation: false })
+      : display;
     let chatId: number;
     try {
       chatId = await this.deps.api.createChat(name, false, true);
@@ -59,6 +87,10 @@ export class ChatActions {
     }
 
     let refreshed = await this.refreshAfterCreate();
+    if (strict) {
+      await this.verifyHeader(chatId, name, refreshed);
+      await this.enqueueJoined(chatId);
+    }
     try {
       await this.deps.api.invite(chatId, inviteeHash);
       refreshed = await this.refreshAfterCreate();
@@ -87,7 +119,9 @@ export class ChatActions {
     this.validateChatId(chatId);
     try {
       await this.deps.api.joinChat(chatId);
-      return { refreshed: await this.refreshAfterCreate() };
+      const refreshed = await this.refreshAfterCreate();
+      if (refreshed) await this.enqueueJoinedIfStrict(chatId);
+      return { refreshed };
     } catch (error) {
       if (error instanceof ChatActionRejectedError) {
         await this.refreshAfterCreate();
@@ -121,6 +155,60 @@ export class ChatActions {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Proves that the server kept the strict name header (ADR-007 section 3). Only a successful
+   * refresh can prove it; an offline refresh skips the check, because the local name is then
+   * unknown and the next sync repairs the state. A mismatch deletes the chat again and reports
+   * `StrictHeaderLostError`; a failing delete is ignored, the creation already failed.
+   */
+  private async verifyHeader(
+    chatId: number,
+    sentName: string,
+    refreshed: boolean,
+  ): Promise<void> {
+    if (!refreshed) return;
+    const stored = await this.deps.readChatName(chatId);
+    if (stored === sentName) return;
+    try {
+      await this.deps.api.deleteChat(chatId);
+    } catch {
+      // Best effort: the chat is unusable either way, and the caller reports the header loss.
+    }
+    throw new StrictHeaderLostError();
+  }
+
+  /**
+   * Enqueues the `joined` event of the current user. A failure is swallowed on purpose: the
+   * event is a convention, the chat exists, and the self-heal of the next sync enqueues a
+   * missing `joined` again (ADR-007 section 5).
+   */
+  private async enqueueJoined(chatId: number): Promise<void> {
+    try {
+      await this.deps.enqueueJoined(chatId);
+    } catch {
+      // Self-heal repairs a missing `joined`; a failed enqueue must not fail the creation.
+    }
+  }
+
+  /**
+   * Enqueues `joined` after a join, but only when the stored chat is strict. The stored name is
+   * parsed as a header; the `directchat` flag is not needed here, because a name header alone
+   * already makes the chat strict for the sending code (ADR-007 section 5). A failing read is
+   * swallowed like a failing enqueue: the join itself already succeeded.
+   */
+  private async enqueueJoinedIfStrict(chatId: number): Promise<void> {
+    let name: string | null;
+    try {
+      name = await this.deps.readChatName(chatId);
+    } catch {
+      // The join succeeded; a missing `joined` is repaired by the self-heal of the next sync.
+      return;
+    }
+    if (name === null) return;
+    if (parseChatHeader(name) === null) return;
+    await this.enqueueJoined(chatId);
   }
 
   private rethrowAfterInvalidToken(error: unknown): never {

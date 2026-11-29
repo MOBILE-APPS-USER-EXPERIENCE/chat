@@ -3,6 +3,7 @@ import { chatHeaderOf } from "@/envelope";
 import {
   AccessDeniedError,
   ChatActionRejectedError,
+  StrictHeaderLostError,
 } from "@/messaging/errors";
 
 import { describeAuthError } from "./auth-error";
@@ -150,6 +151,8 @@ export function describeChatActionError(
 ): string {
   if (error instanceof AccessDeniedError)
     return "Zugriff verweigert";
+  if (error instanceof StrictHeaderLostError)
+    return "Der Server hat den Chatnamen verändert. Der Chat wurde nicht angelegt.";
   if (error instanceof ApiError) {
     if (error.code === 462)
       return "Der Name ist zu kurz (mindestens 2 Zeichen).";

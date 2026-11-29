@@ -3,7 +3,7 @@ import {
   INVALID_RESPONSE_MESSAGE,
   NetworkError,
 } from "../api/apiClient";
-import { createChat, getChats, joinChat } from "../api/chatService";
+import { createChat, deleteChat, getChats, joinChat } from "../api/chatService";
 import { invite, rejectInvite } from "../api/inviteService";
 import {
   postMessage as apiPostMessage,
@@ -151,6 +151,12 @@ export function createChatActionsApi(gate?: RequestGate): ChatActionsApi {
           throw error;
         }
       });
+    },
+    async deleteChat(chatId) {
+      // `useAdminKey` is always false: deleting an own chat must never need the admin key.
+      await throughGate(gate, () =>
+        translated(false, () => deleteChat(chatId, false)),
+      );
     },
   };
 }

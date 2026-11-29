@@ -5,7 +5,7 @@ import {
   INVALID_RESPONSE_MESSAGE,
   NetworkError,
 } from "../../api/apiClient";
-import { createChat, getChats, joinChat } from "../../api/chatService";
+import { createChat, deleteChat, getChats, joinChat } from "../../api/chatService";
 import { invite, rejectInvite } from "../../api/inviteService";
 import { getMessages, postMessage } from "../../api/messageService";
 import type { Chat, Message, User } from "../../api/types";
@@ -33,6 +33,7 @@ jest.mock("../../api/chatService");
 
 const chatsMock = jest.mocked(getChats);
 const createChatMock = jest.mocked(createChat);
+const deleteChatMock = jest.mocked(deleteChat);
 const inviteMock = jest.mocked(invite);
 const joinChatMock = jest.mocked(joinChat);
 const rejectInviteMock = jest.mocked(rejectInvite);
@@ -78,6 +79,7 @@ beforeEach(() => {
   messagesMock.mockResolvedValue([message]);
   postMessageMock.mockResolvedValue(undefined);
   createChatMock.mockResolvedValue(42);
+  deleteChatMock.mockResolvedValue(undefined);
   inviteMock.mockResolvedValue(undefined);
   joinChatMock.mockResolvedValue(undefined);
   rejectInviteMock.mockResolvedValue(undefined);
@@ -357,6 +359,33 @@ describe("createSyncApi", () => {
       const network = new NetworkError();
       joinChatMock.mockRejectedValue(network);
       await expect(createChatActionsApi().joinChat(7)).rejects.toBe(network);
+    });
+
+    it("deletes a chat without the admin key", async () => {
+      await createChatActionsApi().deleteChat(7);
+      expect(deleteChatMock).toHaveBeenCalledWith(7, false);
+    });
+
+    it("maps delete 456 to InvalidTokenError and invalid-response 403 to AccessDeniedError", async () => {
+      deleteChatMock.mockRejectedValue(new ApiError(456, "secret"));
+      await expect(createChatActionsApi().deleteChat(7)).rejects.toBeInstanceOf(
+        InvalidTokenError,
+      );
+      deleteChatMock.mockRejectedValue(
+        new ApiError(403, INVALID_RESPONSE_MESSAGE),
+      );
+      await expect(createChatActionsApi().deleteChat(7)).rejects.toBeInstanceOf(
+        AccessDeniedError,
+      );
+    });
+
+    it("passes other delete errors through unchanged", async () => {
+      const other = new ApiError(500, "server broke");
+      deleteChatMock.mockRejectedValue(other);
+      await expect(createChatActionsApi().deleteChat(7)).rejects.toBe(other);
+      const network = new NetworkError();
+      deleteChatMock.mockRejectedValue(network);
+      await expect(createChatActionsApi().deleteChat(7)).rejects.toBe(network);
     });
 
     it("routes sync and chat action requests through the same gate", async () => {

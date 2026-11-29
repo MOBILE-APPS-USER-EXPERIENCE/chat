@@ -1,6 +1,30 @@
-import { decodeText } from "../envelope";
-import type { ProjectChatInput, ProjectionRow } from "../envelope";
+import { buildChatName, decodeText } from "../envelope";
+import type { ChatHeader, ProjectChatInput, ProjectionRow } from "../envelope";
 import type { ChatRow, MemberRole, OutboxRow, OutboxStatus, RawMessage } from "../storage/types";
+
+/** Maximum length of a strict chat display name, in UTF-16 units (envelope spec section 3). */
+const MAX_DISPLAY_LENGTH = 100;
+
+/**
+ * Turns a user-visible chat name into the display part of a strict chat name (ADR-007 section 3):
+ * `<` and `>` are stripped (the server would truncate the name at them), whitespace runs collapse
+ * to single spaces, and the result is clipped to 100 UTF-16 units without splitting a surrogate
+ * pair. Fewer than 2 remaining characters is an error, because the header would be invalid.
+ */
+export function strictChatName(display: string, header: ChatHeader): string {
+  const cleaned = display.replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
+  let clipped = cleaned;
+  if (clipped.length > MAX_DISPLAY_LENGTH) {
+    let end = MAX_DISPLAY_LENGTH;
+    const last = clipped.charCodeAt(end - 1);
+    if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+    clipped = clipped.slice(0, end);
+  }
+  if (clipped.length < 2) {
+    throw new Error("Der Name ist zu kurz (mindestens 2 Zeichen).");
+  }
+  return buildChatName(clipped, header);
+}
 
 /** One pending event of the outbox, as the UI needs it next to the projected timeline. */
 export type PendingEvent = {

@@ -122,6 +122,12 @@ iterated on with human feedback; it was not accepted automatically.
   local-only paths, and `LocalDataService` refuses local tags and reactions in a strict chat.
   The chat screen wires the composer, replies, reactions and tags to `chatWriter`; a failed
   non-message event is reported by a banner above the composer instead of a bubble.
+- Strict chat creation and membership announcements are implemented but off by default
+  (`STRICT_CHATS_ENABLED` in `src/config/features.ts`). When the flag is on, `ChatActions` builds
+  the name with `strictChatName` (sanitised display name plus header), re-reads the stored name
+  after the refresh, deletes the chat and reports `StrictHeaderLostError` when the server changed
+  it, and enqueues one `joined` event through the outbox. Joining a strict chat enqueues `joined`
+  as well; a failing enqueue never fails the action, because the next sync self-heals it.
 
 ## Verification and responsibility
 

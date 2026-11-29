@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { decodeText } from "../../envelope";
+import { buildChatName, decodeText } from "../../envelope";
 import { MemoryAccountStorageFactory } from "../../storage/memory";
 import type { AccountStorage } from "../../storage/ports";
 import { FakeNetworkError, FakeSyncApi, isFakeNetworkError, snap } from "../__tests__/fakes";
@@ -114,6 +114,7 @@ function setup(intervalMs = 5000) {
       invite: async () => undefined,
       joinChat: async () => undefined,
       rejectInvite: async () => undefined,
+      deleteChat: async () => undefined,
     }),
     intervalMs,
   });
@@ -184,6 +185,39 @@ describe("SyncScheduler", () => {
     await flush();
     await expect(scheduler.joinChat(42)).resolves.toMatchObject({ refreshed: expect.any(Boolean) });
     await expect(scheduler.rejectInvite(42)).resolves.toMatchObject({ refreshed: expect.any(Boolean) });
+    scheduler.stop();
+  });
+
+  test("wires readChatName and enqueueJoined so joining a strict chat enqueues a joined event", async () => {
+    const { session, scheduler, factory, api } = setup(60_000);
+    const strictName = buildChatName("Strict", { kind: "group", moderation: false });
+    const storage = await factory.open("acc1");
+    await storage.chats.applySnapshot(
+      [snap(1, { name: strictName }), snap(2)],
+      Date.now(),
+    );
+    api.chats = [snap(1, { name: strictName }), snap(2)];
+    api.messages.set(1, []);
+    api.messages.set(2, []);
+
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush(80);
+
+    await expect(scheduler.joinChat(1)).resolves.toEqual({ refreshed: true });
+    await flush(200);
+
+    const joined = api.postMessageCalls.filter(
+      (call) => decodeText(call.text).ok,
+    );
+    expect(joined).toHaveLength(1);
+    expect(joined[0].chatId).toBe(1);
+    const decoded = decodeText(joined[0].text);
+    expect(decoded.ok && decoded.event.type).toBe("joined");
+
+    await expect(scheduler.joinChat(2)).resolves.toEqual({ refreshed: true });
+    await flush(200);
+    expect(api.postMessageCalls).toHaveLength(1);
     scheduler.stop();
   });
 

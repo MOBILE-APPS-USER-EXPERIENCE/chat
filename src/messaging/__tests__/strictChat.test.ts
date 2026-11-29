@@ -3,7 +3,7 @@
 import { buildChatName, encodeEvent, projectChat } from "../../envelope";
 import type { ProjectionRow } from "../../envelope";
 import type { ChatRow, OutboxRow, RawMessage } from "../../storage/types";
-import { appendPendingRows, toProjectionInput } from "../strictChat";
+import { appendPendingRows, strictChatName, toProjectionInput } from "../strictChat";
 
 const owner = "abcdit01";
 const member = "efghit02";
@@ -87,6 +87,36 @@ function projectWithPending(
     result: projectChat({ ...base, rows: appended.rows }),
   };
 }
+
+describe("strictChatName", () => {
+  const group = { kind: "group", moderation: false } as const;
+
+  test("strips angle brackets and collapses whitespace", () => {
+    expect(strictChatName("  <Test>\n  Chat  ", group)).toBe(
+      buildChatName("Test Chat", group),
+    );
+  });
+
+  test("clips to 100 units without splitting a surrogate pair", () => {
+    const name = strictChatName("a".repeat(99) + "😀", group);
+    expect(name).toBe(buildChatName("a".repeat(99), group));
+
+    const exact = strictChatName("a".repeat(100), group);
+    expect(exact).toBe(buildChatName("a".repeat(100), group));
+  });
+
+  test("rejects a name with fewer than two characters left", () => {
+    expect(() => strictChatName(" <> ", group)).toThrow(Error);
+    expect(() => strictChatName("a", group)).toThrow(Error);
+  });
+
+  test("keeps the header of the given kind", () => {
+    const direct = { kind: "direct", moderation: false } as const;
+    expect(strictChatName("Luka – Jana", direct)).toBe(
+      buildChatName("Luka – Jana", direct),
+    );
+  });
+});
 
 describe("toProjectionInput", () => {
   test("excludes invited members from the participants", () => {

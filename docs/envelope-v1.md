@@ -127,6 +127,14 @@ silently and is not counted as `rejected`. Drafts are never events.
 - The owner enqueues `joined` right after `createchat`. A user who joins a strict chat enqueues
   `joined` after `joinchat` succeeded. A user leaving a strict chat first sends `left` (and waits
   for success), then calls `leavechat`. If `left` fails, the leave is aborted.
+- Creation as built (`STRICT_CHATS_ENABLED`, off by default): the display name is sanitised
+  (`<`/`>` stripped, whitespace collapsed, clipped to 100 units without splitting a surrogate
+  pair, at least 2 characters left) and the header is appended. After `createchat` the client
+  refreshes the chat list and compares the stored name with the sent one; a mismatch deletes the
+  chat again (best effort) and reports `StrictHeaderLostError`. An offline refresh skips the
+  comparison, because the local name is unknown then. Only after a successful check is `joined`
+  enqueued once; a failing enqueue is swallowed, because the chat exists and the self-heal below
+  repairs the missing event. A direct chat runs create, check, `joined`, then invite.
 - Self-heal: a current participant of a strict chat with no open interval in the log and no queued
   `joined` enqueues one.
 - Personal chat: private chat, header kind `personal`, owner is the current user, name

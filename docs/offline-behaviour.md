@@ -78,6 +78,11 @@ Quellen: [src/utils/chat-list-view.ts](/src/utils/chat-list-view.ts), [src/app/(
 - Fehlgeschlagene Änderungen, die keine Nachricht sind (Reaktionen, Tags), erscheinen nicht als Blase, sondern als Banner über dem Composer mit „Verwerfen“; der Knopf verwirft alle fehlgeschlagenen Ereignisse dieses Chats. Fehlgeschlagene Nachrichten zeigen ihren Fehler in der Blase und lassen sich dort einzeln verwerfen.
 - Ereignisse in strikten Chats laufen durch die Outbox und überstehen Neustarts: Die Zeile enthält den fertigen Wire-Text, wird wie eine Textnachricht wiederholt und beim nächsten Öffnen aus einem `sending`-Zustand zurückgesetzt.
 - Ein erneuter Versand ist idempotent, weil die Ereignis-ID gleich bleibt: Sie ist die `clientMessageId` der Outbox-Zeile, sodass ein Wiederholungsversuch byte-identischen Text sendet und der Projektor das Duplikat über `(Autor, ID)` ausblendet.
+- Anlegen und Beitreten strikter Chats ist hinter `STRICT_CHATS_ENABLED` (Standard: aus) verborgen. Ist das Flag an, baut die App den Chatnamen mit `strictChatName`: `<` und `>` werden entfernt, Leerraum wird zusammengefasst, der Name wird auf 100 Einheiten gekürzt (ohne Surrogatpaar zu trennen) und muss danach mindestens 2 Zeichen haben.
+- Nach dem Anlegen liest die App den gespeicherten Namen erneut. Weicht er vom gesendeten Namen ab, löscht sie den Chat wieder (best effort) und meldet „Der Server hat den Chatnamen verändert. Der Chat wurde nicht angelegt.“
+- War die Aktualisierung der Chatliste offline, entfällt diese Prüfung: Der lokale Name ist dann unbekannt, und der nächste Sync repariert den Zustand.
+- Erst nach erfolgreicher Prüfung wird genau ein `joined`-Ereignis in die Outbox gelegt. Schlägt das Einreihen fehl, gilt das Anlegen trotzdem als erfolgreich; die Selbstheilung des nächsten Syncs reiht das fehlende `joined` erneut ein. Ein Direktchat läuft in der Reihenfolge Anlegen, Prüfen, `joined`, Einladen.
+- Wer einem strikten Chat beitritt, reiht nach erfolgreichem Beitritt ebenfalls `joined` ein; bei einem fremden Chat (ohne gültigen Header) passiert das nicht.
 
 ## Einmaliger Reset bei fehlendem `sentAt`
 
