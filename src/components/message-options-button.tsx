@@ -8,6 +8,8 @@ export type MessageOptionsButtonProps = {
   onReact: (emoji: string) => void;
   /** Only set for messages the current user may edit (own text messages). */
   onEdit?: () => void;
+  /** Only set for messages the current user may delete (own messages). */
+  onDelete?: () => void;
 };
 
 const MessageOptionsButton: ComponentType<MessageOptionsButtonProps> = () => null;

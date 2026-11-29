@@ -1,6 +1,6 @@
 import type { ChatRow, RawMessage } from "../storage/types";
 import { formatClock } from "./format-date-times";
-import { displayText } from "./message-edit";
+import { displayText } from "./message-actions";
 
 export function chatActivityTime(chat: ChatRow, latest: RawMessage | undefined): number {
   if (!latest) return chat.firstSeenAt;

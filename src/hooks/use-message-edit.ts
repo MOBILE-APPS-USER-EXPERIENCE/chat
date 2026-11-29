@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 
 import { syncRuntime } from "../messaging/runtime";
-import { buildEditText, isEditChange } from "../utils/message-edit";
+import { buildEditText, isEditChange } from "../utils/message-actions";
 
 /** What is being edited: a sent message (edit message, ADR-006) or a row still in the outbox. */
 export type EditTarget =

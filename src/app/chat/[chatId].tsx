@@ -23,6 +23,7 @@ import {
 import { Spacing } from "@/config/layout";
 import { useChat } from "@/hooks/use-chat";
 import { useChatMembers } from "@/hooks/use-chat-members";
+import { useMessageDelete } from "@/hooks/use-message-delete";
 import { useMessageEdit, type EditTarget } from "@/hooks/use-message-edit";
 import { useMessageSwipe } from "@/hooks/use-message-swipe";
 import { useMessages, useTaggedMessages } from "@/hooks/use-messages";
@@ -38,12 +39,15 @@ import type { OutboxRow, RawMessage } from "@/storage/types";
 import { chatDisplayName } from "@/utils/chat-actions";
 import { formatClock } from "@/utils/format-date-times";
 import {
-  applyMessageEdits,
+  applyMessageActions,
+  canDeleteMessage,
   canEditMessage,
+  DELETED_MESSAGE_TEXT,
+  isActionMessageText,
   isEditChange,
-  isEditMessageText,
-  pendingEditsByTarget,
-} from "@/utils/message-edit";
+  pendingActionsByTarget,
+  type PendingAction,
+} from "@/utils/message-actions";
 import { replyPreview, replyText } from "@/utils/message-reply";
 import {
   formatMessageSelection,
@@ -114,8 +118,10 @@ const MessageRow = memo(function MessageRow({
   onReply,
   highlighted,
   edited,
-  pendingEdit,
+  deleted,
+  pendingAction,
   onEdit,
+  onDelete,
   onRetryEdit,
 }: Readonly<{
   message: RawMessage;
@@ -130,8 +136,10 @@ const MessageRow = memo(function MessageRow({
   onReply: (message: RawMessage) => void;
   highlighted: boolean;
   edited: boolean;
-  pendingEdit?: PendingEdit;
+  deleted: boolean;
+  pendingAction?: PendingAction;
   onEdit?: (message: RawMessage) => void;
+  onDelete?: (message: RawMessage) => void;
   onRetryEdit: () => void;
 }>) {
   const topLeftRadius = !isGroupStart || isOwn ? 8 : 0;
@@ -166,7 +174,8 @@ const MessageRow = memo(function MessageRow({
         <XStack position="absolute" t={0} l={-Spacing.one} z={1}>
           <MessageOptionsButton messageId={message.id} onEditTags={() => onEditTags(message.id)}
             reaction={reaction} onReact={(emoji) => onReact(message.id, emoji)} onReply={reply}
-            onEdit={onEdit ? () => onEdit(message) : undefined} />
+            onEdit={onEdit ? () => onEdit(message) : undefined}
+            onDelete={onDelete ? () => onDelete(message) : undefined} />
         </XStack>
       )}
       {isGroupStart && !isOwn && (
@@ -174,7 +183,12 @@ const MessageRow = memo(function MessageRow({
           {message.userNick ?? message.userFullname ?? message.userid}
         </Text>
       )}
-      <MessageMarkdown text={pendingEdit?.editText ?? message.text ?? ""} />
+      {deleted || pendingAction?.action === "delete" ? (
+        <Text color="textSecondary" fontStyle="italic">{DELETED_MESSAGE_TEXT}</Text>
+      ) : (
+        <MessageMarkdown
+          text={(pendingAction?.action === "edit" ? pendingAction.editText : null) ?? message.text ?? ""} />
+      )}
       {reaction && (
         <Text self="flex-start" color="text" backgroundColor="backgroundSecondary" rounded={Spacing.one}
           px={Spacing.two} py={Spacing.one} aria-label={`Deine lokale Reaktion: ${reactionLabel(reaction)}`}>
@@ -198,13 +212,16 @@ const MessageRow = memo(function MessageRow({
         justify="flex-end"
         mr={-Spacing.two}
       >
-        {pendingEdit?.status === "failed" ? (
+        {pendingAction?.status === "failed" ? (
           <Text color="error" fontSize={11}>
-            {pendingEdit.lastError === "offline" ? "Keine Verbindung" : "Speichern fehlgeschlagen"}
+            {pendingAction.lastError === "offline" ? "Keine Verbindung"
+              : pendingAction.action === "delete" ? "Löschen fehlgeschlagen" : "Speichern fehlgeschlagen"}
           </Text>
-        ) : pendingEdit ? (
-          <Text color="textSecondary" fontSize={11}>wird gespeichert…</Text>
-        ) : edited && (
+        ) : pendingAction ? (
+          <Text color="textSecondary" fontSize={11}>
+            {pendingAction.action === "delete" ? "wird gelöscht…" : "wird gespeichert…"}
+          </Text>
+        ) : edited && !deleted && (
           <Text color="textSecondary" fontSize={11}>bearbeitet</Text>
         )}
         <Text color="textSecondary" fontSize={11} self="flex-end">
@@ -212,7 +229,7 @@ const MessageRow = memo(function MessageRow({
         </Text>
         {isOwn && <Check color="textSecondary" size={12} />}
       </XStack>
-      {pendingEdit?.status === "failed" && (
+      {pendingAction?.status === "failed" && (
         <Button py={Spacing.one} px={Spacing.two} self="flex-end" onPress={onRetryEdit}>
           Erneut versuchen
         </Button>
@@ -322,8 +339,6 @@ function SystemMessageRow({ text }: { text: string }) {
   )
 }
 
-type PendingEdit = OutboxRow & { editText: string };
-
 type ListEntry =
   | { kind: "message"; message: RawMessage }
   | { kind: "pending"; row: OutboxRow }
@@ -359,6 +374,8 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   const { pending, sending, send, discard } = useOutbox(chatId);
   const messageEdit = useMessageEdit(chatId);
   const { start: startEditMode, cancel: cancelEditMode } = messageEdit;
+  const messageDelete = useMessageDelete(chatId);
+  const { request: requestDelete } = messageDelete;
   const [menuRow, setMenuRow] = useState<OutboxRow | null>(null);
   const [text, setText] = useState("");
   const inputRef = useRef<TamaguiElement>(null);
@@ -409,9 +426,10 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [currentUserId, cancelEditMode]);
 
-  // ADR-006: edit messages are hidden; originals show the newest text and "bearbeitet".
-  const shown = useMemo(() => applyMessageEdits(messages), [messages]);
-  const pendingEdits = useMemo(() => pendingEditsByTarget(pending), [pending]);
+  // ADR-006/007: action messages are hidden; originals show the newest text ("bearbeitet")
+  // or the deleted placeholder.
+  const shown = useMemo(() => applyMessageActions(messages), [messages]);
+  const pendingActions = useMemo(() => pendingActionsByTarget(pending), [pending]);
 
   const startEdit = useCallback((next: EditTarget) => {
     startEditMode(next);
@@ -424,8 +442,19 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   }, [startEditMode]);
 
   const editMessage = useCallback((message: RawMessage) => {
-    startEdit({ kind: "sent", id: message.id, text: pendingEdits.get(message.id)?.editText ?? message.text ?? "" });
-  }, [startEdit, pendingEdits]);
+    const pendingAction = pendingActions.get(message.id);
+    const pendingText = pendingAction?.action === "edit" ? pendingAction.editText : null;
+    startEdit({ kind: "sent", id: message.id, text: pendingText ?? message.text ?? "" });
+  }, [startEdit, pendingActions]);
+
+  const deleteMessage = useCallback(
+    (message: RawMessage) => requestDelete({ kind: "sent", id: message.id }),
+    [requestDelete],
+  );
+  const isDeleted = useCallback(
+    (id: number) => shown.deletedIds.has(id) || pendingActions.get(id)?.action === "delete",
+    [shown, pendingActions],
+  );
 
   const retryEdits = useCallback(() => syncRuntime.flushOutbox(chatId), [chatId]);
 
@@ -444,7 +473,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
     const combined: ListEntry[] = taggedIds !== null
       ? (taggedResult?.messages ?? []).map((message) => ({ kind: "message", message }))
       : [
-          ...(activeTargetId === null ? pending.filter((row) => !isEditMessageText(row.text)) : [])
+          ...(activeTargetId === null ? pending.filter((row) => !isActionMessageText(row.text)) : [])
             .reverse()
             .map((row): ListEntry => ({ kind: "pending", row })),
           ...shown.messages.map((message): ListEntry => ({ kind: "message", message })),
@@ -525,14 +554,17 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           onReply={startReply}
           highlighted={item.message.id === activeTargetId}
           edited={shown.editedIds.has(item.message.id)}
-          pendingEdit={pendingEdits.get(item.message.id)}
-          onEdit={canEditMessage(item.message, currentUserId) ? editMessage : undefined}
+          deleted={shown.deletedIds.has(item.message.id)}
+          pendingAction={pendingActions.get(item.message.id)}
+          onEdit={!isDeleted(item.message.id) && canEditMessage(item.message, currentUserId) ? editMessage : undefined}
+          onDelete={!isDeleted(item.message.id) && canDeleteMessage(item.message, currentUserId)
+            ? deleteMessage : undefined}
           onRetryEdit={retryEdits}
         />
       );
     },
     [entries, currentUserId, tagsByMessage, activeTargetId, reactions, reactToMessage, startReply,
-      shown, pendingEdits, editMessage, retryEdits],
+      shown, pendingActions, editMessage, deleteMessage, isDeleted, retryEdits],
   );
 
   const canSend = (messageEdit.target ? isEditChange(messageEdit.target.text, text) : text.trim().length > 0)
@@ -826,6 +858,14 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           )}
 
           {!!error && <Text color="error">{error}</Text>}
+          {!!messageDelete.error && (
+            <XStack items="center" gap={Spacing.two}>
+              <Text flex={1} color="error">{messageDelete.error}</Text>
+              <Button size="sm" disabled={messageDelete.deleting} onPress={messageDelete.retry}>
+                Erneut versuchen
+              </Button>
+            </XStack>
+          )}
         </YStack>
       </KeyboardAvoidingView>}
       <ConfirmDialog
@@ -855,6 +895,12 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
             setMenuMessage(null);
           }}>Nachricht bearbeiten</Button>
         )}
+        {menuMessage && !isDeleted(menuMessage.id) && canDeleteMessage(menuMessage, currentUserId) && (
+          <Button size="sm" variant="quiet" color="error" onPress={() => {
+            deleteMessage(menuMessage);
+            setMenuMessage(null);
+          }}>Nachricht löschen</Button>
+        )}
       </ConfirmDialog>
       <ConfirmDialog
         visible={menuRow !== null}
@@ -870,6 +916,20 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           setMenuRow(null);
         }}
         onCancel={() => setMenuRow(null)}
+      >
+        <Button size="sm" variant="quiet" color="error" onPress={() => {
+          if (menuRow) requestDelete({ kind: "pending", clientMessageId: menuRow.clientMessageId });
+          setMenuRow(null);
+        }}>Nachricht löschen</Button>
+      </ConfirmDialog>
+      <ConfirmDialog
+        visible={messageDelete.target !== null}
+        title="Nachricht löschen?"
+        message="Das kann nicht rückgängig gemacht werden. Die Nachricht wird nur in dieser App ausgeblendet; auf dem Server und in anderen Apps bleibt sie lesbar."
+        confirmLabel="Löschen"
+        cancelLabel="Abbrechen"
+        onConfirm={messageDelete.confirm}
+        onCancel={messageDelete.cancel}
       />
       <ConfirmDialog
         visible={discardRow !== null}
