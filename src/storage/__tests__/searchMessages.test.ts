@@ -30,7 +30,12 @@ test("finds text and tags across storage pages without duplicates or results fro
   ];
 
   const hits = await searchMessages(storage.messages, scope, tags, "  NA\u0308CHSTE PRÜF ");
-  expect(hits.map(({ chat, message }) => [chat.id, message.id])).toEqual([[2, 1], [1, 3], [1, 2], [1, 1]]);
+  expect(hits.map(({ chat, message, body }) => [chat.id, message.id, body])).toEqual([
+    [2, 1, "Nächste Prüfung"],
+    [1, 3, "Nächste Prüfung"],
+    [1, 2, ""],
+    [1, 1, "Die Nächste\n   Prüfung"],
+  ]);
   await expect(searchMessages(storage.messages, [scope[0]], tags, " ")).resolves.toEqual([]);
 });
 
@@ -48,8 +53,8 @@ test("returns the display names of the matching tags and ignores event-id target
   ];
 
   const hits = await searchMessages(storage.messages, await storage.chats.list(), tags, "projekt");
-  expect(hits.map(({ message, tags: hitTags }) => [message.id, hitTags])).toEqual([
-    [1, ["Projekt A", "Wichtig"]],
+  expect(hits.map(({ message, tags: hitTags, body }) => [message.id, hitTags, body])).toEqual([
+    [1, ["Projekt A", "Wichtig"], "Ohne Text"],
   ]);
 });
 
@@ -102,12 +107,12 @@ const noTags: MessageTagRow[] = [];
 describe("searchMessages", () => {
   it("finds a message by its decoded text", async () => {
     const hits = await searchMessages(repository, [chat], noTags, '"hi"');
-    expect(hits.map((hit) => hit.message.id)).toEqual([1]);
+    expect(hits.map((hit) => [hit.message.id, hit.body])).toEqual([[1, 'He said "hi"']]);
   });
 
   it("finds a message by a decoded apostrophe", async () => {
     const hits = await searchMessages(repository, [chat], noTags, "it's");
-    expect(hits.map((hit) => hit.message.id)).toEqual([2]);
+    expect(hits.map((hit) => [hit.message.id, hit.body])).toEqual([[2, "it's"]]);
   });
 
   it("does not match the raw entity", async () => {

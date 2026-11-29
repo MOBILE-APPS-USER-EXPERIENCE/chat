@@ -3,7 +3,13 @@
 import { buildChatName, encodeEvent, projectChat } from "../../envelope";
 import type { ProjectionRow } from "../../envelope";
 import type { ChatRow, OutboxRow, RawMessage } from "../../storage/types";
-import { appendPendingRows, needsJoinedEvent, strictChatName, toProjectionInput } from "../strictChat";
+import {
+  appendPendingRows,
+  lastVisibleMessage,
+  needsJoinedEvent,
+  strictChatName,
+  toProjectionInput,
+} from "../strictChat";
 
 const owner = "abcdit01";
 const member = "efghit02";
@@ -294,6 +300,65 @@ describe("appendPendingRows", () => {
   test("reports a null event type for a row that does not decode", () => {
     const { pending } = appendPendingRows([], [outboxRow("event-pending-07", "kein Ereignis")], owner);
     expect(pending[0]).toMatchObject({ eventType: null, serverId: 1 });
+  });
+});
+
+describe("lastVisibleMessage", () => {
+  const hello = "event-hello-0001";
+  const baseRows = [
+    row(1, owner, event("event-joined-a1", "joined")),
+    row(2, member, event("event-joined-b1", "joined")),
+    row(3, owner, event(hello, "message", { text: "Hallo" })),
+  ];
+
+  function last(rows: RawMessage[]) {
+    return lastVisibleMessage(projectChat(toProjectionInput({
+      chat: chat(),
+      members: [
+        { userid: owner, role: "owner" },
+        { userid: member, role: "member" },
+      ],
+      rows,
+      selfUserid: owner,
+    })));
+  }
+
+  test("returns the newest message item and ignores system lines", () => {
+    expect(last(baseRows)).toMatchObject({ serverId: 3, kind: "message", text: "Hallo" });
+  });
+
+  test("returns the edited text of the newest message", () => {
+    const rows = [
+      ...baseRows,
+      row(4, owner, event("event-edit-a01", "edit", { target: hello, text: "Hallo (bearbeitet)" })),
+    ];
+    expect(last(rows)).toMatchObject({ serverId: 3, text: "Hallo (bearbeitet)", edited: true });
+  });
+
+  test("skips a deleted message and falls back to the older visible one", () => {
+    const rows = [
+      ...baseRows,
+      row(4, member, event("event-doomed-01", "message", { text: "Weg damit" })),
+      row(5, member, event("event-delete-01", "delete", { target: "event-doomed-01" })),
+    ];
+    expect(last(rows)).toMatchObject({ serverId: 3, text: "Hallo" });
+  });
+
+  test("skips an outsider message", () => {
+    const rows = [
+      ...baseRows,
+      row(4, outsider, event("event-outsider1", "message", { text: "Von außen" })),
+    ];
+    expect(last(rows)).toMatchObject({ serverId: 3, text: "Hallo" });
+  });
+
+  test("counts a plain row of another client", () => {
+    const rows = [...baseRows, row(4, member, "Plain Nachricht")];
+    expect(last(rows)).toMatchObject({ serverId: 4, source: "plain", text: "Plain Nachricht" });
+  });
+
+  test("returns null when no visible message exists", () => {
+    expect(last([row(1, owner, event("event-joined-a1", "joined"))])).toBeNull();
   });
 });
 

@@ -23,9 +23,12 @@ import type { ChatRow, RawMessage } from "@/storage/types";
 import { chatDisplayName } from "@/utils/chat-actions";
 import { chatAccess } from "@/utils/chat-access";
 import {
+  chatActivityTime,
   formatChatListTime,
   previewText,
   sortChatsByActivity,
+  strictPreview,
+  type StrictChatPreview,
 } from "@/utils/chat-list-view";
 
 function ChatListItem({
@@ -33,12 +36,14 @@ function ChatListItem({
   profiles,
   selfUserid,
   latest,
+  strictChatPreview,
   nowMs,
 }: Readonly<{
   chat: ChatRow;
   profiles: import("@/storage/types").ProfileRow[];
   selfUserid: string;
   latest: RawMessage | undefined;
+  strictChatPreview: StrictChatPreview | null | undefined;
   nowMs: number;
 }>) {
   const { members } = useChatMembers(chat.id, chat.directchat);
@@ -55,6 +60,15 @@ function ChatListItem({
       : access === "deleted"
         ? "Gelöscht"
         : null;
+  const strict = chatHeaderOf(chat) !== null;
+  const time = strict
+    ? chatActivityTime(chat, latest, strictChatPreview ?? null)
+    : chatActivityTime(chat, latest);
+  const preview = strict
+    ? strictPreview(strictChatPreview ?? null, selfUserid, chat.directchat, profiles)
+    : latest
+      ? previewText(latest, selfUserid, chat.directchat) || "Noch keine Nachrichten"
+      : "Noch keine Nachrichten";
   return (
     <Button
       variant={"quiet"}
@@ -86,12 +100,7 @@ function ChatListItem({
             </Text>
 
             <Text color="textSecondary" fontSize={12}>
-              {formatChatListTime(
-                latest
-                  ? latest.sentAt ?? latest.receivedAt
-                  : chat.firstSeenAt,
-                nowMs,
-              )}
+              {formatChatListTime(time, nowMs)}
             </Text>
           </XStack>
 
@@ -107,10 +116,7 @@ function ChatListItem({
             fontSize={14}
             numberOfLines={1}
           >
-            {latest
-              ? previewText(latest, selfUserid, chat.directchat, chatHeaderOf(chat) !== null) ||
-                "Noch keine Nachrichten"
-              : "Noch keine Nachrichten"}
+            {preview}
           </Text>
         </YStack>
       </XStack>
@@ -124,6 +130,7 @@ function ChatListBody({
   profiles,
   selfUserid,
   latestByChat,
+  strictPreviewByChat,
   nowMs,
 }: Readonly<{
   loading: boolean;
@@ -131,6 +138,7 @@ function ChatListBody({
   profiles: import("@/storage/types").ProfileRow[];
   selfUserid: string;
   latestByChat: Record<number, RawMessage>;
+  strictPreviewByChat: Record<number, StrictChatPreview | null>;
   nowMs: number;
 }>) {
   if (loading) {
@@ -157,6 +165,7 @@ function ChatListBody({
           profiles={profiles}
           selfUserid={selfUserid}
           latest={latestByChat[item.id]}
+          strictChatPreview={strictPreviewByChat[item.id]}
           nowMs={nowMs}
         />
       )}
@@ -190,8 +199,8 @@ export default function Index() {
     session.status === "signed_in" ? session.server.id : null,
   );
   const sortedChats = useMemo(
-    () => sortChatsByActivity(chats, previews.latestByChat),
-    [chats, previews.latestByChat],
+    () => sortChatsByActivity(chats, previews.latestByChat, previews.strictPreviewByChat),
+    [chats, previews.latestByChat, previews.strictPreviewByChat],
   );
   const nowMs = useNow(60_000);
 
@@ -232,6 +241,7 @@ export default function Index() {
               profiles={profiles}
               selfUserid={selfUserid}
               latestByChat={previews.latestByChat}
+              strictPreviewByChat={previews.strictPreviewByChat}
               nowMs={nowMs}
             />
           </>

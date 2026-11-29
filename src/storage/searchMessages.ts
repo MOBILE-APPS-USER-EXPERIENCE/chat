@@ -6,7 +6,13 @@ import type { ChatRow, MessageTagRow, RawMessage } from "./types";
 
 const PAGE_SIZE = 100;
 
-export type MessageSearchHit = { chat: ChatRow; message: RawMessage; tags: string[] };
+export type MessageSearchHit = {
+  chat: ChatRow;
+  message: RawMessage;
+  tags: string[];
+  /** The text the hit matched: the projected text in a strict chat, the display text otherwise. */
+  body: string;
+};
 
 /** chat id -> message id -> tag display names, built once per search. */
 function tagLookup(
@@ -45,9 +51,10 @@ export async function searchMessages(
       if (signal?.aborted) return [];
       for (const message of page) {
         const messageTags = chatTags?.get(message.id) ?? [];
-        if (normalizeSearchText(displayMessageText(message)).includes(term) ||
+        const body = displayMessageText(message);
+        if (normalizeSearchText(body).includes(term) ||
           messageTags.some((tag) => normalizeSearchText(tag).includes(term))) {
-          hits.push({ chat, message, tags: messageTags });
+          hits.push({ chat, message, tags: messageTags, body });
         }
       }
       if (page.length < PAGE_SIZE) break;

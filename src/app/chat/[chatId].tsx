@@ -355,7 +355,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   const [searchQuery, setSearchQuery] = useState("");
   const [searchIndex, setSearchIndex] = useState(0);
   const searching = searchQuery.trim().length > 0;
-  const searchResult = useMessageSearch(accountId, searchQuery, { chatId });
+  const searchResult = useMessageSearch(accountId, searchQuery, { chatId, selfUserid: currentUserId });
   const searchCount = searchResult?.hits.length;
   const activeIndex = Math.min(searchIndex, Math.max(0, (searchCount ?? 0) - 1));
   const activeTargetId = (searching ? searchResult?.hits[activeIndex]?.message.id : undefined) ?? targetId;

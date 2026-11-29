@@ -9,7 +9,6 @@ import { useMessageSearch, type ChatSearchHit } from "@/hooks/use-message-search
 import type { MessageSearchHit } from "@/storage/searchMessages";
 import type { ChatRow, ProfileRow } from "@/storage/types";
 import { chatDisplayName } from "@/utils/chat-actions";
-import { displayMessageText } from "@/utils/message-text";
 import { splitSearchMatches } from "@/utils/search-text";
 
 export function MessageSearchInput({ value, onChange, chatOnly }: Readonly<{
@@ -95,7 +94,7 @@ function MessageSearchRow({ hit, query, profiles, selfUserid, onSelect }: Readon
   const { chat, message, tags } = hit;
   const { members } = useChatMembers(chat.id, chat.directchat);
   const name = chatDisplayName({ chat, members, profiles, selfUserid });
-  const body = displayMessageText(message).trim() || (message.photoId ? "Foto" : message.fileId ? "Datei" : "Nachricht");
+  const body = hit.body.trim() || (message.photoId ? "Foto" : message.fileId ? "Datei" : "Nachricht");
   const sender = message.userid.toLowerCase() === selfUserid.toLowerCase()
     ? "Du"
     : message.userNick?.trim() || message.userFullname?.trim() || message.userid;

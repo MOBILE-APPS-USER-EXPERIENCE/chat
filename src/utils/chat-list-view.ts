@@ -1,9 +1,22 @@
-import { decodeText, validateEvent } from "../envelope";
-import type { ChatRow, RawMessage } from "../storage/types";
+import { chatHeaderOf } from "../envelope";
+import type { TimelineItem } from "../envelope";
+import type { ChatRow, ProfileRow, RawMessage } from "../storage/types";
 import { formatClock } from "./format-date-times";
 import { displayMessageText } from "./message-text";
 
-export function chatActivityTime(chat: ChatRow, latest: RawMessage | undefined): number {
+/** The chat-list preview of a strict chat, derived from the projection (ADR-007 section 7). */
+export type StrictChatPreview = { text: string; author: string; time: number };
+
+/**
+ * The time a chat sorts by. The third argument marks a strict chat: `undefined` means "foreign chat,
+ * use the newest raw row", `null` means "strict chat without a visible message, use firstSeenAt".
+ */
+export function chatActivityTime(
+  chat: ChatRow,
+  latest: RawMessage | undefined,
+  strictPreview?: StrictChatPreview | null,
+): number {
+  if (strictPreview !== undefined) return strictPreview?.time ?? chat.firstSeenAt;
   if (!latest) return chat.firstSeenAt;
   return latest.sentAt ?? latest.receivedAt;
 }
@@ -11,11 +24,22 @@ export function chatActivityTime(chat: ChatRow, latest: RawMessage | undefined):
 export function sortChatsByActivity(
   chats: readonly ChatRow[],
   latestByChat: Record<number, RawMessage>,
+  strictPreviewByChat: Record<number, StrictChatPreview | null> = {},
 ): ChatRow[] {
+  // A strict chat sorts by its projection time (or firstSeenAt), never by its newest raw row: that
+  // row may be a reaction or a system event and must not move the chat to the top. The times are
+  // computed once, because `chatHeaderOf` decodes the chat-name header.
+  const timeByChat = new Map<number, number>();
+  for (const chat of chats) {
+    timeByChat.set(
+      chat.id,
+      chatHeaderOf(chat) === null
+        ? chatActivityTime(chat, latestByChat[chat.id])
+        : chatActivityTime(chat, latestByChat[chat.id], strictPreviewByChat[chat.id] ?? null),
+    );
+  }
   return [...chats].sort((a, b) => {
-    const activityDiff =
-      chatActivityTime(b, latestByChat[b.id]) -
-      chatActivityTime(a, latestByChat[a.id]);
+    const activityDiff = (timeByChat.get(b.id) ?? 0) - (timeByChat.get(a.id) ?? 0);
     if (activityDiff !== 0) return activityDiff;
     return b.id - a.id;
   });
@@ -25,9 +49,8 @@ export function previewText(
   message: RawMessage,
   selfUserid: string,
   isDirect: boolean,
-  strict = false,
 ): string {
-  const body = strict ? strictPreviewBody(message) : plainPreviewBody(message);
+  const body = plainPreviewBody(message);
   if (body.length === 0) return "";
 
   if (message.userid.toLowerCase() === selfUserid.trim().toLowerCase()) {
@@ -49,20 +72,26 @@ function plainPreviewBody(message: RawMessage): string {
 }
 
 /**
- * Preview of a strict chat (ADR-007). The stored text is an envelope, so the raw string must never
- * reach the list. Only a valid `message` event has a preview text; every other row (reaction, edit,
- * system event, plain or broken text) is summarised as activity.
+ * Preview line of a strict chat (ADR-007). The text comes from the projection, never from the raw
+ * row, so a reaction, edit or system event cannot become the preview. Own messages are prefixed
+ * with "Du: ", other authors in a group chat with their name; a direct chat shows the text only.
  */
-function strictPreviewBody(message: RawMessage): string {
-  if (message.text === null) return "Neue Aktivität";
-  const decoded = decodeText(message.text);
-  if (!decoded.ok) return "Neue Aktivität";
-  const validated = validateEvent(decoded.event);
-  if (!validated.ok || !validated.known || validated.event.type !== "message") {
-    return "Neue Aktivität";
-  }
-  const text = validated.event.payload.text.replace(/\s+/g, " ").trim();
-  return text.length > 0 ? text : "Neue Aktivität";
+export function strictPreview(
+  item: Pick<TimelineItem, "author" | "text"> | null,
+  selfUserid: string,
+  isDirect: boolean,
+  profiles: readonly ProfileRow[],
+): string {
+  if (item === null) return "Noch keine Nachrichten";
+  const body = (item.text ?? "").replace(/\s+/g, " ").trim();
+  if (body.length === 0) return "Noch keine Nachrichten";
+  if (item.author.toLowerCase() === selfUserid.trim().toLowerCase()) return `Du: ${body}`;
+  if (isDirect) return body;
+  const profile = profiles.find(
+    (row) => row.userid.toLowerCase() === item.author.toLowerCase(),
+  );
+  const author = profile?.nickname?.trim() || profile?.fullname?.trim() || item.author;
+  return `${author}: ${body}`;
 }
 
 export function formatChatListTime(epochMs: number, nowMs: number): string {

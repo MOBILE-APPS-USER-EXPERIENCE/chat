@@ -1,11 +1,12 @@
 /** @jest-environment node */
-import { encodeEvent } from "../envelope";
-import type { ChatRow, RawMessage } from "../storage/types";
+import { buildChatName } from "../envelope";
+import type { ChatRow, ProfileRow, RawMessage } from "../storage/types";
 import {
   chatActivityTime,
   formatChatListTime,
   previewText,
   sortChatsByActivity,
+  strictPreview,
 } from "./chat-list-view";
 
 const chat = (id: number, firstSeenAt: number): ChatRow => ({
@@ -24,6 +25,11 @@ const chat = (id: number, firstSeenAt: number): ChatRow => ({
   lastPolledAt: null,
 });
 
+const strictChat = (id: number, firstSeenAt: number): ChatRow => ({
+  ...chat(id, firstSeenAt),
+  name: buildChatName(`Chat ${id}`, { kind: "group", moderation: false }),
+});
+
 const message = (chatId: number, id: number, overrides: Partial<RawMessage> = {}): RawMessage => ({
   chatId,
   id,
@@ -40,6 +46,15 @@ const message = (chatId: number, id: number, overrides: Partial<RawMessage> = {}
   fileId: null,
   position: null,
   ...overrides,
+});
+
+const profile = (userid: string, nickname: string | null, fullname: string | null = null): ProfileRow => ({
+  userid,
+  hash: `hash-${userid}`,
+  nickname,
+  fullname,
+  fetchedAt: 0,
+  missingSince: null,
 });
 
 describe("chat-list-view", () => {
@@ -75,28 +90,48 @@ describe("chat-list-view", () => {
     expect(previewText(message(1, 7, { userid: "user2", text: "it&#39;s" }), "user1", true)).toBe("it's");
   });
 
-  test("previewText shows the payload text of a strict message event", () => {
-    const text = encodeEvent({ id: "event-0001", type: "message", payload: { text: "Hallo  Gruppe" } });
-    expect(previewText(message(1, 8, { userid: "user2", text }), "user1", false, true))
-      .toBe("Alex: Hallo Gruppe");
-    expect(previewText(message(1, 9, { userid: "user1", text }), "user1", true, true))
-      .toBe("Du: Hallo Gruppe");
+  test("strictPreview prefixes own messages with Du", () => {
+    expect(strictPreview({ author: "user1", text: "Hallo  Welt" }, "USER1", false, [])).toBe("Du: Hallo Welt");
   });
 
-  test("previewText summarises non-message rows of a strict chat as activity", () => {
-    const reaction = encodeEvent({
-      id: "event-0002",
-      type: "reaction",
-      payload: { target: "event-0001", emoji: "👍", active: true },
-    });
-    expect(previewText(message(1, 10, { userid: "user2", text: reaction }), "user1", false, true))
-      .toBe("Alex: Neue Aktivität");
-    expect(previewText(message(1, 11, { userid: "user2", text: "cc1.!!!kaputt" }), "user1", false, true))
-      .toBe("Alex: Neue Aktivität");
-    expect(previewText(message(1, 12, { userid: "user2", text: "cc2.e30" }), "user1", false, true))
-      .toBe("Alex: Neue Aktivität");
-    expect(previewText(message(1, 13, { userid: "user2", text: null }), "user1", true, true))
-      .toBe("Neue Aktivität");
+  test("strictPreview prefixes other authors in a group chat with their name", () => {
+    const profiles: ProfileRow[] = [profile("user2", "Bea")];
+    expect(strictPreview({ author: "user2", text: "Hallo" }, "user1", false, profiles)).toBe("Bea: Hallo");
+    expect(strictPreview({ author: "user3", text: "Hallo" }, "user1", false, profiles)).toBe("user3: Hallo");
+  });
+
+  test("strictPreview shows no prefix for other authors in a direct chat", () => {
+    expect(strictPreview({ author: "user2", text: "Hallo" }, "user1", true, [profile("user2", "Bea")]))
+      .toBe("Hallo");
+  });
+
+  test("strictPreview falls back to Noch keine Nachrichten", () => {
+    expect(strictPreview(null, "user1", false, [])).toBe("Noch keine Nachrichten");
+    expect(strictPreview({ author: "user2", text: "   " }, "user1", false, [])).toBe("Noch keine Nachrichten");
+  });
+
+  test("strictPreview resolves the author name from the profile nickname or fullname", () => {
+    const nickname: ProfileRow[] = [profile("user2", "Bea", "Beatrice Beispiel")];
+    expect(strictPreview({ author: "user2", text: "Hallo" }, "user1", false, nickname)).toBe("Bea: Hallo");
+    const fullname: ProfileRow[] = [profile("user2", null, "Beatrice Beispiel")];
+    expect(strictPreview({ author: "user2", text: "Hallo" }, "user1", false, fullname))
+      .toBe("Beatrice Beispiel: Hallo");
+  });
+
+  test("chatActivityTime and sortChatsByActivity prefer the strict preview time", () => {
+    const chats = [strictChat(1, 300), chat(2, 400)];
+    const latest = { 1: message(1, 8, { sentAt: 900, receivedAt: 900 }) };
+    const strict = { 1: { text: "Hallo", author: "user1", time: 100 } };
+    expect(chatActivityTime(chats[0], latest[1], strict[1])).toBe(100);
+    expect(chatActivityTime(chats[0], latest[1], null)).toBe(300);
+    expect(sortChatsByActivity(chats, latest, strict).map((row) => row.id)).toEqual([2, 1]);
+  });
+
+  test("sortChatsByActivity ignores the raw latest row of a strict chat", () => {
+    const chats = [strictChat(1, 300), chat(2, 400)];
+    // The newest raw row of chat 1 is a reaction at 900, but the projection has no visible message.
+    const latest = { 1: message(1, 8, { sentAt: 900, receivedAt: 900 }) };
+    expect(sortChatsByActivity(chats, latest, { 1: null }).map((row) => row.id)).toEqual([2, 1]);
   });
 
   test("formatChatListTime named behavior", () => {

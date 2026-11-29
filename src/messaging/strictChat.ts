@@ -1,5 +1,11 @@
 import { buildChatName, decodeText } from "../envelope";
-import type { ChatHeader, ProjectChatInput, ProjectChatResult, ProjectionRow } from "../envelope";
+import type {
+  ChatHeader,
+  ProjectChatInput,
+  ProjectChatResult,
+  ProjectionRow,
+  TimelineItem,
+} from "../envelope";
 import type { ChatRow, MemberRole, OutboxRow, OutboxStatus, RawMessage } from "../storage/types";
 
 /** Maximum length of a strict chat display name, in UTF-16 units (envelope spec section 3). */
@@ -76,7 +82,8 @@ export function toProjectionInput(input: {
   chat: ChatRow;
   members: { userid: string; role: MemberRole }[];
   rows: RawMessage[];
-  selfUserid: string;
+  /** `null` when the caller only needs the timeline (e.g. the chat-list preview) and not the self view. */
+  selfUserid: string | null;
 }): ProjectChatInput {
   return {
     chat: {
@@ -96,6 +103,22 @@ export function toProjectionInput(input: {
       .map((member) => member.userid),
     selfUserid: input.selfUserid,
   };
+}
+
+/**
+ * The newest timeline item that a reader of the chat actually sees as a message (ADR-007 section 7):
+ * kind `message`, not deleted, and not from an outsider. Reactions, edits, system lines, unreadable
+ * rows and outsider messages are skipped, so a reaction never becomes the chat-list preview.
+ */
+export function lastVisibleMessage(projection: ProjectChatResult): TimelineItem | null {
+  for (let index = projection.timeline.length - 1; index >= 0; index -= 1) {
+    const item = projection.timeline[index];
+    if (item.kind !== "message") continue;
+    if (item.deleted === true) continue;
+    if (item.participation === "outsider") continue;
+    return item;
+  }
+  return null;
 }
 
 /**

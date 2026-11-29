@@ -1,6 +1,8 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 
+import { chatHeaderOf } from "@/envelope";
+import { searchStrictChat } from "@/messaging/strictSearch";
 import { storageEvents, syncRuntime } from "@/messaging/runtime";
 import { searchMessages, type MessageSearchHit } from "@/storage/searchMessages";
 import type { ChatRow, ProfileRow } from "@/storage/types";
@@ -53,7 +55,24 @@ export function useMessageSearch(accountId: string | undefined, query: string, o
           chatHits.sort((a, b) => a.name.localeCompare(b.name, "de"));
         }
         const tags = await storage.messageTags.listAll();
-        const hits = await searchMessages(storage.messages, chats, tags, term, abort.signal);
+        const hits: MessageSearchHit[] = [];
+        const foreign: ChatRow[] = [];
+        for (const chat of chats) {
+          if (abort.signal.aborted) return;
+          if (chatHeaderOf(chat) === null) {
+            foreign.push(chat);
+            continue;
+          }
+          const [members, rows] = await Promise.all([
+            storage.chats.listMembers(chat.id),
+            storage.messages.listAll(chat.id),
+          ]);
+          hits.push(...searchStrictChat({ chat, members, rows, selfUserid, term }));
+        }
+        hits.push(...await searchMessages(storage.messages, foreign, tags, term, abort.signal));
+        hits.sort((a, b) =>
+          (b.message.sentAt ?? b.message.receivedAt) - (a.message.sentAt ?? a.message.receivedAt)
+          || b.message.id - a.message.id);
         if (!abort.signal.aborted) setResult({ key, hits, chats: chatHits });
       } catch {
         if (!abort.signal.aborted) setResult({ key, hits: [], chats: [], error: true });

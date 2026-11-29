@@ -109,9 +109,14 @@ iterated on with human feedback; it was not accepted automatically.
   reactions and tags instead of the raw rows. That full load is a deliberate interim limit: there
   is no pagination for strict chats yet, because the projection needs every event in order.
   Writes in a strict chat go through `ChatWriter` as envelope events, never as a local write, so
-  the origin rule of ADR-006 stays intact; the chat-list preview of a strict chat shows the text
-  of the latest row only when it decodes to a valid `message` event and otherwise
-  "Neue Aktivität".
+  the origin rule of ADR-006 stays intact. The chat-list preview, the sort time and the search of
+  a strict chat come from the projection as well: `use-chat-previews` projects each strict chat
+  (cached per chat and invalidated by the latest raw id or the member list) and
+  `lastVisibleMessage` picks the newest visible message, so a reaction, tag or system line can
+  neither become the preview nor move the chat to the top. `searchStrictChat` matches the term
+  against the projected text and the active tag displays, which finds edits and tags but never
+  deleted messages, base64 noise or reaction rows. A hit carries the raw row for navigation and
+  the projected text in its new `body` field, so the result list never shows base64.
 - Every write of a strict chat goes through the outbox, so it survives a restart and is retried
   like a plain message. The event id is the outbox `clientMessageId`, so a retry posts
   byte-identical text and the `(author, id)` dedup of the projector hides the duplicate. Pending
