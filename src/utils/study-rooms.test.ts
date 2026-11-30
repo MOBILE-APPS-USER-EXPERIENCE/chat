@@ -1,5 +1,7 @@
 /** @jest-environment node */
 
+import { buildChatName } from "@/envelope";
+
 import type { ChatRow } from "../storage/types";
 import { selectStudyRooms } from "./study-rooms";
 
@@ -14,6 +16,8 @@ function chat(patch: Partial<ChatRow> = {}): ChatRow {
     ownerUserid: "owner",
     firstSeenAt: 1,
     missingSince: null,
+    goneAt: null,
+    strictUpgrade: null,
     syncedAt: 1,
     polledUpTo: 0,
     lastPolledAt: null,
@@ -42,6 +46,21 @@ describe("selectStudyRooms", () => {
   it("keeps joined rooms so they can be opened", () => {
     const rooms = selectStudyRooms([chat({ joined: true, role: "member" })], "AlgoDat", "x");
     expect(rooms[0].chat.joined).toBe(true);
+  });
+
+  it("leaves out deleted chats", () => {
+    const rooms = selectStudyRooms([chat({ id: 1, goneAt: 10 })], "AlgoDat", "Blatt 6");
+    expect(rooms).toEqual([]);
+  });
+
+  it("reads the study-room name from the display name of a strict chat", () => {
+    const name = buildChatName("[Lernraum] Musterprüfung 1 · AlgoDat · Blatt 6", {
+      kind: "group",
+      moderation: false,
+    });
+    const rooms = selectStudyRooms([chat({ id: 1, name })], "AlgoDat", "Blatt 6");
+    expect(rooms.map((room) => room.chat.id)).toEqual([1]);
+    expect(rooms[0].info).toEqual({ examNumber: 1, module: "AlgoDat", progress: "Blatt 6" });
   });
 
   it("puts rooms with the same progress first, then newest first", () => {
