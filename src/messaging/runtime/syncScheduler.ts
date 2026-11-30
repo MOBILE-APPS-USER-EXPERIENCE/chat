@@ -7,6 +7,7 @@ import { projectChat, strictInfoOf } from "../../envelope";
 import { STRICT_CHATS_ENABLED } from "../../config/features";
 import { OutboxService, type OutboxDeps } from "../outboxService";
 import { ChatActions, type ChatActionResult } from "../chatActions";
+import { ProjectionService, PROJECTION_VERSION, membersKeyOf } from "../projectionService";
 import { needsJoinedEvent, toProjectionInput, upgradeBlocker } from "../strictChat";
 import type {
   CycleOptions,
@@ -86,6 +87,7 @@ export class SyncScheduler {
   private storage: AccountStorage | null = null;
   private syncService: SyncService | null = null;
   private outboxService: OutboxService | null = null;
+  private projectionService: ProjectionService | null = null;
   private chatActions: ChatActions | null = null;
   private openChatId: number | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -109,6 +111,9 @@ export class SyncScheduler {
   private upgradingChats = new Set<number>();
   private sessionUnsub: (() => void) | null = null;
   private foregroundUnsub: (() => void) | null = null;
+  private chatsUnsub: (() => void) | null = null;
+  /** Guards the projection scan against overlapping runs; a request during a run repeats it. */
+  private projectionScan: { inFlight: boolean; dirty: boolean } | null = null;
   private statusSnapshot: SyncRuntimeStatus = {
     status: "none",
     lastAttemptAt: null,
@@ -131,6 +136,12 @@ export class SyncScheduler {
     this.foregroundUnsub = this.deps.foreground.subscribe(() => {
       this.handleForegroundChange();
     });
+    // A chat-list update can carry a changed member list, which changes the projection of a
+    // strict chat without a new message. The scan compares the stored members key, so an
+    // unchanged list schedules nothing.
+    this.chatsUnsub = this.deps.events.subscribeChats(() => {
+      void this.runProjectionScan(this.generation);
+    });
     void this.handleSessionChange();
   }
 
@@ -144,11 +155,16 @@ export class SyncScheduler {
     this.sessionUnsub = null;
     this.foregroundUnsub?.();
     this.foregroundUnsub = null;
+    this.chatsUnsub?.();
+    this.chatsUnsub = null;
+    this.projectionScan = null;
     const service = this.syncService;
     const outboxService = this.outboxService;
+    const projectionService = this.projectionService;
     const storage = this.storage;
     this.syncService = null;
     this.outboxService = null;
+    this.projectionService = null;
     this.chatActions = null;
     this.storage = null;
     this.currentAccountId = null;
@@ -158,6 +174,7 @@ export class SyncScheduler {
     this.resetStatus();
     if (service !== null) service.dispose();
     if (outboxService !== null) outboxService.dispose();
+    if (projectionService !== null) projectionService.dispose();
     if (storage !== null) {
       void storage.close().catch(() => {
         // Best-effort close during teardown; the caller is tearing the app down anyway.
@@ -209,6 +226,7 @@ export class SyncScheduler {
     ) {
       this.deps.events.emitChats();
     }
+    this.projectAfterPoll(chatId, result);
     return result;
   }
 
@@ -417,10 +435,13 @@ export class SyncScheduler {
     this.clearTimer();
     const previousService = this.syncService;
     const previousOutboxService = this.outboxService;
+    const previousProjectionService = this.projectionService;
     const previousStorage = this.storage;
     this.syncService = null;
     this.outboxService = null;
+    this.projectionService = null;
     this.outboxDrainState = null;
+    this.projectionScan = null;
     this.chatActions = null;
     this.storage = null;
     this.healedJoinedChats = new Set<number>();
@@ -431,6 +452,7 @@ export class SyncScheduler {
 
     if (previousService !== null) previousService.dispose();
     if (previousOutboxService !== null) previousOutboxService.dispose();
+    if (previousProjectionService !== null) previousProjectionService.dispose();
     if (previousStorage !== null) {
       try {
         await previousStorage.close();
@@ -732,11 +754,17 @@ export class SyncScheduler {
             ) {
               this.deps.events.emitChats();
             }
+            this.projectAfterPoll(chatId, result);
             this.deps.events.emitOutbox(chatId);
           })();
         },
       };
       const outboxService = new OutboxService(outboxDeps);
+      const projectionService = new ProjectionService({
+        storage,
+        now: this.deps.now,
+        isCurrent: () => this.isCurrentAccount(accountId, generation),
+      });
       const chatActions = new ChatActions({
         api: this.deps.createChatActionsApi(),
         refreshChats: async () => {
@@ -808,8 +836,13 @@ export class SyncScheduler {
       this.storage = storage;
       this.syncService = syncService;
       this.outboxService = outboxService;
+      this.projectionService = projectionService;
       this.chatActions = chatActions;
       this.outboxDrainState = { inFlight: false, dirty: false };
+      this.projectionScan = { inFlight: false, dirty: false };
+      // Account open: a strict chat whose state row is missing or was written by an older
+      // PROJECTION_VERSION is rebuilt now, so the tables are filled without waiting for a poll.
+      void this.runProjectionScan(generation);
       return true;
     } catch {
       if (storage !== null) {
@@ -852,6 +885,82 @@ export class SyncScheduler {
         pollResult.upgraded === true
       ) {
         this.deps.events.emitChats();
+      }
+      this.projectAfterPoll(entry.chatId, pollResult);
+    }
+  }
+
+  // ---- projection triggers -------------------------------------------------------------------
+
+  /**
+   * Schedules a rebuild after a poll that changed the stored log of a chat. `reset` is covered
+   * because a rebuilt local copy always inserts rows; `upgraded` because the upgrade row itself
+   * is a new row. Foreign chats are filtered inside `ProjectionService.rebuildChat`, so a
+   * non-strict chat costs one `chats.get` and writes nothing.
+   */
+  private projectAfterPoll(chatId: number, result: PollResult): void {
+    if (result.status !== "ok" && result.status !== "reset") return;
+    if (result.inserted === 0 && result.upgraded !== true) return;
+    this.projectionService?.schedule(chatId);
+  }
+
+  /**
+   * Schedules a rebuild for every joined strict chat whose projection state is missing, was
+   * written by an older `PROJECTION_VERSION`, or no longer matches the current member list.
+   * Runs once per account open and on every chat-list update. Overlapping requests are folded
+   * into one repeat run. Errors are swallowed per chat: a stale projection is repaired by the
+   * next trigger, never a reason to fail a cycle.
+   */
+  private async runProjectionScan(generation: number): Promise<void> {
+    if (this.stopped || generation !== this.generation) return;
+    const state = this.projectionScan;
+    if (state === null) return;
+    if (state.inFlight) {
+      state.dirty = true;
+      return;
+    }
+    state.inFlight = true;
+    try {
+      do {
+        if (this.stopped || generation !== this.generation) return;
+        if (this.projectionScan !== state) return;
+        state.dirty = false;
+        await this.scanStaleChats(generation);
+      } while (state.dirty);
+    } finally {
+      state.inFlight = false;
+    }
+  }
+
+  private async scanStaleChats(generation: number): Promise<void> {
+    const storage = this.storage;
+    const projectionService = this.projectionService;
+    if (storage === null || projectionService === null) return;
+    let chats: ChatRow[];
+    try {
+      chats = await storage.chats.list({ joined: true });
+    } catch {
+      return;
+    }
+    for (const chat of chats) {
+      if (this.stopped || generation !== this.generation) return;
+      if (this.storage !== storage || this.projectionService !== projectionService)
+        return;
+      if (strictInfoOf(chat) === null) continue;
+      try {
+        const [members, state] = await Promise.all([
+          storage.chats.listMembers(chat.id),
+          storage.chatProjections.get(chat.id),
+        ]);
+        if (
+          state !== null &&
+          state.version === PROJECTION_VERSION &&
+          state.membersKey === membersKeyOf(members)
+        )
+          continue;
+        projectionService.schedule(chat.id);
+      } catch {
+        // A single chat must not break the scan; the next chat-list update retries it.
       }
     }
   }

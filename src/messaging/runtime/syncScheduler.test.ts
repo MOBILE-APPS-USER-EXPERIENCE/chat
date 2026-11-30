@@ -9,6 +9,7 @@ import { StorageEvents } from "./storageEvents";
 import { SyncScheduler, type SessionLike } from "./syncScheduler";
 import { SyncService } from "../syncService";
 import { OutboxService } from "../outboxService";
+import { PROJECTION_VERSION } from "../projectionService";
 
 type SessionState = ReturnType<SessionLike["getState"]>;
 
@@ -1483,5 +1484,229 @@ describe("SyncScheduler", () => {
     ]);
     expect(scheduler.getStatus().status).not.toBe("storage_error");
     scheduler.stop();
+  });
+
+  describe("projection triggers", () => {
+    const strictName = buildChatName("Strict", { kind: "group", moderation: false });
+    const messageEvent = "event-msg-0001";
+
+    /** A strict chat log: two joins, one message, one reaction and one tag on it. */
+    const strictRows = () => [
+      msg(1, encodeEvent({ id: "event-joined-a1", type: "joined", payload: {} })),
+      msg(2, encodeEvent({ id: "event-joined-b1", type: "joined", payload: {} })),
+      msg(3, encodeEvent({ id: messageEvent, type: "message", payload: { text: "Hallo" } })),
+      msg(4, encodeEvent({
+        id: "event-react-01",
+        type: "reaction",
+        payload: { target: messageEvent, emoji: "👍", active: true },
+      })),
+      msg(5, encodeEvent({
+        id: "event-tag-0001",
+        type: "tag",
+        payload: { target: messageEvent, tag: "Prüfung", active: true },
+      })),
+    ];
+
+    const strictSnap = (
+      members: { userid: string; role: "owner" | "member" }[] = [
+        { userid: SELF_USERID, role: "owner" },
+      ],
+    ) =>
+      snap(1, {
+        name: strictName,
+        role: "owner",
+        ownerUserid: SELF_USERID,
+        members,
+      });
+
+    /** Seeds the strict chat (id 1) and a foreign chat (id 2) on both sides. */
+    async function seed(
+      factory: MemoryAccountStorageFactory,
+      api: FakeSyncApi,
+      options: { storedRows?: number; members?: { userid: string; role: "owner" | "member" }[] } = {},
+    ) {
+      const storage = await factory.open("acc1");
+      const rows = strictRows();
+      const members = options.members ?? [
+        { userid: SELF_USERID, role: "owner" as const },
+      ];
+      await storage.chats.applySnapshot(
+        [strictSnap(members), snap(2, { ownerUserid: SELF_USERID })],
+        Date.now(),
+      );
+      const stored = rows.slice(0, options.storedRows ?? 0);
+      if (stored.length > 0) await storage.messages.appendBatch(1, stored, Date.now());
+      api.chats = [strictSnap(members), snap(2, { ownerUserid: SELF_USERID })];
+      api.messages.set(1, rows);
+      api.messages.set(2, [msg(1, "fremd")]);
+      return storage;
+    }
+
+    test("fills the projection tables after a poll that inserted rows", async () => {
+      jest.useFakeTimers();
+      const { session, scheduler, factory, api } = setup(60_000);
+      const storage = await seed(factory, api, { storedRows: 2 });
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(300);
+      await jest.advanceTimersByTimeAsync(250);
+      await flush(300);
+
+      expect(await storage.messageTags.listByChat(1)).toEqual([
+        {
+          chatId: 1,
+          target: messageEvent,
+          tagKey: "prüfung",
+          display: "Prüfung",
+          origin: "event",
+          updatedAt: expect.any(Number),
+        },
+      ]);
+      expect(await storage.messageReactions.listByChat(1)).toHaveLength(1);
+      expect(await storage.chatProjections.get(1)).toMatchObject({
+        chatId: 1,
+        upToId: 5,
+        lastVisibleId: 3,
+        lastText: "Hallo",
+      });
+      scheduler.stop();
+    });
+
+    test("never projects a foreign chat and leaves its local tags alone", async () => {
+      jest.useFakeTimers();
+      const { session, scheduler, factory, api } = setup(60_000);
+      const storage = await seed(factory, api);
+      await storage.messageTags.replaceForTarget(
+        2,
+        "m1",
+        [{ tagKey: "lokal", display: "Lokal" }],
+        "local",
+        Date.now(),
+      );
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(300);
+      await jest.advanceTimersByTimeAsync(250);
+      await flush(300);
+
+      expect(await storage.messageTags.listByChat(2)).toEqual([
+        {
+          chatId: 2,
+          target: "m1",
+          tagKey: "lokal",
+          display: "Lokal",
+          origin: "local",
+          updatedAt: expect.any(Number),
+        },
+      ]);
+      expect(await storage.chatProjections.get(2)).toBeNull();
+      scheduler.stop();
+    });
+
+    test("projects a strict chat at account open when the state row is missing", async () => {
+      jest.useFakeTimers();
+      const { session, scheduler, factory, api } = setup(60_000);
+      // Every row is already stored, so the poll inserts nothing: only the open scan can fill it.
+      const storage = await seed(factory, api, { storedRows: 5 });
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(300);
+      await jest.advanceTimersByTimeAsync(250);
+      await flush(300);
+
+      expect(await storage.chatProjections.get(1)).toMatchObject({ upToId: 5 });
+      expect(await storage.messageTags.listByChat(1)).toHaveLength(1);
+      scheduler.stop();
+    });
+
+    test("rebuilds at account open when the state row has an old version", async () => {
+      jest.useFakeTimers();
+      const { session, scheduler, factory, api } = setup(60_000);
+      const storage = await seed(factory, api, { storedRows: 5 });
+      await storage.chatProjections.upsert({
+        chatId: 1,
+        version: PROJECTION_VERSION - 1,
+        upToId: 5,
+        membersKey: JSON.stringify([[SELF_USERID, "owner"]]),
+        displayName: "Strict",
+        lastVisibleId: 3,
+        lastText: "Hallo",
+        lastAuthor: SELF_USERID,
+        lastTime: 1,
+        updatedAt: 1,
+      });
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(300);
+      await jest.advanceTimersByTimeAsync(250);
+      await flush(300);
+
+      expect((await storage.chatProjections.get(1))?.version).toBe(PROJECTION_VERSION);
+      scheduler.stop();
+    });
+
+    test("rebuilds when the member list changed without a new message", async () => {
+      jest.useFakeTimers();
+      const { session, scheduler, factory, api } = setup(5000);
+      const storage = await seed(factory, api, { storedRows: 5 });
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(300);
+      await jest.advanceTimersByTimeAsync(250);
+      await flush(300);
+      const before = await storage.chatProjections.get(1);
+      expect(before).not.toBeNull();
+
+      // A new member joins; the next cycle stores the new member list and emits the chat list.
+      const members = [
+        { userid: SELF_USERID, role: "owner" as const },
+        { userid: "efghit02", role: "member" as const },
+      ];
+      api.chats = [strictSnap(members), snap(2, { ownerUserid: SELF_USERID })];
+      await jest.advanceTimersByTimeAsync(5000);
+      await flush(300);
+      await jest.advanceTimersByTimeAsync(250);
+      await flush(300);
+
+      const after = await storage.chatProjections.get(1);
+      expect(after?.membersKey).not.toBe(before?.membersKey);
+      scheduler.stop();
+    });
+
+    test("re-fills the tables after a local reset and the following poll", async () => {
+      jest.useFakeTimers();
+      const { session, scheduler, factory, api } = setup(5000);
+      const storage = await seed(factory, api, { storedRows: 5 });
+      // The open chat is polled every cycle; other chats wait for their own interval.
+      scheduler.setOpenChatId(1);
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(300);
+      await jest.advanceTimersByTimeAsync(250);
+      await flush(300);
+      expect(await storage.messageTags.listByChat(1)).toHaveLength(1);
+
+      // The local copy is dropped and the projected rows with it; the next poll re-inserts the
+      // whole log, which is the trigger that fills the tables again.
+      await storage.messages.resetChat(1);
+      await storage.messageTags.replaceProjected(1, [], Date.now());
+      await storage.messageReactions.replaceProjected(1, [], Date.now());
+      expect(await storage.messageTags.listByChat(1)).toEqual([]);
+
+      await jest.advanceTimersByTimeAsync(5000);
+      await flush(300);
+      await jest.advanceTimersByTimeAsync(250);
+      await flush(300);
+
+      expect(await storage.messageTags.listByChat(1)).toHaveLength(1);
+      expect(await storage.messageReactions.listByChat(1)).toHaveLength(1);
+      scheduler.stop();
+    });
   });
 });

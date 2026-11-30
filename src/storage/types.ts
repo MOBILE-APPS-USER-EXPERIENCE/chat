@@ -135,6 +135,28 @@ export type MessageTagInput = {
   display: string;
 };
 
+/**
+ * Projection state of one strict chat (ADR-006 class A, ADR-007). Written LAST by the projection
+ * service, after the tag and reaction tables: a missing or stale row means the tables may be
+ * incomplete, so the chat is rebuilt again.
+ */
+export type ChatProjectionRow = {
+  chatId: number;
+  /** `PROJECTION_VERSION` of the code that wrote the row. */
+  version: number;
+  /** Highest projected server message id. */
+  upToId: number;
+  /** Stable key of the member list the projection was built from. */
+  membersKey: string;
+  displayName: string | null;
+  lastVisibleId: number | null;
+  /** Clipped to 200 UTF-16 units without splitting a surrogate pair. */
+  lastText: string | null;
+  lastAuthor: string | null;
+  lastTime: number | null;
+  updatedAt: number;
+};
+
 /** Input for `replaceProjected`: the chat id is the argument, not part of the row. */
 export type ProjectedTagInput = Omit<MessageTagRow, "chatId" | "origin" | "updatedAt">;
 export type ProjectedReactionInput = Omit<

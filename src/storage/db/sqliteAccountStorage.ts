@@ -1,5 +1,6 @@
 import type { AccountStorage, AccountStorageFactory } from "../ports";
 import { deleteAccountDatabase, openAccountDatabase } from "./openDatabase";
+import { SqliteChatProjectionRepository } from "./sqliteChatProjectionRepository";
 import { SqliteChatRepository } from "./sqliteChatRepository";
 import { SqliteMessageReactionRepository } from "./sqliteMessageReactionRepository";
 import { SqliteMessageRepository } from "./sqliteMessageRepository";
@@ -29,6 +30,7 @@ export function createSqliteAccountStorage(
     chatSettings: new SqliteChatSettingsRepository(db),
     messageTags: new SqliteMessageTagRepository(db),
     messageReactions: new SqliteMessageReactionRepository(db),
+    chatProjections: new SqliteChatProjectionRepository(db),
     close,
   };
 }

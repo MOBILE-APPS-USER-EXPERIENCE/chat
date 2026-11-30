@@ -205,6 +205,33 @@ export const messageTags = sqliteTable(
   ],
 );
 
+/**
+ * Per-chat projection state of a strict chat (ADR-006 class A, ADR-007). One row per chat.
+ *
+ * The projection service writes this row LAST, after the tag and reaction tables: a missing or
+ * stale row therefore means "the tables may be incomplete, rebuild again". `version` is the
+ * `PROJECTION_VERSION` of the code that wrote it, so a code change can force a rebuild.
+ *
+ * The summary columns are nullable because a chat can have no visible message yet.
+ */
+export const chatProjection = sqliteTable("chat_projection", {
+  chatId: integer("chat_id")
+    .primaryKey()
+    .references(() => chats.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  /** Highest server message id that was projected. */
+  upToId: integer("up_to_id").notNull(),
+  /** Stable key of the member list the projection was built from. */
+  membersKey: text("members_key").notNull(),
+  displayName: text("display_name"),
+  lastVisibleId: integer("last_visible_id"),
+  /** Clipped to 200 UTF-16 units without splitting a surrogate pair. */
+  lastText: text("last_text"),
+  lastAuthor: text("last_author"),
+  lastTime: integer("last_time"),
+  updatedAt: integer("updated_at").notNull(),
+});
+
 /** One row per ACTIVE reaction. `userid` is stored lowercase. */
 export const messageReactions = sqliteTable(
   "message_reactions",

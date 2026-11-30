@@ -1,4 +1,5 @@
 import type {
+  ChatProjectionRow,
   ChatRow,
   ChatSettingRow,
   MessageReactionRow,
@@ -12,6 +13,7 @@ import type { ChatKind } from "../../envelope";
 import type {
   accountSettings,
   chatMembers,
+  chatProjection,
   chatSettings,
   chats,
   messageReactions,
@@ -35,6 +37,7 @@ type AccountSettingRowDb = typeof accountSettings.$inferSelect;
 type ChatSettingRowDb = typeof chatSettings.$inferSelect;
 type MessageTagRowDb = typeof messageTags.$inferSelect;
 type MessageReactionRowDb = typeof messageReactions.$inferSelect;
+type ChatProjectionRowDb = typeof chatProjection.$inferSelect;
 
 export function toChatRow(row: ChatRowDb): ChatRow {
   return {
@@ -150,6 +153,23 @@ export function toMessageReactionRow(
     userid: row.userid,
     emoji: row.emoji,
     origin: row.origin,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export function toChatProjectionRow(
+  row: ChatProjectionRowDb,
+): ChatProjectionRow {
+  return {
+    chatId: row.chatId,
+    version: row.version,
+    upToId: row.upToId,
+    membersKey: row.membersKey,
+    displayName: row.displayName,
+    lastVisibleId: row.lastVisibleId,
+    lastText: row.lastText,
+    lastAuthor: row.lastAuthor,
+    lastTime: row.lastTime,
     updatedAt: row.updatedAt,
   };
 }

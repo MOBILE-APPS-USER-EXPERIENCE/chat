@@ -3,6 +3,7 @@ import {
   MemoryRegistryRepository,
 } from "../memory";
 import type { AccountStorage } from "../ports";
+import { chatProjectionRepositoryContract } from "./contracts/chatProjections.contract";
 import { chatRepositoryContract } from "./contracts/chats.contract";
 import { messageRepositoryContract } from "./contracts/messages.contract";
 import { outboxRepositoryContract } from "./contracts/outbox.contract";
@@ -32,6 +33,7 @@ profileRepositoryContract("memory", makeStorage);
 settingsRepositoryContract("memory", makeStorage);
 messageTagRepositoryContract("memory", makeStorage);
 messageReactionRepositoryContract("memory", makeStorage);
+chatProjectionRepositoryContract("memory", makeStorage);
 registryRepositoryContract("memory", async () => {
   let nextId = 0;
   return new MemoryRegistryRepository({

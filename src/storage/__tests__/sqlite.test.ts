@@ -2,6 +2,7 @@
 
 import { createSqliteAccountStorage } from "../db/sqliteAccountStorage";
 import type { AccountStorage } from "../ports";
+import { chatProjectionRepositoryContract } from "./contracts/chatProjections.contract";
 import { chatRepositoryContract } from "./contracts/chats.contract";
 import { messageRepositoryContract } from "./contracts/messages.contract";
 import { outboxRepositoryContract } from "./contracts/outbox.contract";
@@ -37,6 +38,7 @@ profileRepositoryContract("sqlite", makeStorage);
 settingsRepositoryContract("sqlite", makeStorage);
 messageTagRepositoryContract("sqlite", makeStorage);
 messageReactionRepositoryContract("sqlite", makeStorage);
+chatProjectionRepositoryContract("sqlite", makeStorage);
 
 describe("SQLite-specific repository behavior", () => {
   const snapshot = (id: number) => ({

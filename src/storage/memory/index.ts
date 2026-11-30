@@ -1,4 +1,5 @@
 export * from "./accountStorage";
+export * from "./chatProjectionRepository";
 export * from "./chatRepository";
 export * from "./memoryBackends";
 export * from "./memoryStorage";

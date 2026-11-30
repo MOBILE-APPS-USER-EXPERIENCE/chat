@@ -2,6 +2,7 @@ import type { AccountSettingKey, ChatSettingKey } from "./settingsRegistry";
 import type { StrictUpgrade } from "../envelope";
 import type {
   AccountEntry,
+  ChatProjectionRow,
   ChatRow,
   ChatSettingRow,
   ChatSnapshot,
@@ -262,6 +263,18 @@ export interface MessageReactionRepository {
   ): Promise<void>;
 }
 
+export interface ChatProjectionRepository {
+  /** Gets the projection state of a chat, or null when the chat was never projected. */
+  get(chatId: number): Promise<ChatProjectionRow | null>;
+  /**
+   * Inserts or replaces the projection state of one chat. Throws for an unknown chat and changes
+   * nothing. The caller writes this row last, so a crash leaves a stale row and forces a rebuild.
+   */
+  upsert(row: ChatProjectionRow): Promise<void>;
+  /** Lists the projection state of every chat, ordered by chat id. */
+  listAll(): Promise<ChatProjectionRow[]>;
+}
+
 export interface AccountStorage {
   /** Provides the chat repository for this account. */
   chats: ChatRepository;
@@ -279,6 +292,8 @@ export interface AccountStorage {
   messageTags: MessageTagRepository;
   /** Provides the message reaction repository for this account. */
   messageReactions: MessageReactionRepository;
+  /** Provides the per-chat projection state repository for this account. */
+  chatProjections: ChatProjectionRepository;
   /** Closes the account storage. */
   close(): Promise<void>;
 }

@@ -7,6 +7,7 @@ import m0002 from './0002_sent_at.sql';
 import m0003 from './0003_chat_gone_at.sql';
 import m0004 from './0004_local_data_tables.sql';
 import m0005 from './0005_chat_strict_upgrade.sql';
+import m0006 from './0006_chat_projection.sql';
 
   export default {
     journal,
@@ -16,7 +17,8 @@ m0001,
 m0002,
 m0003,
 m0004,
-m0005
+m0005,
+m0006
     }
   }
   

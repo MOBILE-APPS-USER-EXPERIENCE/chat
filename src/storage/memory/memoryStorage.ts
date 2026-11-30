@@ -1,4 +1,5 @@
 import type {
+  ChatProjectionRow,
   ChatRow,
   ChatSettingRow,
   MessageReactionRow,
@@ -28,6 +29,8 @@ export class MemoryDb {
   messageTags = new Map<number, Map<string, MessageTagRow>>();
   /** Active reactions, keyed by chat id and then by `target\u0000userid\u0000emoji`. */
   messageReactions = new Map<number, Map<string, MessageReactionRow>>();
+  /** Projection state of a strict chat, keyed by chat id. */
+  chatProjections = new Map<number, ChatProjectionRow>();
 }
 
 /** Composite map key for the tag and reaction maps. `\u0000` cannot occur in a reference. */

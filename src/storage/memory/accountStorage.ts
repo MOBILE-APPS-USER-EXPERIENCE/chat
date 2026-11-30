@@ -1,4 +1,5 @@
 import type { AccountStorage, AccountStorageFactory } from "../ports";
+import { MemoryChatProjectionRepository } from "./chatProjectionRepository";
 import { MemoryChatRepository } from "./chatRepository";
 import { MemoryDb } from "./memoryStorage";
 import { MemoryMessageReactionRepository } from "./messageReactionRepository";
@@ -21,6 +22,7 @@ function createStorage(db: MemoryDb): AccountStorage {
     chatSettings: new MemoryChatSettingsRepository(db),
     messageTags: new MemoryMessageTagRepository(db),
     messageReactions: new MemoryMessageReactionRepository(db),
+    chatProjections: new MemoryChatProjectionRepository(db),
     close: async () => {},
   };
 }

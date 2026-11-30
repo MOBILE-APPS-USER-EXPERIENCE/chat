@@ -192,6 +192,23 @@ Table message_reactions {
   Note: 'All rows of one chat share the same origin: local = written by the user in a foreign chat (device-only), event = written by the envelope projector in a strict chat.'
 }
 
+// Projection state of a strict chat (ADR-006 class A, ADR-007). One row per chat.
+// Written LAST by the projection service, after message_tags and message_reactions: a missing
+// or stale row means the tables may be incomplete, so the chat is rebuilt again.
+Table chat_projection {
+  chat_id integer [pk, not null]
+  version integer [not null, note: 'PROJECTION_VERSION of the code that wrote the row']
+  up_to_id integer [not null, note: 'highest projected server message id']
+  members_key text [not null, note: 'stable key of the member list the projection was built from']
+  display_name text [note: 'projected chat display name; null when unknown']
+  last_visible_id integer [note: 'server id of the newest visible message; null when none']
+  last_text text [note: 'clipped to 200 UTF-16 units, no surrogate split']
+  last_author text
+  last_time integer [note: 'sent_at of the newest visible message, fallback received_at']
+  updated_at integer [not null]
+  Note: 'Summary columns are nullable: a chat can have no visible message yet.'
+}
+
 Table attachments {
   kind attachment_kind [not null]
   remote_id text [not null, note: 'photoid / fileid. Not chat-bound, no FK']
@@ -217,6 +234,7 @@ Ref: outbox.chat_id > chats.id [delete: cascade]
 Ref: chat_settings.chat_id > chats.id [delete: cascade]
 Ref: message_tags.chat_id > chats.id [delete: cascade]
 Ref: message_reactions.chat_id > chats.id [delete: cascade]
+Ref: chat_projection.chat_id > chats.id [delete: cascade]
 
 // Soft refs (no FK constraint in SQL, rows may legitimately be missing):
 // chats.owner_userid, chat_members.userid, raw_messages.userid -> profiles.userid
