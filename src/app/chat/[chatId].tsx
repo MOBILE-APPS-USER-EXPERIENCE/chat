@@ -21,6 +21,7 @@ import MessageOptionsButton from "@/components/message-options-button";
 import MessageReactionPicker, { reactionLabel } from "@/components/message-reaction-picker";
 import { ChatSearchNavigation, MessageSearchInput } from "@/components/message-search";
 import { MessageTagEditor, MessageTagFilter } from "@/components/message-tag-controls";
+import QuestionPin from "@/components/question-pin";
 import StrictTimeline from "@/components/strict-timeline";
 import { Spacing } from "@/config/layout";
 import type { TimelineItem } from "@/envelope";
@@ -43,7 +44,7 @@ import { chatWriter, localData, syncRuntime } from "@/messaging/runtime";
 import { useSession } from "@/session/useSession";
 import type { OutboxRow, RawMessage } from "@/storage/types";
 import { chatAccess } from "@/utils/chat-access";
-import { chatDisplayName, describeChatActionError } from "@/utils/chat-actions";
+import { chatDisplayName, chatTitle, describeChatActionError } from "@/utils/chat-actions";
 import {
   chatTagList,
   messageIdsWithTag,
@@ -75,6 +76,8 @@ import {
   strictTarget,
   tagDisplays,
 } from "@/utils/strict-timeline";
+import { parseStudyRoomName } from "@/utils/study-room-name";
+import { questionSummaries, type QuestionSummary } from "@/utils/study-room-questions";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const GROUP_GAP_MS = 5 * 60 * 1000; // 5 minutes
@@ -394,6 +397,8 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   const outbox = useOutbox(chatId);
   const timeline = useChatTimeline(chatId, currentUserId, outbox.pending);
   const strict = timeline.strict;
+  // ADR-009: questions and upvotes only in study rooms, and only as events of a strict chat.
+  const isStudyRoom = strict && chat !== null && parseStudyRoomName(chatTitle(chat)) !== null;
   const { sending, send, discard } = outbox;
   const pending = outbox.pending;
   const [text, setText] = useState("");
@@ -531,6 +536,42 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
       });
     },
     [chatId],
+  );
+
+  const studyQuestions = useMemo(
+    () => (isStudyRoom && timeline.projection !== null ? questionSummaries(timeline.projection, currentUserId) : []),
+    [isStudyRoom, timeline.projection, currentUserId],
+  );
+  const questionsByTarget = useMemo(
+    () => new Map(studyQuestions.map((question) => [question.target, question])),
+    [studyQuestions],
+  );
+  const toggleVote = useCallback((question: QuestionSummary) => {
+    setReactionError(undefined);
+    void chatWriter.setVote(chatId, question.target, !question.votedBySelf).catch(() => {
+      setReactionError("Stimme konnte nicht gespeichert werden.");
+    });
+  }, [chatId]);
+  const toggleQuestion = useCallback((item: TimelineItem) => {
+    setReactionError(undefined);
+    const target = strictTarget(item);
+    void chatWriter.setQuestion(chatId, target, !questionsByTarget.has(target)).catch(() => {
+      setReactionError("Frage konnte nicht gespeichert werden.");
+    });
+  }, [chatId, questionsByTarget]);
+  /** Own, live, already sent messages can be marked as a question. */
+  const canMarkQuestion = useCallback(
+    (item: TimelineItem) =>
+      item.kind === "message" && item.deleted !== true &&
+      item.author.toLowerCase() === currentUserId.toLowerCase() &&
+      timeline.pending[item.serverId] === undefined,
+    [currentUserId, timeline.pending],
+  );
+  const timelineQuestions = useMemo(
+    () => (isStudyRoom
+      ? { byTarget: questionsByTarget, onToggleVote: toggleVote, onToggleQuestion: toggleQuestion, canMark: canMarkQuestion }
+      : undefined),
+    [isStudyRoom, questionsByTarget, toggleVote, toggleQuestion, canMarkQuestion],
   );
 
   const editStrictTags = useCallback((target: string, currentDisplays: string[]) => {
@@ -838,6 +879,9 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
         setSearchQuery(value);
         setSearchIndex(0);
       }} chatOnly />
+      {isStudyRoom && !searching && (
+        <QuestionPin questions={studyQuestions} profiles={profiles} onOpen={setTargetId} />
+      )}
       {searching && (
         <ChatSearchNavigation count={searchCount} index={activeIndex} error={searchResult?.error}
           onNavigate={setSearchIndex} />
@@ -887,6 +931,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           onDiscard={discardStrictMessage}
           onEdit={startStrictEdit}
           onDelete={startStrictDelete}
+          questions={timelineQuestions}
         />
       ) : (taggedIds !== null ? !taggedResult : loading) ? (
         <YStack flex={1} items="center" justify="center">
@@ -1156,6 +1201,12 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
               setMenu(null);
             }}>Nachricht löschen</Button>
           )}
+        {menu?.kind === "strict" && isStudyRoom && !isReadOnly && canMarkQuestion(menu.item) && (
+          <Button size="sm" variant="quiet" onPress={() => {
+            toggleQuestion(menu.item);
+            setMenu(null);
+          }}>{questionsByTarget.has(strictTarget(menu.item)) ? "Frage zurücknehmen" : "Als Frage markieren"}</Button>
+        )}
       </ConfirmDialog>
       <ConfirmDialog
         visible={deleteTarget !== null}

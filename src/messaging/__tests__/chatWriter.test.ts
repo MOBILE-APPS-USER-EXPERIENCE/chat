@@ -294,6 +294,25 @@ describe("ChatWriter", () => {
     });
   });
 
+  describe("setQuestion / setVote (ADR-009)", () => {
+    it("sends question and vote events in a strict chat", async () => {
+      await seed([chat(1, { name: strictName })]);
+      await writer.setQuestion(1, "evt-1234", true);
+      await writer.setVote(1, "evt-1234", false);
+      expect(events.map((entry) => entry.event)).toEqual([
+        { type: "question", payload: { target: "evt-1234", active: true } },
+        { type: "vote", payload: { target: "evt-1234", active: false } },
+      ]);
+    });
+
+    it("refuses a foreign chat and sends nothing", async () => {
+      await seed([chat(1)]);
+      await expect(writer.setQuestion(1, "m1", true)).rejects.toThrow("strict chat");
+      await expect(writer.setVote(1, "m1", true)).rejects.toThrow("strict chat");
+      expect(events).toEqual([]);
+    });
+  });
+
   describe("setTags", () => {
     it("writes local tags in a foreign chat", async () => {
       await seed([chat(1)]);

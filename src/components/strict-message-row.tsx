@@ -4,6 +4,7 @@ import { Button, Text, XStack, YStack } from "tamagui";
 import { ClockFading, CloudUpload, OctagonX } from "@/components/icons";
 import MessageMarkdown from "@/components/message-markdown";
 import MessageOptionsButton from "@/components/message-options-button";
+import QuestionVoteButton from "@/components/question-vote-button";
 import { reactionLabel } from "@/components/message-reaction-picker";
 import { Spacing } from "@/config/layout";
 import type { ProjectChatResult, TimelineItem } from "@/envelope";
@@ -12,6 +13,7 @@ import type { PendingEvent } from "@/messaging/strictChat";
 import type { ProfileRow } from "@/storage/types";
 import { formatClock } from "@/utils/format-date-times";
 import { describeOutboxError } from "@/utils/strict-outbox";
+import type { QuestionSummary } from "@/utils/study-room-questions";
 import {
   profileName,
   reactionSummaries,
@@ -131,6 +133,9 @@ const StrictMessageRow = memo(function StrictMessageRow({
   onDiscard,
   onEdit,
   onDelete,
+  question,
+  onToggleVote,
+  onToggleQuestion,
 }: Readonly<{
   item: TimelineItem;
   time: number;
@@ -155,6 +160,11 @@ const StrictMessageRow = memo(function StrictMessageRow({
   onDiscard: (clientMessageId: string) => void;
   onEdit: (item: TimelineItem) => void;
   onDelete: (item: TimelineItem) => void;
+  /** Study rooms only (ADR-009): set when this message is a question. */
+  question?: QuestionSummary;
+  onToggleVote?: (question: QuestionSummary) => void;
+  /** Study rooms only: set for own messages that may be marked as a question. */
+  onToggleQuestion?: (item: TimelineItem) => void;
 }>) {
   const target = strictTarget(item);
   const reactions = reactionSummaries(projection, target, selfUserid);
@@ -188,6 +198,7 @@ const StrictMessageRow = memo(function StrictMessageRow({
       {isGroupStart && !isOwn && (
         <Text fontWeight="600" color="text">{author}{unverified}</Text>
       )}
+      {question && <Text color="accent" fontSize={11} fontWeight="700">Frage</Text>}
       {item.source === "plain" && item.displayLabel !== undefined && (
         <Text fontSize={11} color="textSecondary">{item.displayLabel}</Text>
       )}
@@ -248,6 +259,10 @@ const StrictMessageRow = memo(function StrictMessageRow({
           ))}
         </XStack>
       )}
+      {question && (
+        <QuestionVoteButton votes={question.votes} active={question.votedBySelf}
+          onPress={question.isOwn || readOnly || !onToggleVote ? undefined : () => onToggleVote(question)} />
+      )}
       <XStack gap={Spacing.two} items="center" justify="space-between" mr={-Spacing.two}>
         {!readOnly && (
           <MessageOptionsButton
@@ -259,6 +274,8 @@ const StrictMessageRow = memo(function StrictMessageRow({
             shared
             onEdit={canEdit ? edit : undefined}
             onDelete={canDelete ? remove : undefined}
+            onToggleQuestion={onToggleQuestion ? () => onToggleQuestion(item) : undefined}
+            isQuestion={question !== undefined}
           />
         )}
         {outbox === undefined ? (

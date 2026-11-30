@@ -47,7 +47,7 @@ function validKind(value: unknown): value is ChatKind {
 
 function isKnownType(type: string): type is KnownEventType {
   return type === "message" || type === "edit" || type === "delete" || type === "reaction" ||
-    type === "tag" || type === "joined" || type === "left" || type === "chat.rename" ||
+    type === "tag" || type === "question" || type === "vote" || type === "joined" || type === "left" || type === "chat.rename" ||
     type === "chat.upgrade" || type === "preference.set";
 }
 
@@ -81,6 +81,14 @@ function validPayload(type: KnownEventType, payload: Record<string, unknown>): K
         payload.emoji.length <= 16 &&
         typeof payload.active === "boolean"
         ? { id, type, payload: { target: payload.target, emoji: payload.emoji, active: payload.active } }
+        : null;
+    case "question":
+      return validReference(payload.target) && typeof payload.active === "boolean"
+        ? { id, type, payload: { target: payload.target, active: payload.active } }
+        : null;
+    case "vote":
+      return validReference(payload.target) && typeof payload.active === "boolean"
+        ? { id, type, payload: { target: payload.target, active: payload.active } }
         : null;
     case "tag": {
       if (!validReference(payload.target) || typeof payload.tag !== "string" || typeof payload.active !== "boolean") {

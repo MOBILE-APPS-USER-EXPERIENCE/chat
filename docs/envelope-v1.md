@@ -103,6 +103,8 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 | `delete` | `target: Reference` | target is a message row with lower id | author equals the target's author, or author is the owner and the header has `moderation: true` | Hides the target. Final. |
 | `reaction` | `target: Reference`, `emoji` (1..16), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, author, emoji)`. The last event wins. |
 | `tag` | `target: Reference`, `tag` (1..40 after normalisation), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, tag key)`. The last event wins. At most 20 active tags per target; an activation that would exceed the limit is rejected and counted as `rejected`. The `moderation` header flag never affects tags: any participant may add or remove any tag. |
+| `question` | `target: Reference`, `active: boolean` | target is a message row with lower id | author equals the target's author | Marks or unmarks the target as a question (ADR-009). The last event wins. A deleted target is no question. |
+| `vote` | `target: Reference`, `active: boolean` | target is a message row with lower id | participant at row, not the target's author | Sets the vote of `(target, author)` (ADR-009). The last event wins. |
 | `joined`, `left` | none | | none (see 6.2) | Opens or closes a membership interval of the author. |
 | `chat.rename` | `name` (2..100 after trim) | | author is the owner | Display-name override. The last one wins. |
 | `chat.upgrade` | `kind`, optional `moderation` | chat without header, section 3 | author is the owner | Makes the chat strict. |

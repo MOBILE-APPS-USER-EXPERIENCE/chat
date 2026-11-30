@@ -169,6 +169,18 @@ export class ChatWriter {
     });
   }
 
+  /** ADR-009: marks or unmarks an own message as a question. Strict chats only. */
+  async setQuestion(chatId: number, target: string, active: boolean): Promise<void> {
+    if ((await this.mode(chatId)) === "foreign") throw new Error("Questions need a strict chat");
+    await this.deps.sendEvent(chatId, { type: "question", payload: { target, active } });
+  }
+
+  /** ADR-009: sets or takes back the own vote for a question. Strict chats only. */
+  async setVote(chatId: number, target: string, active: boolean): Promise<void> {
+    if ((await this.mode(chatId)) === "foreign") throw new Error("Votes need a strict chat");
+    await this.deps.sendEvent(chatId, { type: "vote", payload: { target, active } });
+  }
+
   /**
    * Replaces the tag set of one message. A foreign chat keeps the local-only tags; a strict chat
    * sends one `tag` event per change, removals first (with the current spelling), then additions

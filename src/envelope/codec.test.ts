@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
 import { decodeBase64Url, encodeBase64Url } from "./base64url";
-import { decodeText, encodeEvent } from "./codec";
+import { decodeText, encodeEvent, validateEvent } from "./codec";
 import { decodeUtf8, encodeUtf8 } from "./utf8";
 
 function random(seed: number): () => number {
@@ -86,5 +86,24 @@ describe("fatal UTF-8 decoding", () => {
   test("round-trips astral characters with the local UTF-8 implementation", () => {
     const text = "<>&\"'\\\n🎉 𐐷";
     expect(decodeUtf8(encodeUtf8(text))).toBe(text);
+  });
+});
+
+describe("question and vote events (ADR-009)", () => {
+  test("accept a reference and a boolean active flag", () => {
+    for (const type of ["question", "vote"]) {
+      const result = validateEvent({ id: "event-00000001", type, payload: { target: "m3", active: true } });
+      expect(result).toEqual({
+        ok: true,
+        known: true,
+        event: { id: "event-00000001", type, payload: { target: "m3", active: true } },
+      });
+    }
+  });
+
+  test("reject a missing target or a non-boolean active flag", () => {
+    expect(validateEvent({ id: "event-00000001", type: "question", payload: { active: true } }).ok).toBe(false);
+    expect(validateEvent({ id: "event-00000001", type: "vote", payload: { target: "m3", active: "yes" } }).ok)
+      .toBe(false);
   });
 });

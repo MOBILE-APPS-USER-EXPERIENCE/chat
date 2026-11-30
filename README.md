@@ -92,6 +92,11 @@ vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
   Öffentlich/Privat/Direktchat, Mitgliederzahl, Mitglieder (Du, Ersteller, dann
   alphabetisch) und Eingeladene. Eine Beschreibung gibt es nicht, weil der Server
   kein Feld dafür hat.
+- Fragen und Upvotes in Lernräumen: Eigene Nachrichten lassen sich im Menü „Als Frage
+  markieren“, andere Mitglieder upvoten sie mit ↑. Die Frage mit den meisten Stimmen
+  steht oben im Chat, „Alle Fragen (n)“ zeigt alle. Das sind die Envelope-Events
+  `question` und `vote` ([ADR-009](docs/adr/adr-009_study-room-questions.md)); sie sind
+  **nicht fälschungssicher**, und andere Apps zeigen sie nicht an.
 
 Nicht implementiert sind in diesem Branch Anhänge/Uploads, QR-Code-Scannen und
 Push-Nachrichten.
