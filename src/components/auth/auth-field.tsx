@@ -1,5 +1,6 @@
 import { Spacing } from '@/config/layout';
-import { Input, Label, YStack, type InputProps } from 'tamagui';
+import { Label, YStack, type InputProps } from 'tamagui';
+import { Input } from '@/components/controls';
 import { forwardRef } from 'react';
 import type { TamaguiElement } from '@tamagui/web';
 

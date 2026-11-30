@@ -1,0 +1,188 @@
+export const APPEARANCE_MODES = ["system", "light", "dark"] as const;
+export const TEXT_SCALES = [0.9, 1, 1.15, 1.3] as const;
+export const APPEARANCE_PRESETS = {
+  campus: { label: "Campus", accent: "#b6163d", tint: "#4e8db9" },
+  forest: { label: "Wald", accent: "#147858", tint: "#57ad91" },
+  lavender: { label: "Lavendel", accent: "#7150b5", tint: "#a795d0" },
+  amber: { label: "Bernstein", accent: "#995114", tint: "#c99350" },
+} as const;
+
+export type AppearanceMode = typeof APPEARANCE_MODES[number];
+export type TextScale = typeof TEXT_SCALES[number];
+export type AppearancePreset = keyof typeof APPEARANCE_PRESETS | "custom";
+export const BUTTON_SHAPES = {
+  standard: "Standard", square: "Eckig", rounded: "Abgerundet", pill: "Kapselform", custom: "Eigene Form",
+} as const;
+export const BUTTON_STYLES = { standard: "Standard", filled: "Akzentfläche", outline: "Kontur" } as const;
+export const BUTTON_WIDTHS = { standard: "Normal", compact: "Schmal", wide: "Breit" } as const;
+export const CORNER_LABELS = {
+  topLeft: "Oben links", topRight: "Oben rechts", bottomLeft: "Unten links", bottomRight: "Unten rechts",
+} as const;
+export const SURFACE_LABELS = {
+  fieldRadius: "Eingabefelder", cardRadius: "Karten und Menüs", bubbleRadius: "Nachrichtenblasen", avatarRadius: "Profilbilder",
+} as const;
+export const MAX_RADIUS = 80;
+
+export type ButtonShape = keyof typeof BUTTON_SHAPES;
+export type ButtonStyle = keyof typeof BUTTON_STYLES;
+export type ButtonWidth = keyof typeof BUTTON_WIDTHS;
+export type ButtonCorners = Record<keyof typeof CORNER_LABELS, number>;
+export type SurfaceCorners = Record<keyof typeof SURFACE_LABELS, number>;
+
+export const DEFAULT_SURFACES: SurfaceCorners = {
+  fieldRadius: 6,
+  cardRadius: 8,
+  bubbleRadius: 8,
+  avatarRadius: 32,
+};
+
+export type Appearance = {
+  version: 2;
+  mode: AppearanceMode;
+  textScale: TextScale;
+  preset: AppearancePreset;
+  accent: string;
+  tint: string;
+  buttonShape: ButtonShape;
+  buttonStyle: ButtonStyle;
+  buttonWidth: ButtonWidth;
+  buttonCorners: ButtonCorners;
+  surfaces: SurfaceCorners;
+};
+
+export const DEFAULT_APPEARANCE: Appearance = {
+  version: 2,
+  mode: "system",
+  textScale: 1,
+  preset: "campus",
+  accent: APPEARANCE_PRESETS.campus.accent,
+  tint: APPEARANCE_PRESETS.campus.tint,
+  buttonShape: "standard",
+  buttonStyle: "standard",
+  buttonWidth: "standard",
+  buttonCorners: { topLeft: 4, topRight: 20, bottomLeft: 20, bottomRight: 4 },
+  surfaces: DEFAULT_SURFACES,
+};
+
+export const brandColors = {
+  light: {
+    text: "#193058", accent: "#b6163d", accentContrast: "#ffffff",
+    background: "#ffffff", backgroundElement: "#eaf2fa", backgroundSelected: "#b4d3ed",
+    textSecondary: "#60646C", backgroundSecondary: "#ecf3fa",
+    error: "#d64545", errorBackground: "#f8d7da", errorText: "#ffeaea",
+  },
+  dark: {
+    text: "#eaf2fa", accent: "#b6163d", accentContrast: "#ffffff",
+    background: "#193058", backgroundElement: "#005b94", backgroundSelected: "#4e8db9",
+    textSecondary: "#bdc8d4", backgroundSecondary: "#203c6e",
+    error: "#d64545", errorBackground: "#642127", errorText: "#ffeaea",
+  },
+};
+
+export function readHex(value: unknown): `#${string}` | undefined {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value.trim())
+    ? value.trim().toLowerCase() as `#${string}` : undefined;
+}
+
+function readOption<T extends string>(options: Record<T, string>, value: unknown): T | undefined {
+  return (Object.keys(options) as T[]).find((option) => option === value);
+}
+
+function isRadius(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_RADIUS;
+}
+
+function readRadii<T extends string>(defaults: Record<T, number>, value: unknown): Record<T, number> | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const fields = value as Record<string, unknown>;
+  const result = { ...defaults };
+  for (const key of Object.keys(defaults) as T[]) {
+    const radius = fields[key];
+    if (!isRadius(radius)) return undefined;
+    result[key] = radius;
+  }
+  return result;
+}
+
+export function readAppearance(value: unknown): Appearance | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const fields = value as Record<string, unknown>;
+  const mode = APPEARANCE_MODES.find((option) => option === fields.mode);
+  const textScale = TEXT_SCALES.find((option) => option === fields.textScale);
+  const preset = (["campus", "forest", "lavender", "amber", "custom"] as const).find((option) => option === fields.preset);
+  const accent = readHex(fields.accent);
+  const tint = readHex(fields.tint);
+  if (!mode || !textScale || !preset || !accent || !tint) return undefined;
+  const settings = { ...DEFAULT_APPEARANCE, mode, textScale, preset, accent, tint };
+  // Version 1 themes carry colors and text scale. They inherit the original shapes.
+  if (fields.version === 1) return settings;
+  if (fields.version !== 2) return undefined;
+  const buttonShape = readOption(BUTTON_SHAPES, fields.buttonShape);
+  const buttonStyle = readOption(BUTTON_STYLES, fields.buttonStyle);
+  const buttonWidth = readOption(BUTTON_WIDTHS, fields.buttonWidth);
+  const buttonCorners = readRadii(DEFAULT_APPEARANCE.buttonCorners, fields.buttonCorners);
+  const surfaces = readRadii(DEFAULT_SURFACES, fields.surfaces);
+  if (!buttonShape || !buttonStyle || !buttonWidth || !buttonCorners || !surfaces) return undefined;
+  return { ...settings, buttonShape, buttonStyle, buttonWidth, buttonCorners, surfaces };
+}
+
+export function readRadius(value: string) {
+  const radius = /^\d{1,2}$/.test(value) ? Number(value) : undefined;
+  return isRadius(radius) ? radius : undefined;
+}
+
+const shapeRadii = { standard: undefined, square: 0, rounded: 12, pill: 999 } as const;
+const buttonPadding = { standard: undefined, compact: 8, wide: 26 } as const;
+
+export function buttonGeometry(settings: Appearance) {
+  const radius = settings.buttonShape === "custom" ? undefined : shapeRadii[settings.buttonShape];
+  const corners = settings.buttonShape === "custom" ? settings.buttonCorners : radius === undefined ? undefined : {
+    topLeft: radius, topRight: radius, bottomLeft: radius, bottomRight: radius,
+  };
+  return { corners, padding: buttonPadding[settings.buttonWidth] };
+}
+
+export function readAppearanceCode(code: string) {
+  if (code.length > 1024) return undefined;
+  try {
+    return readAppearance(JSON.parse(code) as unknown);
+  } catch {
+    return undefined; // Invalid input is explained beside the import field.
+  }
+}
+
+function channels(hex: string) {
+  return [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16));
+}
+
+function mix(base: string, tint: string, strength: number) {
+  const target = channels(tint);
+  return `#${channels(base).map((value, index) => Math.round(value + (target[index] - value) * strength)
+    .toString(16).padStart(2, "0")).join("")}`;
+}
+
+function luminance(color: string) {
+  const [r, g, b] = channels(color).map((part) => {
+    const component = part / 255;
+    return component <= 0.04045 ? component / 12.92 : ((component + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function contrastTextColor(background: string) {
+  return luminance(background) > 0.179 ? "#000000" : "#ffffff";
+}
+
+export function appearanceColors(appearance: Appearance, mode: "light" | "dark") {
+  const base = brandColors[mode];
+  if (appearance.preset === "campus") return base;
+  const { accent, tint } = appearance.preset === "custom" ? appearance : APPEARANCE_PRESETS[appearance.preset];
+  return {
+    ...base,
+    accent,
+    accentContrast: contrastTextColor(accent),
+    backgroundElement: mix(base.background, tint, mode === "dark" ? 0.16 : 0.12),
+    backgroundSecondary: mix(base.background, tint, 0.08),
+    backgroundSelected: mix(base.background, tint, 0.25),
+  };
+}

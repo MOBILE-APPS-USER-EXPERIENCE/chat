@@ -1,8 +1,9 @@
 import { router, useLocalSearchParams } from "expo-router";
 import type { TamaguiElement } from "@tamagui/web";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, KeyboardAvoidingView } from "react-native";
-import { Button, isWeb, Spinner, Text, TextArea, XStack, YStack } from "tamagui";
+import { FlatList, Image, KeyboardAvoidingView, type ImageStyle } from "react-native";
+import { isWeb, Spinner, Text, XStack, YStack } from "tamagui";
+import { Button, TextArea } from "@/components/controls";
 
 import ConfirmDialog from "@/components/confirm-dialog";
 import Header from "@/components/header";
@@ -20,6 +21,7 @@ import {
   UserPlus,
 } from "@/components/icons";
 import { Spacing } from "@/config/layout";
+import { useAppearance } from "@/hooks/use-appearance";
 import { useChat } from "@/hooks/use-chat";
 import { useChatMembers } from "@/hooks/use-chat-members";
 import { useMessageSwipe } from "@/hooks/use-message-swipe";
@@ -27,6 +29,7 @@ import { useMessages, useTaggedMessages } from "@/hooks/use-messages";
 import { useMessageSearch } from "@/hooks/use-message-search";
 import { useOutbox } from "@/hooks/use-outbox";
 import { useProfiles } from "@/hooks/use-profiles";
+import { useProfileImages } from "@/hooks/use-profile-images";
 import { useSession } from "@/session/useSession";
 import { messageReactionsStore, messageTagsStore } from "@/storage";
 import type { ChatMessageReactions } from "@/storage/messageReactions";
@@ -116,8 +119,9 @@ const MessageRow = memo(function MessageRow({
   onReply: (message: RawMessage) => void;
   highlighted: boolean;
 }>) {
-  const topLeftRadius = !isGroupStart || isOwn ? 8 : 0;
-  const topRightRadius = !isGroupStart || !isOwn ? 8 : 0;
+  const { settings: { surfaces: { bubbleRadius } } } = useAppearance();
+  const topLeftRadius = !isGroupStart || isOwn ? bubbleRadius : 0;
+  const topRightRadius = !isGroupStart || !isOwn ? bubbleRadius : 0;
   const openMenu = useCallback(() => onOpenMenu(message), [message, onOpenMenu]);
   const reply = useCallback(() => onReply(message), [message, onReply]);
   const gesture = useMessageSwipe(reply, openMenu);
@@ -133,8 +137,8 @@ const MessageRow = memo(function MessageRow({
       isNewest={isNewest}
       borderTopLeftRadius={topLeftRadius}
       borderTopRightRadius={topRightRadius}
-      borderBottomLeftRadius={8}
-      borderBottomRightRadius={8}
+      borderBottomLeftRadius={bubbleRadius}
+      borderBottomRightRadius={bubbleRadius}
       backgroundColor={isOwn ? "backgroundSelected" : "backgroundElement"}
       borderWidth={highlighted ? 2 : 0}
       borderColor="accent"
@@ -146,7 +150,7 @@ const MessageRow = memo(function MessageRow({
       )}
       <MessageMarkdown text={message.text ?? ""} />
       {reaction && (
-        <Text self="flex-start" color="text" backgroundColor="backgroundSecondary" rounded={Spacing.one}
+        <Text self="flex-start" color="text" backgroundColor="backgroundSecondary" rounded={bubbleRadius}
           px={Spacing.two} py={Spacing.one} aria-label={`Deine lokale Reaktion: ${reactionLabel(reaction)}`}>
           {reaction}
         </Text>
@@ -155,7 +159,7 @@ const MessageRow = memo(function MessageRow({
         <XStack gap={Spacing.one} flexWrap="wrap">
           {tags.map((tag) => (
             <Text key={tag} color="text" backgroundColor="backgroundSecondary"
-              px={Spacing.two} py={Spacing.one} rounded={Spacing.one} overflowWrap="anywhere">
+              px={Spacing.two} py={Spacing.one} rounded={bubbleRadius} overflowWrap="anywhere">
               {tag}
             </Text>
           ))}
@@ -198,15 +202,16 @@ function PendingRow({
   isNewest: boolean;
   onDiscard: (row: OutboxRow) => void;
 }>) {
+  const { settings: { surfaces: { bubbleRadius } } } = useAppearance();
   return (
     <Bubble
       isOwn
       isGroupStart={isGroupStart}
       isNewest={isNewest}
-      borderTopLeftRadius={8}
-      borderTopRightRadius={isGroupStart ? 0 : 8}
-      borderBottomLeftRadius={8}
-      borderBottomRightRadius={8}
+      borderTopLeftRadius={bubbleRadius}
+      borderTopRightRadius={isGroupStart ? 0 : bubbleRadius}
+      borderBottomLeftRadius={bubbleRadius}
+      borderBottomRightRadius={bubbleRadius}
       backgroundColor="backgroundSelected"
     >
       <MessageMarkdown text={row.text ?? ""} />
@@ -256,12 +261,13 @@ function PendingRow({
 }
 
 function SystemMessageRow({ text }: { text: string }) {
+  const { settings: { surfaces: { bubbleRadius } } } = useAppearance();
   return (
     <YStack w="100%" px={Spacing.three} my={Spacing.two} items="center">
       <YStack
         maxW="90%"
         gap={Spacing.one}
-        rounded={Spacing.two}
+        rounded={bubbleRadius}
         px={Spacing.three}
         py={Spacing.two}
         backgroundColor="backgroundSecondary"
@@ -291,6 +297,8 @@ export default function ChatScreen() {
     accountId={session.account.id} currentUserId={session.account.userid} initialTargetId={initialTargetId} />;
 }
 
+const chatBackgroundStyle: ImageStyle = { width: "100%", height: "100%" };
+
 function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Readonly<{
   chatId: number;
   accountId: string;
@@ -298,6 +306,8 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   initialTargetId: number | null;
 }>) {
   const { chat } = useChat(chatId);
+  const { background } = useProfileImages(accountId);
+  const { font } = useAppearance();
   const [targetId, setTargetId] = useState(initialTargetId);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchIndex, setSearchIndex] = useState(0);
@@ -583,37 +593,46 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           )}
         </YStack>
       )}
-      {(taggedIds !== null ? !taggedResult : loading) ? (
-        <YStack flex={1} items="center" justify="center">
-          <Spinner size="large" color="accent" />
-        </YStack>
-      ) : (
-        <FlatList
-          key={activeTargetId ?? "latest"}
-          data={entries}
-          keyExtractor={(entry) =>
-            entry.kind === "day"
-              ? `day-${entry.text}`
-              : entry.kind === "message"
-                ? `m-${entry.message.id}`
-                : `p-${entry.row.clientMessageId}`
-          }
-          renderItem={renderItem}
-          ListEmptyComponent={taggedIds === null ? undefined : (
-            <Text color={taggedResult?.error ? "error" : "textSecondary"} px={Spacing.three} py={Spacing.two}>
-              {taggedResult?.error ? "Markierte Nachrichten konnten nicht geladen werden." : "Keine gespeicherten Nachrichten mit diesem Tag."}
-            </Text>
+      <YStack flex={1} position="relative" overflow="hidden">
+        {background && (
+          <YStack position="absolute" t={0} r={0} b={0} l={0} z={0} pointerEvents="none">
+            <Image source={{ uri: background.source }} style={chatBackgroundStyle} resizeMode="cover" />
+          </YStack>
+        )}
+        <YStack flex={1} position="relative" z={1}>
+          {(taggedIds !== null ? !taggedResult : loading) ? (
+            <YStack flex={1} items="center" justify="center">
+              <Spinner size="large" color="accent" />
+            </YStack>
+          ) : (
+            <FlatList
+              key={activeTargetId ?? "latest"}
+              data={entries}
+              keyExtractor={(entry) =>
+                entry.kind === "day"
+                  ? `day-${entry.text}`
+                  : entry.kind === "message"
+                    ? `m-${entry.message.id}`
+                    : `p-${entry.row.clientMessageId}`
+              }
+              renderItem={renderItem}
+              ListEmptyComponent={taggedIds === null ? undefined : (
+                <Text color={taggedResult?.error ? "error" : "textSecondary"} px={Spacing.three} py={Spacing.two}>
+                  {taggedResult?.error ? "Markierte Nachrichten konnten nicht geladen werden." : "Keine gespeicherten Nachrichten mit diesem Tag."}
+                </Text>
+              )}
+              inverted
+              // `entries` is newest-first; `inverted` renders index 0 at the bottom (newest), so the
+              // list's "end" (its last data item) is the oldest loaded message, rendered at the top —
+              // exactly where more history should be fetched from.
+              onEndReached={() => {
+                if (taggedIds === null) void loadOlder();
+              }}
+              onEndReachedThreshold={0.5}
+            />
           )}
-          inverted
-          // `entries` is newest-first; `inverted` renders index 0 at the bottom (newest), so the
-          // list's "end" (its last data item) is the oldest loaded message, rendered at the top —
-          // exactly where more history should be fetched from.
-          onEndReached={() => {
-            if (taggedIds === null) void loadOlder();
-          }}
-          onEndReachedThreshold={0.5}
-        />
-      )}
+        </YStack>
+      </YStack>
       {!searching && <KeyboardAvoidingView behavior="padding">
         {editingMessageId !== null && (
           <MessageTagEditor key={editingMessageId} initialTags={tagsByMessage?.[editingMessageId] ?? NO_TAGS}
@@ -657,6 +676,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
               onKeyUp={syncBrowserSelection}
               onClick={syncBrowserSelection}
               placeholder="Nachricht…"
+              fontSize={font(16)}
               borderColor="backgroundSelected"
               color="text"
               backgroundColor="backgroundElement"

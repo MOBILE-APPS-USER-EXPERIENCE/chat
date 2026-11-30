@@ -1,4 +1,5 @@
 import { FontSize, Spacing } from "@/config/layout";
+import { useAppearance } from "@/hooks/use-appearance";
 import { session, useSession } from "@/session";
 import {
   addAndSelectServer,
@@ -12,7 +13,6 @@ import { useEffect, useRef, useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   Adapt,
-  Button,
   Label,
   Select,
   Sheet,
@@ -21,6 +21,7 @@ import {
   XStack,
   YStack,
 } from "tamagui";
+import { Button } from "@/components/controls";
 import { AuthField } from "./auth-field";
 type Props = {
   disabled?: boolean;
@@ -44,6 +45,7 @@ const INVALID_MESSAGES: Record<ServerUrlFailure, string> = {
 
 export function ServerField({ disabled }: Readonly<Props>) {
   const insets = useSafeAreaInsets();
+  const { settings } = useAppearance();
   const sessionState = useSession();
   const [servers, setServers] = useState<ServerEntry[]>([]);
   const [error, setError] = useState<string>();
@@ -189,6 +191,7 @@ export function ServerField({ disabled }: Readonly<Props>) {
         onValueChange={(value) => void handleChange(value)}
       >
         <Select.Trigger
+          rounded={settings.surfaces.fieldRadius}
           id="server-select"
           borderColor="backgroundSelected"
           h={48}
@@ -202,7 +205,7 @@ export function ServerField({ disabled }: Readonly<Props>) {
           <Sheet modal dismissOnSnapToBottom snapPointsMode="fit">
             <Sheet.Overlay backgroundColor="rgba(0, 0, 0, 0.5)" />
             <Sheet.Container>
-              <Sheet.Background backgroundColor="background" />
+              <Sheet.Background backgroundColor="background" rounded={settings.surfaces.cardRadius} />
               <Sheet.ScrollView>
                 <Adapt.Contents />
               </Sheet.ScrollView>

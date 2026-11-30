@@ -6,7 +6,6 @@ import type { ReactNode } from "react";
 import { KeyboardAvoidingView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  Button,
   Form,
   H1,
   H2,
@@ -15,6 +14,7 @@ import {
   Text,
   YStack,
 } from "tamagui";
+import { Button } from "@/components/controls";
 
 type Props = {
   title: string;

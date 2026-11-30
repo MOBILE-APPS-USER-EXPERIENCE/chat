@@ -1,7 +1,8 @@
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { FlatList } from "react-native";
-import { Button, isWeb, Spinner, Text, XStack, YStack } from "tamagui";
+import { isWeb, Spinner, Text, XStack, YStack } from "tamagui";
+import { Button } from "@/components/controls";
 
 import Avatar from "@/components/avatar";
 import ExamPhaseCard from "@/components/exam-phase-card";
@@ -10,6 +11,7 @@ import { MessageSearchInput, MessageSearchResults } from "@/components/message-s
 import { Plus } from "@/components/icons";
 import { config } from "@/config/config";
 import { Spacing } from "@/config/layout";
+import { useAppearance } from "@/hooks/use-appearance";
 import { useChatMembers } from "@/hooks/use-chat-members";
 import { useChatPreviews } from "@/hooks/use-chat-previews";
 import { useChats } from "@/hooks/use-chats";
@@ -37,6 +39,7 @@ function ChatListItem({
   nowMs: number;
 }>) {
   const { members } = useChatMembers(chat.id, chat.directchat);
+  const { font } = useAppearance();
   const displayName = chatDisplayName({
     chat,
     members,
@@ -69,11 +72,11 @@ function ChatListItem({
         />
         <YStack items="flex-start" gap={Spacing.two} flex={1} w="100%">
           <XStack items="center" w="100%" justify="space-between">
-            <Text fontWeight="600" color="text" fontSize={16}>
+            <Text fontWeight="600" color="text" fontSize={font(16)}>
               {displayName}
             </Text>
 
-            <Text color="textSecondary" fontSize={12}>
+            <Text color="textSecondary" fontSize={font(12)}>
               {formatChatListTime(
                 latest
                   ? latest.sentAt ?? latest.receivedAt
@@ -86,7 +89,7 @@ function ChatListItem({
           <Text
             fontWeight="400"
             color="textSecondary"
-            fontSize={14}
+            fontSize={font(14)}
             numberOfLines={1}
           >
             {latest

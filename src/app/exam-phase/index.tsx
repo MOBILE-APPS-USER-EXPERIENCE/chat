@@ -1,9 +1,11 @@
 import { router } from "expo-router";
-import { Button, Spinner, Text, XStack, YStack } from "tamagui";
+import { Spinner, Text, XStack, YStack } from "tamagui";
+import { Button } from "@/components/controls";
 
 import Header from "@/components/header";
 import { FontSize, Spacing } from "@/config/layout";
 import { useLearningStatus } from "@/hooks/use-learning-status";
+import { useAppearance } from "@/hooks/use-appearance";
 import {
   studyProgramLabel,
   type LearningStatus,
@@ -27,10 +29,11 @@ function StatusRow({ label, value }: Readonly<{ label: string; value: string }>)
 }
 
 function MissingStatusCard() {
+  const { settings } = useAppearance();
   return (
     <YStack
       backgroundColor="backgroundElement"
-      rounded={Spacing.two}
+      rounded={settings.surfaces.cardRadius}
       p={Spacing.three}
       gap={Spacing.three}
     >
@@ -45,10 +48,11 @@ function MissingStatusCard() {
 }
 
 function StatusCard({ status }: Readonly<{ status: LearningStatus }>) {
+  const { settings } = useAppearance();
   return (
     <YStack
       backgroundColor="backgroundElement"
-      rounded={Spacing.two}
+      rounded={settings.surfaces.cardRadius}
       p={Spacing.three}
       gap={Spacing.three}
     >

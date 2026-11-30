@@ -1,7 +1,8 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { FlatList } from "react-native";
-import { Button, Input, Separator, Spinner, Text, XStack, YStack } from "tamagui";
+import { Separator, Spinner, Text, XStack, YStack } from "tamagui";
+import { Button, Input } from "@/components/controls";
 
 import Header from "@/components/header";
 import { Spacing } from "@/config/layout";

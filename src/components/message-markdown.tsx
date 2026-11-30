@@ -4,6 +4,7 @@ import { memo, type ReactNode } from "react";
 import { Text, XStack, YStack } from "tamagui";
 
 import { Spacing } from "@/config/layout";
+import { useAppearance } from "@/hooks/use-appearance";
 import { messageLinkUrl, parseMessageMarkdown } from "@/utils/message-markdown";
 
 function renderInline(tokens: Token[]): ReactNode[] {
@@ -46,7 +47,7 @@ function renderInline(tokens: Token[]): ReactNode[] {
   });
 }
 
-function renderBlocks(tokens: Token[]): ReactNode[] {
+function renderBlocks(tokens: Token[], fontSize: number): ReactNode[] {
   return (tokens as MarkedToken[]).map((token, index) => {
     switch (token.type) {
       case "space":
@@ -55,13 +56,13 @@ function renderBlocks(tokens: Token[]): ReactNode[] {
         return (
           <YStack key={index} borderLeftWidth={2} borderLeftColor="accent" px={Spacing.two}
             py={Spacing.one} backgroundColor="backgroundSecondary" rounded={Spacing.one} gap={Spacing.one}>
-            {renderBlocks(token.tokens)}
+            {renderBlocks(token.tokens, fontSize)}
           </YStack>
         );
       case "code":
         return (
           <YStack key={index} backgroundColor="backgroundSecondary" p={Spacing.two} rounded={Spacing.one}>
-            <Text color="text" fontFamily="mono" whiteSpace="pre-wrap" overflowWrap="anywhere">
+            <Text color="text" fontSize={fontSize} fontFamily="mono" whiteSpace="pre-wrap" overflowWrap="anywhere">
               {token.text}
             </Text>
           </YStack>
@@ -72,9 +73,9 @@ function renderBlocks(tokens: Token[]): ReactNode[] {
           <YStack key={index} role="list" gap={Spacing.one}>
             {items.map((item, itemIndex) => (
               <XStack key={itemIndex} role="listitem" gap={Spacing.two} items="flex-start">
-                <Text color="text">{start === "" ? "•" : `${start + itemIndex}.`}</Text>
+                <Text color="text" fontSize={fontSize}>{start === "" ? "•" : `${start + itemIndex}.`}</Text>
                 <YStack shrink={1} minW={0} gap={Spacing.one}>
-                  {renderBlocks(item.tokens)}
+                  {renderBlocks(item.tokens, fontSize)}
                 </YStack>
               </XStack>
             ))}
@@ -86,6 +87,7 @@ function renderBlocks(tokens: Token[]): ReactNode[] {
           <Text
             key={index}
             color="text"
+            fontSize={fontSize}
             whiteSpace="pre-wrap"
             overflowWrap="anywhere"
             fontWeight={token.type === "heading" ? "700" : undefined}
@@ -98,7 +100,8 @@ function renderBlocks(tokens: Token[]): ReactNode[] {
 }
 
 export default memo(function MessageMarkdown({ text }: Readonly<{ text: string }>) {
+  const { font } = useAppearance();
   if (!text) return null;
 
-  return <YStack minW={0} gap={Spacing.one}>{renderBlocks(parseMessageMarkdown(text))}</YStack>;
+  return <YStack minW={0} gap={Spacing.one}>{renderBlocks(parseMessageMarkdown(text), font(16))}</YStack>;
 });

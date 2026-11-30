@@ -1,13 +1,16 @@
 import { useState } from "react";
-import { Button, Popover, Text, XStack } from "tamagui";
+import { Popover, Text, XStack } from "tamagui";
+import { Button } from "@/components/controls";
 
 import { ChevronLeft } from "@/components/icons";
 import MessageReactionPicker from "@/components/message-reaction-picker";
 import { Spacing } from "@/config/layout";
+import { useAppearance } from "@/hooks/use-appearance";
 import type { MessageOptionsButtonProps } from "./message-options-button";
 
 export default function MessageOptionsButton({ messageId, onEditTags, onReply, reaction, onReact }: MessageOptionsButtonProps) {
   const [open, setOpen] = useState(false);
+  const { settings } = useAppearance();
 
   return (
     <Popover open={open} onOpenChange={setOpen} placement="top-end" offset={Spacing.one}
@@ -21,7 +24,7 @@ export default function MessageOptionsButton({ messageId, onEditTags, onReply, r
         </Button>
       </Popover.Trigger>
       <Popover.Content aria-label="Nachrichtenoptionen" backgroundColor="background"
-        borderWidth={1} borderColor="backgroundSelected" rounded={Spacing.two} p={Spacing.two} gap={Spacing.one}>
+        borderWidth={1} borderColor="backgroundSelected" rounded={settings.surfaces.cardRadius} p={Spacing.two} gap={Spacing.one}>
         <Text color="textSecondary" fontSize={12}>Reaktionen bleiben auf diesem Gerät.</Text>
         <MessageReactionPicker selected={reaction} onSelect={(emoji) => {
           setOpen(false);

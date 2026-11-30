@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { Button, Input, Label, Switch, Text, XStack, YStack } from "tamagui";
+import { Label, Switch, Text, XStack, YStack } from "tamagui";
+import { Button, Input } from "@/components/controls";
 
 import Header from "@/components/header";
 import { FontSize, Spacing } from "@/config/layout";

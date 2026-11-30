@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { Button, Text, YStack } from "tamagui";
+import { Text, YStack } from "tamagui";
+import { Button } from "@/components/controls";
 
 import Header from "@/components/header";
 import UserPicker, { type InviteeSelection } from "@/components/user-picker";

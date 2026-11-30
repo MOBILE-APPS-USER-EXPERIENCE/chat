@@ -1,5 +1,6 @@
 import { router } from "expo-router";
-import { Button, Text, YStack } from "tamagui";
+import { Text, YStack } from "tamagui";
+import { Button } from "@/components/controls";
 
 import Header from "@/components/header";
 import { QrCode, User, Users } from "@/components/icons";

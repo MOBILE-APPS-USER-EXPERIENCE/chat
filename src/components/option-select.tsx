@@ -2,6 +2,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Adapt, Select, Sheet, Text, XStack } from "tamagui";
 
 import { FontSize, Spacing } from "@/config/layout";
+import { useAppearance } from "@/hooks/use-appearance";
 
 export type SelectOption<T extends string> = { value: T; label: string };
 
@@ -25,6 +26,7 @@ export default function OptionSelect<T extends string>({
   onValueChange: (value: T) => void;
 }>) {
   const insets = useSafeAreaInsets();
+  const { settings } = useAppearance();
 
   function handleChange(raw: string) {
     const match = options.find((option) => option.value === raw);
@@ -37,6 +39,7 @@ export default function OptionSelect<T extends string>({
   return (
     <Select value={selectedValue} onValueChange={handleChange}>
       <Select.Trigger
+        rounded={settings.surfaces.fieldRadius}
         id={id}
         borderColor="backgroundSelected"
         h={Spacing.inputHeight}
@@ -51,7 +54,7 @@ export default function OptionSelect<T extends string>({
           {/* No overlay color: the only existing one is a hardcoded rgba (known deviation). */}
           <Sheet.Overlay />
           <Sheet.Container>
-            <Sheet.Background backgroundColor="background" />
+            <Sheet.Background backgroundColor="background" rounded={settings.surfaces.cardRadius} />
             <Sheet.ScrollView>
               <Adapt.Contents />
             </Sheet.ScrollView>

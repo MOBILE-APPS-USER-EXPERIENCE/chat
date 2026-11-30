@@ -1,9 +1,11 @@
 import { SectionList } from "react-native";
-import { Button, Input, Spinner, Text, XStack, YStack } from "tamagui";
+import { Spinner, Text, XStack, YStack } from "tamagui";
+import { Button, Input } from "@/components/controls";
 
 import Avatar from "@/components/avatar";
 import { ChevronLeft } from "@/components/icons";
 import { Spacing } from "@/config/layout";
+import { useAppearance } from "@/hooks/use-appearance";
 import { useChatMembers } from "@/hooks/use-chat-members";
 import { useMessageSearch, type ChatSearchHit } from "@/hooks/use-message-search";
 import type { MessageSearchHit } from "@/storage/searchMessages";
@@ -17,12 +19,13 @@ export function MessageSearchInput({ value, onChange, chatOnly }: Readonly<{
   chatOnly?: boolean;
 }>) {
   const label = chatOnly ? "Nachrichten oder Tags in diesem Chat suchen" : "Chats, Nachrichten oder Tags suchen";
+  const { font, settings } = useAppearance();
   return (
     <XStack px={Spacing.three} pb={Spacing.two} gap={Spacing.two} items="center">
-      <XStack flex={1} items="center" backgroundColor="backgroundElement" rounded={Spacing.three} px={Spacing.two}>
+      <XStack flex={1} items="center" backgroundColor="backgroundElement" rounded={settings.surfaces.fieldRadius} px={Spacing.two}>
         <Input flex={1} minW={0} borderWidth={0} value={value} onChangeText={onChange} aria-label={label}
           placeholder={chatOnly ? "Im Chat suchen" : "Chats, Nachrichten oder Tags suchen"}
-          color="text" placeholderTextColor="textSecondary" backgroundColor="transparent" />
+          color="text" fontSize={font(16)} placeholderTextColor="textSecondary" backgroundColor="transparent" />
         {value.length > 0 && (
           <Button variant="quiet" circular size="sm" aria-label="Suche leeren" onPress={() => onChange("")}>×</Button>
         )}
@@ -93,6 +96,7 @@ function MessageSearchRow({ hit, query, profiles, selfUserid, onSelect }: Readon
 }>) {
   const { chat, message, tags } = hit;
   const { members } = useChatMembers(chat.id, chat.directchat);
+  const { font, settings } = useAppearance();
   const name = chatDisplayName({ chat, members, profiles, selfUserid });
   const body = message.text?.trim() || (message.photoId ? "Foto" : message.fileId ? "Datei" : "Nachricht");
   const sender = message.userid.toLowerCase() === selfUserid.toLowerCase()
@@ -109,9 +113,9 @@ function MessageSearchRow({ hit, query, profiles, selfUserid, onSelect }: Readon
           <Text color="textSecondary">{date}</Text>
         </XStack>
         <YStack backgroundColor="backgroundElement" borderLeftWidth={2} borderLeftColor="backgroundSelected"
-          rounded={Spacing.two} px={Spacing.two} py={Spacing.two} gap={Spacing.one}>
-          <Text color="textSecondary" fontSize={12} text="left">{sender}</Text>
-          <Text color="text" text="left" whiteSpace="pre-wrap" overflowWrap="anywhere">
+          rounded={settings.surfaces.bubbleRadius} px={Spacing.two} py={Spacing.two} gap={Spacing.one}>
+          <Text color="textSecondary" fontSize={font(12)} text="left">{sender}</Text>
+          <Text color="text" fontSize={font(16)} text="left" whiteSpace="pre-wrap" overflowWrap="anywhere">
             <SearchMatch value={body} query={query} />
           </Text>
         </YStack>
