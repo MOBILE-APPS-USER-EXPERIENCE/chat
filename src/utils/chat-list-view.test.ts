@@ -20,6 +20,7 @@ const chat = (id: number, firstSeenAt: number): ChatRow => ({
   firstSeenAt,
   missingSince: null,
   goneAt: null,
+  strictUpgrade: null,
   syncedAt: firstSeenAt,
   polledUpTo: 0,
   lastPolledAt: null,

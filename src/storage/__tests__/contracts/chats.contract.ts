@@ -134,5 +134,29 @@ export function chatRepositoryContract(name: string, make: () => Promise<Account
             await storage.chats.applySnapshot([], 100);
             expect(await storage.chats.list()).toEqual([]);
         });
+
+        it('never overwrites a stored upgrade with a snapshot', async () => {
+            await storage.chats.applySnapshot([snapshot(1)], 100);
+            const upgrade = { fromId: 4, kind: 'group' as const, moderation: true };
+            await storage.messages.appendBatch(1, [{
+                id: 4, userid: 'owner', userNick: null, userFullname: null, userHash: null,
+                sentAt: null, serverTime: null, important: false, text: 'x', photoId: null, fileId: null, position: null,
+            }], 110, { upgrade });
+            await storage.chats.applySnapshot([{ ...snapshot(1), name: 'Renamed' }], 200);
+            expect(await storage.chats.get(1)).toMatchObject({ name: 'Renamed', strictUpgrade: upgrade });
+        });
+
+        it('removes the stored upgrade with the chat on purge', async () => {
+            await storage.chats.applySnapshot([snapshot(1)], 100);
+            await storage.messages.appendBatch(1, [{
+                id: 1, userid: 'owner', userNick: null, userFullname: null, userHash: null,
+                sentAt: null, serverTime: null, important: false, text: 'x', photoId: null, fileId: null, position: null,
+            }], 110, { upgrade: { fromId: 1, kind: 'group', moderation: false } });
+            await storage.chats.purge(1);
+            expect(await storage.chats.get(1)).toBeNull();
+            // A re-created chat with the same id starts without an upgrade.
+            await storage.chats.applySnapshot([snapshot(1)], 300);
+            expect((await storage.chats.get(1))?.strictUpgrade).toBeNull();
+        });
     });
 }

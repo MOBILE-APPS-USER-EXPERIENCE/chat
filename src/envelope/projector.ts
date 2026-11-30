@@ -1,9 +1,9 @@
 import { decodeText, validateEvent } from "./codec";
+import { findUpgrade } from "./findUpgrade";
 import { chatHeaderOf, tagKey, normalizeTag } from "./header";
 import { decodeLegacyText } from "./legacyText";
 import type {
   ChatHeader,
-  ChatKind,
   DecodedEnvelopeEvent,
   Participation,
   ProjectChatInput,
@@ -34,10 +34,6 @@ interface ResolvedTarget {
   message: MessageState | null;
 }
 
-function isCompatibleKind(kind: ChatKind, directchat: boolean): boolean {
-  return (kind === "direct") === directchat;
-}
-
 function rowAuthor(row: ProjectionRow): string {
   return row.author.toLowerCase();
 }
@@ -54,10 +50,6 @@ function preferenceSlot(chatId: number | undefined): string {
   return chatId === undefined ? "" : String(chatId);
 }
 
-function makeHeader(kind: ChatKind, moderation: boolean | undefined): ChatHeader {
-  return { kind, moderation: moderation === true };
-}
-
 export function projectChat(input: ProjectChatInput): ProjectChatResult {
   const rows = [...input.rows].sort((left, right) => left.serverId - right.serverId);
   const owner = input.chat.ownerUserid?.toLowerCase() ?? null;
@@ -71,23 +63,13 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
   let startServerId: number | null = validHeader ? rows[0]?.serverId ?? null : null;
 
   if (!validHeader && input.chat.id !== 0 && owner !== null) {
-    let upgradeIndex = -1;
-    for (let index = 0; index < rows.length; index += 1) {
-      const text = rows[index].text;
-      if (text === null) continue;
-      const decoded = decodeText(text);
-      if (!decoded.ok || decoded.event.type !== "chat.upgrade") continue;
-      const valid = validateEvent(decoded.event);
-      if (!valid.ok || !valid.known || valid.event.type !== "chat.upgrade") continue;
-      const author = rowAuthor(rows[index]);
-      if (author !== owner || !isCompatibleKind(valid.event.payload.kind, input.chat.directchat)) continue;
-      upgradeIndex = index;
-      header = makeHeader(valid.event.payload.kind, valid.event.payload.moderation);
+    const upgrade = findUpgrade(rows, input.chat);
+    if (upgrade !== null) {
+      mode = "strict";
+      header = upgrade.header;
       displayName = input.chat.name;
-      startServerId = rows[index].serverId;
-      break;
+      startServerId = upgrade.serverId;
     }
-    if (upgradeIndex >= 0) mode = "strict";
   }
 
   if (mode === "foreign") {

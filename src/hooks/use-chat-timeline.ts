@@ -117,6 +117,9 @@ export function useChatTimeline(
 
   const strict = state.chat !== null && strictInfoOf(state.chat) !== null;
   const chatName = state.chat?.name ?? "";
+  // The upgrade identity: a newly detected upgrade changes the strict start and the header, so
+  // the projection must be rebuilt even when the rows did not change.
+  const upgradeKey = state.chat?.strictUpgrade?.fromId ?? 0;
   const membersKey = JSON.stringify(state.members);
   const rowCount = state.rows.length;
   const maxRowId = rowCount === 0 ? 0 : state.rows[rowCount - 1].id;
@@ -139,10 +142,11 @@ export function useChatTimeline(
     };
     // The projection only depends on the chat name, the member list, the loaded rows and the
     // outbox rows; the row count plus the highest id identify the row set without hashing every
-    // text, and the outbox key identifies the queued events. The state fields are read through
-    // the closure, so they are intentionally not dependencies.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by name, members JSON, row count, max id and outbox key
-  }, [strict, chatName, membersKey, rowCount, maxRowId, outboxRowsKey, selfUserid]);
+    // text, and the outbox key identifies the queued events. The upgrade identity is part of the
+    // key because a detected upgrade changes the strict start without changing any row. The state
+    // fields are read through the closure, so they are intentionally not dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by name, upgrade, members JSON, row count, max id and outbox key
+  }, [strict, chatName, upgradeKey, membersKey, rowCount, maxRowId, outboxRowsKey, selfUserid]);
 
   const projection = projected?.projection ?? null;
 

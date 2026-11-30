@@ -142,7 +142,7 @@ export function chatDisplayName(args: {
  * only the display name part is returned. Foreign chats keep their raw name.
  */
 export function chatTitle(
-  chat: Pick<ChatRow, "id" | "name" | "directchat" | "ownerUserid">,
+  chat: Pick<ChatRow, "id" | "name" | "directchat" | "ownerUserid" | "strictUpgrade">,
 ): string {
   return strictInfoOf(chat)?.display ?? chat.name;
 }

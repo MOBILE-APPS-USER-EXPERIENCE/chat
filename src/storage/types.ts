@@ -1,3 +1,5 @@
+import type { StrictUpgrade } from "../envelope";
+
 export type ChatRole = "owner" | "member" | "invited" | "admin" | "none";
 export type MemberRole = "owner" | "member" | "invited";
 
@@ -12,6 +14,11 @@ export type ChatRow = {
   firstSeenAt: number;
   missingSince: number | null;
   goneAt: number | null;
+  /**
+   * The detected owner `chat.upgrade` of this chat, or null. Local: written by the poll when it
+   * first sees a valid upgrade, never overwritten by `applySnapshot`, cleared by `resetChat`.
+   */
+  strictUpgrade: StrictUpgrade | null;
   syncedAt: number;
   polledUpTo: number;
   lastPolledAt: number | null;

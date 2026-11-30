@@ -1,4 +1,5 @@
 import type { AccountSettingKey, ChatSettingKey } from "./settingsRegistry";
+import type { StrictUpgrade } from "../envelope";
 import type {
   AccountEntry,
   ChatRow,
@@ -139,13 +140,18 @@ export interface MessageRepository {
   ): Promise<RawMessage[]>;
   /** Counts messages with a server id greater than the supplied id. */
   countAfter(chatId: number, afterId: number): Promise<number>;
-  /** Atomically inserts new messages and advances the chat polling cursor. */
+  /**
+   * Atomically inserts new messages and advances the chat polling cursor. `opts.upgrade` stores a
+   * detected owner upgrade in the same transaction, but only when the chat has none yet (first
+   * wins, never overwritten).
+   */
   appendBatch(
     chatId: number,
     msgs: RawMessageInput[],
     now: number,
-  ): Promise<{ inserted: number; polledUpTo: number }>;
-  /** Deletes all messages in a chat and resets its polling cursor. */
+    opts?: { upgrade?: StrictUpgrade },
+  ): Promise<{ inserted: number; polledUpTo: number; upgraded: boolean }>;
+  /** Deletes all messages in a chat, resets its polling cursor and clears the stored upgrade. */
   resetChat(chatId: number): Promise<void>;
 }
 

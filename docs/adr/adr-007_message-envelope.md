@@ -66,6 +66,8 @@ Not done:
   `preference.set`.
 - Upgrade-by-event detection in the sending code: a chat made strict by a `chat.upgrade` event is
   not detected, because `ChatWriter` and `LocalDataService` decide by the name header only.
+  Detection at poll time exists (`findUpgrade` + `chats.strictUpgrade`), but sending an upgrade
+  event is not implemented.
 - Writing the projection tables: `replaceProjected` exists on the tag and reaction repositories
   (with contract tests) but no production code calls it, so the tables are not filled from the
   projection.

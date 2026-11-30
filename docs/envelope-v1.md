@@ -151,8 +151,9 @@ silently and is not counted as `rejected`. Drafts are never events.
 
 Implementation: pending events are appended to the projection input as virtual rows of the sender
 (server id above all real ids); the `(author, id)` dedup hides them once the real row arrives.
-Strict detection is by name header only; a chat made strict by an upgrade event is not detected by
-the sending code yet.
+Strict detection covers both a name header and an upgrade event: the poll stores the first valid
+owner upgrade on the chat row (`strictUpgrade`) in the same transaction as the messages, and the
+sending code treats such a chat as strict. Sending an upgrade event is not implemented yet.
 
 ## 6. Projection
 

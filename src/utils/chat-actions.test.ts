@@ -42,6 +42,7 @@ const chat = (id: number, directchat = false): ChatRow => ({
   firstSeenAt: 1,
   missingSince: null,
   goneAt: null,
+  strictUpgrade: null,
   syncedAt: 1,
   polledUpTo: 0,
   lastPolledAt: null,
@@ -171,13 +172,14 @@ describe("chatTitle", () => {
         name: buildChatName("Lerngruppe", { kind: "group", moderation: false }),
         directchat: false,
         ownerUserid: "owner01",
+        strictUpgrade: null,
       }),
     ).toBe("Lerngruppe");
     expect(
-      chatTitle({ id: 0, name: "Chat 0", directchat: false, ownerUserid: "owner01" }),
+      chatTitle({ id: 0, name: "Chat 0", directchat: false, ownerUserid: "owner01", strictUpgrade: null }),
     ).toBe("Chat 0");
     expect(
-      chatTitle({ id: 7, name: "Ohne Header", directchat: false, ownerUserid: "owner01" }),
+      chatTitle({ id: 7, name: "Ohne Header", directchat: false, ownerUserid: "owner01", strictUpgrade: null }),
     ).toBe("Ohne Header");
   });
 });

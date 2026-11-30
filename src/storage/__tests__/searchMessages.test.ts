@@ -69,6 +69,7 @@ const chat: ChatRow = {
   firstSeenAt: 100,
   missingSince: null,
   goneAt: null,
+  strictUpgrade: null,
   syncedAt: 100,
   polledUpTo: 0,
   lastPolledAt: null,

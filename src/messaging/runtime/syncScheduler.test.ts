@@ -539,6 +539,39 @@ describe("SyncScheduler", () => {
     scheduler.stop();
   });
 
+  test("emits emitChats when a poll stores a new upgrade", async () => {
+    const { session, scheduler, factory, api, events } = setup();
+    const storage = await factory.open("acc1");
+    await storage.chats.applySnapshot([snap(1)], Date.now());
+    api.chats = [snap(1)];
+    api.messages.set(1, [
+      {
+        ...msg(1),
+        userid: "owner",
+        text: encodeEvent({
+          id: "event-00000001",
+          type: "chat.upgrade",
+          payload: { kind: "group", moderation: false },
+        }),
+      },
+    ]);
+
+    const chatsListener = jest.fn();
+    events.subscribeChats(chatsListener);
+
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush();
+
+    expect(chatsListener).toHaveBeenCalled();
+    expect((await storage.chats.get(1))?.strictUpgrade).toEqual({
+      fromId: 1,
+      kind: "group",
+      moderation: false,
+    });
+    scheduler.stop();
+  });
+
   test("onInvalidToken is wired through to the deps callback", async () => {
     const { session, scheduler, api, invalidTokenCalls } = setup();
     api.failWith("getChats", new InvalidTokenError());

@@ -82,6 +82,6 @@ describe("strictInfoOf", () => {
 
   test("a chat without a header and without an upgrade is foreign", () => {
     expect(strictInfoOf(chat())).toBeNull();
-    expect(strictInfoOf(chat({ strictUpgrade: undefined }))).toBeNull();
+    expect(strictInfoOf(chat({ strictUpgrade: null }))).toBeNull();
   });
 });

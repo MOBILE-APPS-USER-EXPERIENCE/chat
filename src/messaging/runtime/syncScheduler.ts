@@ -181,6 +181,14 @@ export class SyncScheduler {
     ) {
       this.deps.events.emitMessages(chatId);
     }
+    // A newly stored upgrade changes the chat mode: the timeline only reloads on message events
+    // when the chat is already strict, so the chat list must be notified explicitly.
+    if (
+      (result.status === "ok" || result.status === "reset") &&
+      result.upgraded === true
+    ) {
+      this.deps.events.emitChats();
+    }
     return result;
   }
 
@@ -595,6 +603,12 @@ export class SyncScheduler {
             ) {
               this.deps.events.emitMessages(chatId);
             }
+            if (
+              (result.status === "ok" || result.status === "reset") &&
+              result.upgraded === true
+            ) {
+              this.deps.events.emitChats();
+            }
             this.deps.events.emitOutbox(chatId);
           })();
         },
@@ -708,6 +722,12 @@ export class SyncScheduler {
         pollResult.inserted > 0
       ) {
         this.deps.events.emitMessages(entry.chatId);
+      }
+      if (
+        (pollResult.status === "ok" || pollResult.status === "reset") &&
+        pollResult.upgraded === true
+      ) {
+        this.deps.events.emitChats();
       }
     }
   }

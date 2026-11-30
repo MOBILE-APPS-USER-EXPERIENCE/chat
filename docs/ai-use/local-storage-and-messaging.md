@@ -144,6 +144,16 @@ iterated on with human feedback; it was not accepted automatically.
   system item missing or `left`, and no queued `joined`), applied by `SyncScheduler` after every
   successful cycle for strict chats that were polled at least once, at most once per chat and
   account session.
+- Upgrade detection is a poll-time step, not a separate scan. `findUpgrade` in
+  `src/envelope/findUpgrade.ts` returns the valid owner `chat.upgrade` with the lowest server id
+  (same validation as the projector: decodable, `chat.upgrade`, author is the owner, kind matches
+  `directchat`, chat id not 0, owner known). `pollChat` runs it only for chats that are not strict
+  yet and passes the result to `MessageRepository.appendBatch`, which writes it on the chat row in
+  the same transaction as the messages. The first upgrade wins and is never overwritten; a
+  snapshot never touches it, `resetChat` clears it and `purge` removes it with the row. The three
+  columns (`strict_from_id`, `strict_kind`, `strict_moderation`) are local state, so the chat
+  becomes strict without reopening it. `strictInfoOf` prefers a valid name header over the stored
+  upgrade. Sending an upgrade event is not implemented yet.
 - Edit and delete (ADR-008) reuse that write path instead of adding a second one. A sent message
   becomes an `edit` or `delete` event through `ChatWriter`; an unsent row is rewritten in place by
   `ChatWriter.editPendingMessage`, which keeps the event id and the `replyTo` of the stored

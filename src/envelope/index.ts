@@ -1,6 +1,8 @@
 export { buildEventText } from "./build";
 export { decodeText, encodeEvent, validateEvent } from "./codec";
 export { buildChatName, chatHeaderOf, normalizeTag, parseChatHeader, tagKey } from "./header";
+export { findUpgrade } from "./findUpgrade";
+export type { FoundUpgrade, UpgradeChatLike } from "./findUpgrade";
 export { decodeLegacyText } from "./legacyText";
 export { projectChat } from "./projector";
 export { isReference, legacyReference } from "./reference";

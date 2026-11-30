@@ -10,12 +10,14 @@ import { keepIfEqual } from "../utils/keep-if-equal";
 const STORAGE_RETRY_MS = 200;
 
 /**
- * One cached strict-chat preview. `latestId` and `membersKey` identify the input the projection was
- * built from, so a chat is only re-projected when its newest raw row or its member list changed.
+ * One cached strict-chat preview. `latestId`, `membersKey` and `upgradeKey` identify the input the
+ * projection was built from, so a chat is only re-projected when its newest raw row, its member
+ * list or its detected upgrade changed.
  */
 type StrictCacheEntry = {
   latestId: number;
   membersKey: string;
+  upgradeKey: number;
   preview: StrictChatPreview | null;
 };
 
@@ -57,8 +59,14 @@ export function useChatPreviews(): {
         const latestId = latest[chat.id]?.id ?? 0;
         const members = await storage.chats.listMembers(chat.id);
         const membersKey = JSON.stringify(members);
+        const upgradeKey = chat.strictUpgrade?.fromId ?? 0;
         const cached = strictCache.current.get(chat.id);
-        if (cached !== undefined && cached.latestId === latestId && cached.membersKey === membersKey) {
+        if (
+          cached !== undefined &&
+          cached.latestId === latestId &&
+          cached.membersKey === membersKey &&
+          cached.upgradeKey === upgradeKey
+        ) {
           result[chat.id] = cached.preview;
           continue;
         }
@@ -77,7 +85,7 @@ export function useChatPreviews(): {
                 time: row === undefined ? chat.firstSeenAt : row.sentAt ?? row.receivedAt,
               };
         if (!isCurrent()) return result;
-        strictCache.current.set(chat.id, { latestId, membersKey, preview });
+        strictCache.current.set(chat.id, { latestId, membersKey, upgradeKey, preview });
         result[chat.id] = preview;
       }
       for (const chatId of [...strictCache.current.keys()]) {
