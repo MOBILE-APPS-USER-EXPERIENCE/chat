@@ -7,6 +7,7 @@ import {
 } from "@/messaging/errors";
 
 import { describeAuthError } from "./auth-error";
+import { stripStudyRoomPrefix } from "./study-room-name";
 import type { ChatRow, ProfileRow } from "@/storage/types";
 
 export type InviteeResolution =
@@ -120,7 +121,7 @@ export function chatDisplayName(args: {
   selfUserid: string;
 }): string {
   const fallback = chatTitle(args.chat);
-  if (!args.chat.directchat) return fallback;
+  if (!args.chat.directchat) return stripStudyRoomPrefix(fallback);
   const self = args.selfUserid.toLowerCase();
   const other = args.members.find(
     (member) => member.userid.toLowerCase() !== self,

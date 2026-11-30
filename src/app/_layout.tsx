@@ -100,6 +100,10 @@ export default function RootLayout() {
                   name="exam-phase/learning-status"
                   options={{ headerShown: false }}
                 />
+                <Stack.Screen
+                  name="exam-phase/create-room"
+                  options={{ headerShown: false }}
+                />
               </Stack.Protected>
               <Stack.Protected guard={!signedIn}>
                 <Stack.Screen name="(auth)/login" />
