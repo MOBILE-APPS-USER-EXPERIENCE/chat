@@ -8,6 +8,10 @@ export type MessageOptionsButtonProps = {
   onReact: (emoji: string) => void;
   /** True in a strict chat: reactions and tags are shared events, not device-only. */
   shared: boolean;
+  /** Only set for messages the current user may edit (own text messages). */
+  onEdit?: () => void;
+  /** Only set for messages the current user may delete (own messages). */
+  onDelete?: () => void;
 };
 
 const MessageOptionsButton: ComponentType<MessageOptionsButtonProps> = () => null;
