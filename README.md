@@ -79,6 +79,19 @@ vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
   erzwingt nichts, ältere Nachrichten bleiben normaler Text, und andere Apps
   zeigen die Ereignisse als unlesbaren Text. Lokale Tags und Reaktionen des
   Chats bleiben auf dem Gerät gespeichert, werden aber nicht mehr angezeigt.
+- Chat verlassen und Chat löschen auch aus der Chatliste (nach links wischen auf dem
+  Handy, ⋯-Menü überall) und aus den Chat-Infos. Verlassen (nur Mitglieder, nur
+  online) nutzt `leavechat`; danach bleibt der Chat schreibgeschützt in der Chatliste
+  („Nicht mehr Mitglied“), bis man ihn selbst löscht. Auch öffentliche Chats, die der
+  Server danach wieder als „nicht beigetreten“ listet, merkt sich die App dafür lokal
+  (Chat-Einstellung `left`, nur dieses Gerät). **Chat löschen gilt nur für dieses Gerät:** Der Chat
+  wird ausgeblendet (Chat-Einstellung `hidden`, ADR-006 Klasse C), die anderen
+  Mitglieder merken nichts, man bleibt Mitglied bzw. Ersteller, und auf anderen
+  Geräten ist er weiter da. Kommt eine neue Nachricht, erscheint er wieder.
+- Chat-Infos (Tippen auf den Chatnamen im Chat): Initialen-Avatar, Name,
+  Öffentlich/Privat/Direktchat, Mitgliederzahl, Mitglieder (Du, Ersteller, dann
+  alphabetisch) und Eingeladene. Eine Beschreibung gibt es nicht, weil der Server
+  kein Feld dafür hat.
 
 Nicht implementiert sind in diesem Branch Anhänge/Uploads, QR-Code-Scannen und
 Push-Nachrichten.

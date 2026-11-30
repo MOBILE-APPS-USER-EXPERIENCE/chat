@@ -1,6 +1,6 @@
 import { isReference, normalizeTag, strictInfoOf, tagKey } from "../envelope";
 import type { AccountStorage } from "../storage/ports";
-import type { AccountSettingKey } from "../storage/settingsRegistry";
+import type { AccountSettingKey, ChatSettingKey } from "../storage/settingsRegistry";
 import type { MessageTagInput } from "../storage/types";
 
 /** Maximum length of one tag, in UTF-16 units (envelope spec section 4). */
@@ -132,6 +132,35 @@ export class LocalDataService {
     const storage = this.requireStorage();
     await storage.accountSettings.set(key, JSON.stringify(value), this.deps.now());
     this.deps.events.emitAccountSettings();
+  }
+
+  /** Reads and parses a chat setting. A corrupt value returns null instead of throwing. */
+  async readChatSetting(chatId: number, key: ChatSettingKey): Promise<unknown | null> {
+    const storage = this.requireStorage();
+    const row = await storage.chatSettings.get(chatId, key);
+    if (row === null) return null;
+    try {
+      return JSON.parse(row.value) as unknown;
+    } catch {
+      // A corrupt value is treated as "no value"; the raw text stays in storage.
+      return null;
+    }
+  }
+
+  /** Serializes and stores a chat setting, then notifies the chat-data listeners of that chat. */
+  async writeChatSetting(
+    chatId: number,
+    key: ChatSettingKey,
+    value: unknown,
+  ): Promise<void> {
+    const storage = this.requireStorage();
+    await storage.chatSettings.set(chatId, key, JSON.stringify(value), this.deps.now());
+    this.deps.events.emitChatData(chatId);
+  }
+
+  /** "Chat löschen" in this app: hides the chat on this device only (setting `hidden`, class C). */
+  async hideChat(chatId: number): Promise<void> {
+    await this.writeChatSetting(chatId, "hidden", { at: this.deps.now() });
   }
 
   private requireStorage(): AccountStorage {

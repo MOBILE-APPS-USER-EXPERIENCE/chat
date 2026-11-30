@@ -15,6 +15,10 @@ export const ACCOUNT_SETTINGS = {
 
 export const CHAT_SETTINGS = {
   draft: { class: "C" },
+  /** "Chat löschen" in this app: hidden on this device only, `{ at: <ms> }`. */
+  hidden: { class: "C" },
+  /** Left in this app; keeps the chat in the chat list until the user deletes it, `{ at: <ms> }`. */
+  left: { class: "C" },
   mute: { class: "B" },
   read_marker: { class: "B" },
 } as const;

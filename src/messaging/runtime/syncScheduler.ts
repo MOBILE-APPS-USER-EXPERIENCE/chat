@@ -287,8 +287,27 @@ export class SyncScheduler {
     if (this.chatActions === null)
       throw new Error("No active account to leave a chat");
     const result = await this.chatActions.leaveChat(chatId);
+    await this.rememberLeft(chatId);
     if (result.refreshed) this.deps.events.emitChats();
     return result;
+  }
+
+  /**
+   * Marks a chat as left on this device (chat setting `left`, ADR-006 class C), so the chat list
+   * keeps showing it read-only until the user deletes it. The server answer alone is not enough:
+   * a left public chat comes back from `getchats` with `joined: false`, like any public chat.
+   * A failed write only loses that marker; the leave itself already succeeded.
+   */
+  private async rememberLeft(chatId: number): Promise<void> {
+    const storage = this.storage;
+    if (storage === null) return;
+    try {
+      const now = this.deps.now();
+      await storage.chatSettings.set(chatId, "left", JSON.stringify({ at: now }), now);
+      this.deps.events.emitChatData(chatId);
+    } catch (error) {
+      console.warn("Remembering a left chat failed.", error);
+    }
   }
 
   /** True while a `chat.upgrade` of this chat is in flight (ADR-007 section 3). */
