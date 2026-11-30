@@ -4,6 +4,7 @@ import type { ProjectChatResult, TimelineItem } from "../envelope";
 import type { ProfileRow } from "../storage/types";
 import {
   buildStrictEntries,
+  filterTimelineByTag,
   profileName,
   projectionTagList,
   reactionSummaries,
@@ -205,5 +206,40 @@ describe("tagDisplays and projectionTagList", () => {
 
   test("lists every distinct tag once, sorted for German", () => {
     expect(projectionTagList(projection)).toEqual(["Prüfung", "Wichtig"]);
+  });
+});
+
+describe("filterTimelineByTag", () => {
+  const projection = {
+    timeline: [item(1), item(2), item(3)],
+    tags: {
+      "event-1": [{ key: "prüfung", display: "Prüfung" }],
+      "event-2": [{ key: "wichtig", display: "Wichtig" }],
+    },
+  } as unknown as ProjectChatResult;
+
+  test("returns the whole timeline for a null tag", () => {
+    expect(filterTimelineByTag(projection, null)).toBe(projection.timeline);
+  });
+
+  test("keeps only the items that carry the tag", () => {
+    expect(filterTimelineByTag(projection, "Prüfung").map((entry) => entry.serverId)).toEqual([1]);
+    expect(filterTimelineByTag(projection, "Wichtig").map((entry) => entry.serverId)).toEqual([2]);
+  });
+
+  test("compares by tag key, so the spelling of the chip does not matter", () => {
+    expect(filterTimelineByTag(projection, "PRÜFUNG").map((entry) => entry.serverId)).toEqual([1]);
+  });
+
+  test("returns an empty list for a tag nobody carries", () => {
+    expect(filterTimelineByTag(projection, "Unbekannt")).toEqual([]);
+  });
+
+  test("matches a plain row by its m<serverId> target", () => {
+    const plain = {
+      timeline: [item(4, { eventId: null })],
+      tags: { m4: [{ key: "prüfung", display: "Prüfung" }] },
+    } as unknown as ProjectChatResult;
+    expect(filterTimelineByTag(plain, "Prüfung").map((entry) => entry.serverId)).toEqual([4]);
   });
 });

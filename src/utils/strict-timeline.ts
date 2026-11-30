@@ -1,4 +1,5 @@
 import type { OutsiderGroup, ProjectChatResult, TimelineItem } from "../envelope";
+import { tagKey } from "../envelope";
 import type { ProfileRow } from "../storage/types";
 import type { ReactionSummary } from "./chat-data-view";
 
@@ -111,6 +112,27 @@ export function projectionTagList(projection: ProjectChatResult): string[] {
     }
   }
   return [...byKey.values()].sort((left, right) => left.localeCompare(right, "de"));
+}
+
+/**
+ * The timeline items that carry the given tag, read from the live projection (ADR-007). The tag
+ * filter of a strict chat works on the projection, not on the tag table: the table is a copy that
+ * lags behind the pending overlay, and the chat screen already holds the projection.
+ *
+ * `tag` is a display name; it is compared by `tagKey`, so the spelling of the filter chip does not
+ * have to match the spelling of the event. A null tag returns every item.
+ */
+export function filterTimelineByTag(
+  projection: ProjectChatResult,
+  tag: string | null,
+): TimelineItem[] {
+  if (tag === null) return projection.timeline;
+  const key = tagKey(tag);
+  return projection.timeline.filter((item) =>
+    (projection.tags[item.eventId ?? `m${item.serverId}`] ?? []).some(
+      (entry) => entry.key === key,
+    ),
+  );
 }
 
 /** Longest quote shown above a bubble, in UTF-16 units. */

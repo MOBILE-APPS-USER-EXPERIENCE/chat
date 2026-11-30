@@ -24,6 +24,7 @@ import { chatDisplayName } from "@/utils/chat-actions";
 import { chatAccess } from "@/utils/chat-access";
 import {
   chatActivityTime,
+  chatListName,
   formatChatListTime,
   previewText,
   sortChatsByActivity,
@@ -47,12 +48,17 @@ function ChatListItem({
   nowMs: number;
 }>) {
   const { members } = useChatMembers(chat.id, chat.directchat);
-  const displayName = chatDisplayName({
-    chat,
-    members,
-    profiles,
-    selfUserid,
-  });
+  const strict = strictInfoOf(chat) !== null;
+  const displayName = chatListName(
+    strict,
+    strictChatPreview,
+    chatDisplayName({
+      chat,
+      members,
+      profiles,
+      selfUserid,
+    }),
+  );
   const access = chatAccess(chat);
   const accessLabel =
     access === "removed"
@@ -60,7 +66,6 @@ function ChatListItem({
       : access === "deleted"
         ? "Gelöscht"
         : null;
-  const strict = strictInfoOf(chat) !== null;
   const time = strict
     ? chatActivityTime(chat, latest, strictChatPreview ?? null)
     : chatActivityTime(chat, latest);

@@ -35,7 +35,7 @@ there is no practical length limit, and a request limit exists (HTML 403, size u
 
 ## Implementation status
 
-Verified against the code on 2026-11-29.
+Verified against the code on 2026-11-30.
 
 Done:
 
@@ -53,9 +53,15 @@ Done:
 - Self-heal: `needsJoinedEvent` (`src/messaging/strictChat.ts`) is applied by `SyncScheduler` after
   every successful cycle for strict chats polled at least once, at most once per chat and account
   session.
-- Strict preview, sort and search: `use-chat-previews` projects each strict chat,
-  `sortChatsByActivity` sorts by the projection time, and `searchStrictChat` matches the projected
-  text and active tags.
+- Strict preview, sort and search: `ProjectionService` writes the active tags and reactions into
+  `message_tags`/`message_reactions` (`origin = 'event'`) and one state row per chat into
+  `chat_projection`; `use-chat-previews` reads that row (preview text, author, time, display name)
+  instead of projecting, `sortChatsByActivity` sorts by its time, and `searchStrictChat` takes tag
+  hits from `message_tags` and text hits from the projection. `src/messaging/projectionMemo.ts`
+  keeps an LRU of about 8 projections for the account-wide search and the `joined` self-heal, so a
+  keystroke does not re-project every strict chat. The chat screen keeps its own live projector,
+  because the pending overlay cannot come from tables. The tag filter inside a strict chat filters
+  the live timeline by `projection.tags` (`filterTimelineByTag`).
 - Edit and delete UI (ADR-008): `ChatWriter.editMessage`/`deleteMessage` send the events,
   `editPendingMessage` rewrites an unsent row in place, and the chat screen offers both actions
   through the options menu, the composer edit mode and the delete confirmation.
@@ -72,9 +78,10 @@ Not done:
 
 - The personal chat is specified but not implemented: nothing creates it and nothing sends
   `preference.set`.
-- Writing the projection tables: `replaceProjected` exists on the tag and reaction repositories
-  (with contract tests) but no production code calls it, so the tables are not filled from the
-  projection.
+- A strict chat without a state row shows the fallback preview (`firstSeenAt`, "Noch keine
+  Nachrichten") and no tag hits in the account-wide search until the rebuild has run. That window
+  closes on the next poll or account open; it is accepted rather than papered over with a
+  projection in the list or the search.
 
 ## Alternatives rejected
 

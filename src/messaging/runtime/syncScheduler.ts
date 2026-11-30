@@ -3,11 +3,12 @@
 import type { AccountStorage } from "../../storage/ports";
 import type { ChatRow } from "../../storage/types";
 import type { NewEnvelopeEvent } from "../../envelope";
-import { projectChat, strictInfoOf } from "../../envelope";
+import { strictInfoOf } from "../../envelope";
 import { STRICT_CHATS_ENABLED } from "../../config/features";
 import { OutboxService, type OutboxDeps } from "../outboxService";
 import { ChatActions, type ChatActionResult } from "../chatActions";
 import { ProjectionService, PROJECTION_VERSION, membersKeyOf } from "../projectionService";
+import { projectChatMemoized, projectionMemo } from "../projectionMemo";
 import { needsJoinedEvent, toProjectionInput, upgradeBlocker } from "../strictChat";
 import type {
   CycleOptions,
@@ -172,6 +173,7 @@ export class SyncScheduler {
     this.autoUpgradedChats = new Set<number>();
     this.upgradingChats = new Set<number>();
     this.resetStatus();
+    projectionMemo.clear();
     if (service !== null) service.dispose();
     if (outboxService !== null) outboxService.dispose();
     if (projectionService !== null) projectionService.dispose();
@@ -449,6 +451,9 @@ export class SyncScheduler {
     this.upgradingChats = new Set<number>();
     this.currentAccountId = nextAccountId;
     this.resetStatus();
+    // The memo is keyed by chat id and self userid, but a new account must never read the
+    // previous account's projections.
+    projectionMemo.clear();
 
     if (previousService !== null) previousService.dispose();
     if (previousOutboxService !== null) previousOutboxService.dispose();
@@ -630,9 +635,13 @@ export class SyncScheduler {
           storage.outbox.listByChat(chat.id),
         ]);
         if (this.stopped || generation !== this.generation) return;
-        const projection = projectChat(
-          toProjectionInput({ chat, members, rows, selfUserid }),
-        );
+        const projection = projectChatMemoized({
+          chat,
+          members,
+          rows,
+          selfUserid,
+          input: toProjectionInput({ chat, members, rows, selfUserid }),
+        });
         if (!needsJoinedEvent({ projection, selfUserid, outbox })) continue;
         await outboxService.enqueueEvent(chat.id, {
           type: "joined",
@@ -764,6 +773,9 @@ export class SyncScheduler {
         storage,
         now: this.deps.now,
         isCurrent: () => this.isCurrentAccount(accountId, generation),
+        // The chat list and the account-wide search read the projection tables; a finished
+        // rebuild must reach them without waiting for an unrelated event.
+        onRebuilt: (chatId) => this.deps.events.emitChatData(chatId),
       });
       const chatActions = new ChatActions({
         api: this.deps.createChatActionsApi(),

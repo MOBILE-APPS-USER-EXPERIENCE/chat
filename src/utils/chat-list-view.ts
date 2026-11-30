@@ -4,8 +4,31 @@ import type { ChatRow, ProfileRow, RawMessage } from "../storage/types";
 import { formatClock } from "./format-date-times";
 import { displayMessageText } from "./message-text";
 
-/** The chat-list preview of a strict chat, derived from the projection (ADR-007 section 7). */
-export type StrictChatPreview = { text: string; author: string; time: number };
+/**
+ * The chat-list preview of a strict chat, derived from the stored projection state row
+ * (ADR-007 section 7). `displayName` is the projected name (a `chat.rename` event changes it
+ * without changing the server-side chat name) and is null when the state row has none.
+ */
+export type StrictChatPreview = {
+  text: string;
+  author: string;
+  time: number;
+  displayName?: string | null;
+};
+
+/**
+ * The name shown in the chat list. A strict chat prefers the projected display name, because a
+ * `chat.rename` event changes it without changing the server-side chat name; without a state row
+ * (or for a foreign chat) the caller's fallback wins.
+ */
+export function chatListName(
+  strict: boolean,
+  strictPreview: StrictChatPreview | null | undefined,
+  fallback: string,
+): string {
+  if (!strict) return fallback;
+  return strictPreview?.displayName ?? fallback;
+}
 
 /**
  * The time a chat sorts by. The third argument marks a strict chat: `undefined` means "foreign chat,

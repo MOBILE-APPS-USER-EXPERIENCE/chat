@@ -3,6 +3,7 @@ import { buildChatName } from "../envelope";
 import type { ChatRow, ProfileRow, RawMessage } from "../storage/types";
 import {
   chatActivityTime,
+  chatListName,
   formatChatListTime,
   previewText,
   sortChatsByActivity,
@@ -133,6 +134,23 @@ describe("chat-list-view", () => {
     // The newest raw row of chat 1 is a reaction at 900, but the projection has no visible message.
     const latest = { 1: message(1, 8, { sentAt: 900, receivedAt: 900 }) };
     expect(sortChatsByActivity(chats, latest, { 1: null }).map((row) => row.id)).toEqual([2, 1]);
+  });
+
+  test("a strict preview carries the projected display name", () => {
+    const chats = [strictChat(1, 300)];
+    const strict = { 1: { text: "Hallo", author: "user1", time: 100, displayName: "Neuer Name" } };
+    expect(chatListName(true, strict[1], "Chat 1")).toBe("Neuer Name");
+    expect(sortChatsByActivity(chats, {}, strict).map((row) => row.id)).toEqual([1]);
+  });
+
+  test("chatListName falls back to the stored name", () => {
+    expect(chatListName(true, null, "Chat 1")).toBe("Chat 1");
+    expect(chatListName(true, undefined, "Chat 1")).toBe("Chat 1");
+    expect(chatListName(true, { text: "", author: "", time: 0, displayName: null }, "Chat 1"))
+      .toBe("Chat 1");
+    // A foreign chat never takes a projected name, even if one is passed by mistake.
+    expect(chatListName(false, { text: "", author: "", time: 0, displayName: "Falsch" }, "Chat 2"))
+      .toBe("Chat 2");
   });
 
   test("formatChatListTime named behavior", () => {

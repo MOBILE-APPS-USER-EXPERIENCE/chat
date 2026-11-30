@@ -103,7 +103,7 @@ type Harness = {
 
 async function harness(
   makeStorage: MakeStorage,
-  options: { debounceMs?: number } = {},
+  options: { debounceMs?: number; onRebuilt?: (chatId: number) => void } = {},
 ): Promise<Harness> {
   const storage = await makeStorage();
   const state = { time: 5_000, current: true };
@@ -112,6 +112,7 @@ async function harness(
     now: () => state.time,
     isCurrent: () => state.current,
     ...(options.debounceMs === undefined ? {} : { debounceMs: options.debounceMs }),
+    ...(options.onRebuilt === undefined ? {} : { onRebuilt: options.onRebuilt }),
   });
   return { storage, state, service };
 }
@@ -225,6 +226,20 @@ describe.each(backends)("ProjectionService (%s storage)", (_name, makeStorage) =
     const { storage, service } = await harness(makeStorage);
     await seed(storage);
     await expect(service.rebuildChat(99)).resolves.toBe("skipped");
+  });
+
+  it("reports a finished rebuild so the chat list and the search reload", async () => {
+    const rebuilt: number[] = [];
+    const { storage, service } = await harness(makeStorage, {
+      onRebuilt: (chatId) => rebuilt.push(chatId),
+    });
+    await seed(storage);
+
+    await service.rebuildChat(1);
+    expect(rebuilt).toEqual([1]);
+    // A skipped chat wrote nothing, so nothing is reported.
+    await service.rebuildChat(2);
+    expect(rebuilt).toEqual([1]);
   });
 
   it("replaces the previous projected rows instead of appending", async () => {

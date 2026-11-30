@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-import { projectChat, strictInfoOf } from "../envelope";
-import { lastVisibleMessage, toProjectionInput } from "../messaging/strictChat";
+import { strictInfoOf } from "../envelope";
+import { PROJECTION_VERSION } from "../messaging/projectionService";
 import { storageEvents, syncRuntime } from "../messaging/runtime";
 import type { RawMessage } from "../storage/types";
 import type { StrictChatPreview } from "../utils/chat-list-view";
@@ -10,17 +10,15 @@ import { keepIfEqual } from "../utils/keep-if-equal";
 const STORAGE_RETRY_MS = 200;
 
 /**
- * One cached strict-chat preview. `latestId`, `membersKey` and `upgradeKey` identify the input the
- * projection was built from, so a chat is only re-projected when its newest raw row, its member
- * list or its detected upgrade changed.
+ * Chat-list data of the account: the newest raw row per chat (foreign chats) and the stored
+ * projection state of every strict chat (ADR-007 section 7).
+ *
+ * A strict chat is never projected here. The projection service writes the state row
+ * (`chat_projection`) after every rebuild, so the list reads `last_*` and `display_name` from it
+ * instead of loading and projecting the whole log of every strict chat. A chat without a state
+ * row, or with a row written by an older `PROJECTION_VERSION`, has no preview yet: the list falls
+ * back to `firstSeenAt` and "Noch keine Nachrichten" until the rebuild has run.
  */
-type StrictCacheEntry = {
-  latestId: number;
-  membersKey: string;
-  upgradeKey: number;
-  preview: StrictChatPreview | null;
-};
-
 export function useChatPreviews(): {
   latestByChat: Record<number, RawMessage>;
   strictPreviewByChat: Record<number, StrictChatPreview | null>;
@@ -32,64 +30,43 @@ export function useChatPreviews(): {
   >({});
   const [loading, setLoading] = useState(true);
   const requestId = useRef(0);
-  const strictCache = useRef<Map<number, StrictCacheEntry>>(new Map());
 
   useEffect(() => {
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
     /**
-     * Projects every strict chat whose newest raw id or member list changed since the cached value.
-     * Foreign chats are skipped: their preview stays the raw latest row. A chat that is no longer
-     * strict (or no longer present) is dropped from the cache and from the result.
+     * Builds the strict previews from the stored state rows. Only chats that are strict right now
+     * get an entry; a chat that is no longer strict (or no longer present) is dropped.
      */
     const loadStrictPreviews = async (
-      latest: Record<number, RawMessage>,
       isCurrent: () => boolean,
     ): Promise<Record<number, StrictChatPreview | null>> => {
       const storage = syncRuntime.getAccountStorage();
       if (storage === null) return {};
-      const chats = await storage.chats.list();
+      const [chats, states] = await Promise.all([
+        storage.chats.list(),
+        storage.chatProjections.listAll(),
+      ]);
+      if (!isCurrent()) return {};
+      const stateByChat = new Map(states.map((state) => [state.chatId, state]));
       const result: Record<number, StrictChatPreview | null> = {};
-      const seen = new Set<number>();
       for (const chat of chats) {
-        if (!isCurrent()) return result;
         if (strictInfoOf(chat) === null) continue;
-        seen.add(chat.id);
-        const latestId = latest[chat.id]?.id ?? 0;
-        const members = await storage.chats.listMembers(chat.id);
-        const membersKey = JSON.stringify(members);
-        const upgradeKey = chat.strictUpgrade?.fromId ?? 0;
-        const cached = strictCache.current.get(chat.id);
-        if (
-          cached !== undefined &&
-          cached.latestId === latestId &&
-          cached.membersKey === membersKey &&
-          cached.upgradeKey === upgradeKey
-        ) {
-          result[chat.id] = cached.preview;
+        const state = stateByChat.get(chat.id);
+        if (state === undefined || state.version !== PROJECTION_VERSION) {
+          result[chat.id] = null;
           continue;
         }
-        const rows = await storage.messages.listAll(chat.id);
-        const projection = projectChat(
-          toProjectionInput({ chat, members, rows, selfUserid: null }),
-        );
-        const item = lastVisibleMessage(projection);
-        const row = item === null ? undefined : rows.find((entry) => entry.id === item.serverId);
-        const preview: StrictChatPreview | null =
-          item === null
+        result[chat.id] =
+          state.lastVisibleId === null || state.lastTime === null
             ? null
             : {
-                text: item.text ?? "",
-                author: item.author,
-                time: row === undefined ? chat.firstSeenAt : row.sentAt ?? row.receivedAt,
+                text: state.lastText ?? "",
+                author: state.lastAuthor ?? "",
+                time: state.lastTime,
+                displayName: state.displayName,
               };
-        if (!isCurrent()) return result;
-        strictCache.current.set(chat.id, { latestId, membersKey, upgradeKey, preview });
-        result[chat.id] = preview;
-      }
-      for (const chatId of [...strictCache.current.keys()]) {
-        if (!seen.has(chatId)) strictCache.current.delete(chatId);
       }
       return result;
     };
@@ -114,7 +91,7 @@ export function useChatPreviews(): {
           const next: Record<number, RawMessage> = {};
           for (const message of rows) next[message.chatId] = message;
           setLatestByChat((previous) => keepIfEqual(previous, next));
-          const strict = await loadStrictPreviews(next, isCurrent);
+          const strict = await loadStrictPreviews(isCurrent);
           if (!isCurrent()) return;
           setStrictPreviewByChat((previous) => keepIfEqual(previous, strict));
           setLoading(false);
@@ -127,11 +104,14 @@ export function useChatPreviews(): {
     load();
     const unsubscribeMessages = storageEvents.subscribeAnyMessages(load);
     const unsubscribeChats = storageEvents.subscribeChats(load);
+    // A finished rebuild changes the state row without a new message or chat row.
+    const unsubscribeChatData = storageEvents.subscribeAnyChatData(load);
     return () => {
       cancelled = true;
       if (retryTimer !== null) clearTimeout(retryTimer);
       unsubscribeMessages();
       unsubscribeChats();
+      unsubscribeChatData();
     };
   }, []);
 

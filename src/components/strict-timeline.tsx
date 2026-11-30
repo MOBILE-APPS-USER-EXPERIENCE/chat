@@ -10,6 +10,7 @@ import type { ProfileRow } from "@/storage/types";
 import { canDeleteStrictItem, canEditStrictItem } from "@/utils/message-actions";
 import {
   buildStrictEntries,
+  filterTimelineByTag,
   profileName,
   strictEntryKey,
   type StrictEntry,
@@ -54,6 +55,7 @@ export default function StrictTimeline({
   readOnly,
   ownerUserid,
   canModerate,
+  tagFilter,
   onReact,
   onEditTags,
   onReply,
@@ -77,6 +79,8 @@ export default function StrictTimeline({
   ownerUserid: string | null;
   /** True when the signed-in user owns a moderated chat and may delete foreign messages. */
   canModerate: boolean;
+  /** Active tag filter of the chat, or null for "Alle Nachrichten". */
+  tagFilter: string | null;
   onReact: (target: string, emoji: string, currentlyActive: boolean) => void;
   onEditTags: (target: string, currentDisplays: string[]) => void;
   onReply: (item: TimelineItem) => void;
@@ -87,8 +91,10 @@ export default function StrictTimeline({
 }>) {
   const [expandedGroups, setExpandedGroups] = useState<readonly number[]>([]);
   const entries = useMemo(
-    () => (projection === null ? [] : buildStrictEntries(projection.timeline, times)),
-    [projection, times],
+    () => (projection === null
+      ? []
+      : buildStrictEntries(filterTimelineByTag(projection, tagFilter), times)),
+    [projection, times, tagFilter],
   );
 
   if (loading) {
@@ -110,7 +116,9 @@ export default function StrictTimeline({
   if (entries.length === 0) {
     return (
       <YStack flex={1} items="center" justify="center">
-        <Text color="textSecondary">Keine Nachrichten</Text>
+        <Text color="textSecondary">
+          {tagFilter === null ? "Keine Nachrichten" : "Keine Nachrichten mit diesem Tag"}
+        </Text>
       </YStack>
     );
   }

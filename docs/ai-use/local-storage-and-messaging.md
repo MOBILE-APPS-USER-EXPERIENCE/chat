@@ -109,14 +109,22 @@ iterated on with human feedback; it was not accepted automatically.
   reactions and tags instead of the raw rows. That full load is a deliberate interim limit: there
   is no pagination for strict chats yet, because the projection needs every event in order.
   Writes in a strict chat go through `ChatWriter` as envelope events, never as a local write, so
-  the origin rule of ADR-006 stays intact. The chat-list preview, the sort time and the search of
-  a strict chat come from the projection as well: `use-chat-previews` projects each strict chat
-  (cached per chat and invalidated by the latest raw id or the member list) and
-  `lastVisibleMessage` picks the newest visible message, so a reaction, tag or system line can
-  neither become the preview nor move the chat to the top. `searchStrictChat` matches the term
-  against the projected text and the active tag displays, which finds edits and tags but never
-  deleted messages, base64 noise or reaction rows. A hit carries the raw row for navigation and
-  the projected text in its new `body` field, so the result list never shows base64.
+  the origin rule of ADR-006 stays intact. The chat-list preview and the sort time of a strict
+  chat no longer project the chat: `ProjectionService` writes the active tags and
+  reactions into `message_tags`/`message_reactions` (`origin = 'event'`) and one state row per
+  chat into `chat_projection` (version, highest projected id, member key, preview, display name),
+  and `use-chat-previews` reads that row. A missing or stale row falls back to `firstSeenAt` and
+  "Noch keine Nachrichten" until the rebuild emits `StorageEvents.emitChatData`. Account-wide
+  search takes tag hits from `message_tags` and text hits from the projection, and
+  `src/messaging/projectionMemo.ts` keeps an LRU of about 8 projections keyed by chat id, chat
+  name, highest row id, member key, `strictFromId` and self userid, so a keystroke does not
+  re-project every strict chat. The chat screen keeps its own live projector, because the pending
+  outbox overlay cannot come from tables. `searchStrictChat` matches the term against the
+  projected text and the tag rows of the chat, which finds edits and tags but never deleted
+  messages, base64 noise or reaction rows. A hit carries the raw row for navigation and the
+  projected text in its new `body` field, so the result list never shows base64. The tag filter
+  inside a strict chat filters the live timeline by `projection.tags` (`filterTimelineByTag`), so
+  a pending tag change is visible immediately and no query is needed.
 - Every write of a strict chat goes through the outbox, so it survives a restart and is retried
   like a plain message. The event id is the outbox `clientMessageId`, so a retry posts
   byte-identical text and the `(author, id)` dedup of the projector hides the duplicate. Pending

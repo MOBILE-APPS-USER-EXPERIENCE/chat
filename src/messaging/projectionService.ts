@@ -29,6 +29,11 @@ export type ProjectionDeps = {
   isCurrent: () => boolean;
   /** Debounce delay of `schedule()`. */
   debounceMs?: number;
+  /**
+   * Called after a rebuild wrote the state row. The chat list and the account-wide search read
+   * the projection tables, so they must reload when a rebuild changed them.
+   */
+  onRebuilt?: (chatId: number) => void;
 };
 
 export type RebuildResult =
@@ -141,6 +146,7 @@ export class ProjectionService {
     if (!this.alive()) return "aborted";
     // Last on purpose: a stale state row means the tables may be incomplete.
     await storage.chatProjections.upsert(state);
+    this.deps.onRebuilt?.(chatId);
     return "projected";
   }
 

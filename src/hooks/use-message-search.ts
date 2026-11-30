@@ -2,10 +2,12 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 
 import { strictInfoOf } from "@/envelope";
+import { projectChatMemoized } from "@/messaging/projectionMemo";
 import { searchStrictChat } from "@/messaging/strictSearch";
+import { toProjectionInput } from "@/messaging/strictChat";
 import { storageEvents, syncRuntime } from "@/messaging/runtime";
 import { searchMessages, type MessageSearchHit } from "@/storage/searchMessages";
-import type { ChatRow, ProfileRow } from "@/storage/types";
+import type { ChatRow, MessageTagRow, ProfileRow } from "@/storage/types";
 import { chatDisplayName } from "@/utils/chat-actions";
 import { searchableChatName } from "@/utils/chat-lists";
 import { normalizeSearchText } from "@/utils/search-text";
@@ -58,6 +60,12 @@ export function useMessageSearch(accountId: string | undefined, query: string, o
           chatHits.sort((a, b) => a.name.localeCompare(b.name, "de"));
         }
         const tags = await storage.messageTags.listAll();
+        const tagsByChat = new Map<number, MessageTagRow[]>();
+        for (const row of tags) {
+          const rows = tagsByChat.get(row.chatId) ?? [];
+          tagsByChat.set(row.chatId, rows);
+          rows.push(row);
+        }
         const hits: MessageSearchHit[] = [];
         const foreign: ChatRow[] = [];
         for (const chat of chats) {
@@ -70,7 +78,21 @@ export function useMessageSearch(accountId: string | undefined, query: string, o
             storage.chats.listMembers(chat.id),
             storage.messages.listAll(chat.id),
           ]);
-          hits.push(...searchStrictChat({ chat, members, rows, selfUserid, term }));
+          // The projection is memoised, so typing does not re-project every strict chat.
+          const projection = projectChatMemoized({
+            chat,
+            members,
+            rows,
+            selfUserid,
+            input: toProjectionInput({ chat, members, rows, selfUserid }),
+          });
+          hits.push(...searchStrictChat({
+            chat,
+            projection,
+            rows,
+            tags: tagsByChat.get(chat.id) ?? [],
+            term,
+          }));
         }
         hits.push(...await searchMessages(storage.messages, foreign, tags, term, abort.signal));
         hits.sort((a, b) =>

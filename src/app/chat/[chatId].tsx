@@ -508,6 +508,9 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
     () => (timeline.projection === null ? [] : projectionTagList(timeline.projection)),
     [timeline.projection],
   );
+  // A tag that no longer exists (its last message lost it) falls back to "Alle Nachrichten".
+  const activeStrictTag =
+    selectedTag !== null && strictTags.includes(selectedTag) ? selectedTag : null;
 
   const startStrictReply = useCallback((item: TimelineItem) => {
     setQuote(strictReplyPreview(item, profiles, currentUserId));
@@ -839,6 +842,12 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           setSelectedTag(tag);
         }} />
       )}
+      {!searching && strict && strictTags.length > 0 && (
+        <MessageTagFilter tags={strictTags} selected={activeStrictTag} onSelect={(tag) => {
+          setTargetId(null);
+          setSelectedTag(tag);
+        }} />
+      )}
       {!strict && chatData.error && (
         <Text color="error" px={Spacing.three}>Tags und Reaktionen konnten nicht geladen werden.</Text>
       )}
@@ -864,6 +873,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           readOnly={isReadOnly}
           ownerUserid={chat?.ownerUserid ?? null}
           canModerate={canModerate}
+          tagFilter={activeStrictTag}
           onReact={reactToStrictMessage}
           onEditTags={editStrictTags}
           onReply={startStrictReply}
