@@ -29,11 +29,11 @@ Node numbers from the benchmark into the decision.
 
 | Platform | Rows | listAll ms | keepIfEqual ms | projectChat ms | total ms | Main thread blocked? |
 |---|---|---|---|---|---|---|
-| Web (Chrome) | 1 000 | | | | | |
+| Web (Chrome) | 1 000 | 3ms | 1.4ms | 18ms | 22ms | no |
 | Web (Chrome) | 3 000 | | | | | |
 | Web (Chrome) | 5 000 | | | | | |
 | Web (Chrome) | 10 000 | | | | | |
-| Android | 1 000 | | | | | |
+| Android | 1 000 | 77ms | 4.4ms | 276ms | 358ms | no |
 | Android | 3 000 | | | | | |
 | Android | 5 000 | | | | | |
 | Android | 10 000 | | | | | |
