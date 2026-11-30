@@ -143,7 +143,7 @@ export function toProfileInputs(users: unknown): { profiles: ProfileInput[]; dro
 
 export function toRawMessageInput(
     message: unknown,
-    timeZone: ServerTimeZone = 'Europe/Berlin',
+    timeZone: ServerTimeZone,
 ): RawMessageInput {
     const raw = requireWire(message, 'message');
     const id = raw.id;
@@ -169,7 +169,7 @@ export function toRawMessageInput(
 /** Ascending by server id. The whole payload is rejected when one message is invalid. */
 export function toRawMessageInputs(
     messages: unknown,
-    timeZone: ServerTimeZone = 'Europe/Berlin',
+    timeZone: ServerTimeZone,
 ): RawMessageInput[] {
     return requireArray(messages, 'messages')
         .map(message => toRawMessageInput(message, timeZone))

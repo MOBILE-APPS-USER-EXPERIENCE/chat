@@ -9,19 +9,31 @@ import {
   createSyncApi,
   isNetworkError,
 } from "../apiAdapter";
+import { LocalDataService } from "../localData";
+import { ChatWriter } from "../chatWriter";
 import { createForegroundSignal } from "./foregroundSignal";
 import { StorageEvents } from "./storageEvents";
 import { SyncScheduler } from "./syncScheduler";
 import { serverTimeZoneForUrl } from "../../session/serverTimeZone";
+import { RequestGate } from "../requestGate";
 
 export const storageEvents = new StorageEvents();
+const requestGate = new RequestGate();
+
+// A new gate token invalidates the backoff: the next request may run immediately. The runtime
+// lives as long as the app, so the unsubscribe function is deliberately not kept.
+// const unsubscribeAccessTokens = session.subscribeAccessTokens(() => requestGate.reset());
+session.subscribeAccessTokens(() => requestGate.reset());
 
 export const syncRuntime = new SyncScheduler({
   session,
   openAccountStorage: (accountId) => accountStorage.open(accountId),
   createSyncApi: (server) =>
-    createSyncApi({ timeZone: serverTimeZoneForUrl(server.url) }),
-  createChatActionsApi: () => createChatActionsApi(),
+    createSyncApi({
+      timeZone: serverTimeZoneForUrl(server.url),
+    }, requestGate),
+  createChatActionsApi: () => createChatActionsApi(requestGate),
+  isAccessBlocked: () => requestGate.isBlocked(),
   foreground: createForegroundSignal(),
   events: storageEvents,
   now: Date.now,
@@ -37,3 +49,33 @@ export type {
   SyncRuntimeStatus,
   SyncRuntimeStatusValue,
 } from "./syncScheduler";
+
+/**
+ * Writes the client-side data of ADR-006 (local tags, local reactions, account settings).
+ * Storage and the self userid are read lazily, so the instance is safe to construct before the
+ * session is restored.
+ */
+export const localData = new LocalDataService({
+  getStorage: () => syncRuntime.getAccountStorage(),
+  getSelfUserid: () => {
+    const state = session.getState();
+    return state.status === "signed_in" ? state.account.userid : null;
+  },
+  now: Date.now,
+  events: storageEvents,
+});
+
+/**
+ * Routes every chat write to the right path (ADR-007 section 3): envelope events through the
+ * outbox in a strict chat, the plain-text and local-only paths in a foreign chat. Storage is read
+ * lazily, so the instance is safe to construct before the session is restored.
+ */
+export const chatWriter = new ChatWriter({
+  getStorage: () => syncRuntime.getAccountStorage(),
+  sendPlain: (chatId, text) => syncRuntime.enqueueMessage(chatId, text),
+  sendEvent: (chatId, event) => syncRuntime.enqueueEvent(chatId, event),
+  updatePending: (chatId, clientMessageId, text, strict) =>
+    syncRuntime.updatePendingMessage(chatId, clientMessageId, text, strict),
+  local: localData,
+  isUpgrading: (chatId) => syncRuntime.isUpgrading(chatId),
+});

@@ -4,7 +4,7 @@ import { openTestDatabase } from '../../storage/__tests__/sqliteTestDb';
 import { createSqliteAccountStorage } from '../../storage/db/sqliteAccountStorage';
 import { MemoryAccountStorageFactory } from '../../storage/memory';
 import type { AccountStorage } from '../../storage/ports';
-import { InvalidTokenError } from '../errors';
+import { AccessDeniedError, InvalidTokenError } from '../errors';
 import type { CycleDetails, CycleResult, SyncConfig } from '../ports';
 import { DEFAULT_SYNC_CONFIG } from '../ports';
 import { SyncService } from '../syncService';
@@ -32,7 +32,7 @@ const backends: [string, MakeStorage][] = [
     }],
 ];
 
-const CONFIG: SyncConfig = { profilesIntervalMs: 600_000, missingCheckIntervalMs: 60_000, otherChatsIntervalMs: 30_000 };
+const CONFIG: SyncConfig = { profilesIntervalMs: 600_000, missingCheckIntervalMs: 600_000, otherChatsIntervalMs: 30_000 };
 
 async function harness(makeStorage: MakeStorage, config: Partial<SyncConfig> = {}) {
     const storage = await makeStorage();
@@ -71,8 +71,8 @@ async function capture(storage: AccountStorage) {
 }
 
 describe('SyncService defaults', () => {
-    it('documents the default intervals: 10 min profiles, 60 s missing check, 30 s other chats', () => {
-        expect(DEFAULT_SYNC_CONFIG).toEqual({ profilesIntervalMs: 600_000, missingCheckIntervalMs: 60_000, otherChatsIntervalMs: 30_000 });
+    it('documents the default intervals: 10 min profiles, 10 min missing check, 30 s other chats', () => {
+        expect(DEFAULT_SYNC_CONFIG).toEqual({ profilesIntervalMs: 600_000, missingCheckIntervalMs: 600_000, otherChatsIntervalMs: 30_000 });
     });
 });
 
@@ -96,7 +96,7 @@ describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
                 { chatId: 1, result: { status: 'ok', inserted: 1 } },
                 { chatId: 0, result: { status: 'ok', inserted: 2 } },
             ],
-            purged: [], errors: [],
+            gone: [], errors: [],
         });
         expect(h.api.calls.map(call => call.method)).toEqual(['getChats', 'getProfiles', 'getMessages', 'getMessages']);
         expect((await h.storage.chats.list()).map(chat => chat.id)).toEqual([0, 1, 2]);
@@ -201,62 +201,97 @@ describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
         expect(maxInFlight).toBe(1);
     });
 
-    it('purges a missing chat when getmessages confirms 458', async () => {
+    it('marks a missing chat gone when its existence probe returns no messages without purging history', async () => {
         const h = await harness(makeStorage);
         await h.storage.chats.applySnapshot([snap(1), snap(2)], 500);
-        await h.storage.messages.appendBatch(2, [msg(1)], 500);
+        await h.storage.messages.appendBatch(2, [msg(1), msg(2)], 500);
         h.api.chats = [snap(1)];            // chat 2 is no longer listed
-        h.api.messages.set(1, []);          // and does not exist on the server
+        h.api.messages.set(2, []);
+        const purge = jest.spyOn(h.storage.chats, 'purge');
 
         const result = details(await h.service.runCycle());
 
-        expect(result.purged).toEqual([2]);
+        expect(result.gone).toEqual([2]);
         expect(h.api.messageCalls(2)).toEqual([{ method: 'getMessages', chatId: 2, fromId: 1 }]);
-        expect(await h.storage.chats.get(2)).toBeNull();
-        expect(await h.storage.messages.get(2, 1)).toBeNull();
+        expect(await h.storage.chats.get(2)).toMatchObject({ missingSince: 1_000, goneAt: 1_000 });
+        expect(await h.storage.messages.get(2, 1)).not.toBeNull();
+        expect(await h.storage.messages.get(2, 2)).not.toBeNull();
+        expect(purge).not.toHaveBeenCalled();
         expect(await h.storage.chats.get(1)).not.toBeNull();
     });
 
-    it('does not purge a chat that is only missing from getchats but still exists on the server', async () => {
+    it('does not mark a missing chat gone when the probe returns messages', async () => {
         const h = await harness(makeStorage);
         await h.storage.chats.applySnapshot([snap(1), snap(2)], 500);
+        await h.storage.messages.appendBatch(2, [msg(1)], 500);
         h.api.chats = [snap(1)];
         h.api.messages.set(1, []);
-        h.api.messages.set(2, []);
+        h.api.messages.set(2, [msg(1), msg(2)]);
 
         const result = details(await h.service.runCycle());
 
-        expect(result.purged).toEqual([]);
-        expect(await h.storage.chats.get(2)).toMatchObject({ missingSince: 1_000 });
+        expect(result.gone).toEqual([]);
+        expect(h.api.messageCalls(2)).toEqual([{ method: 'getMessages', chatId: 2, fromId: 0 }]);
+        expect(await h.storage.chats.get(2)).toMatchObject({ missingSince: 1_000, goneAt: null });
     });
 
-    it('does not purge a missing chat when the check fails with another error', async () => {
+    it('does not probe a missing chat without a stored message cursor', async () => {
         const h = await harness(makeStorage);
         await h.storage.chats.applySnapshot([snap(1), snap(2)], 500);
+        h.api.chats = [snap(1)];
+
+        const result = details(await h.service.runCycle());
+
+        expect(result.gone).toEqual([]);
+        expect(h.api.messageCalls(2)).toEqual([]);
+        expect(await h.storage.chats.get(2)).toMatchObject({ missingSince: 1_000, polledUpTo: 0 });
+    });
+
+    it('never probes a chat again after it has been marked gone', async () => {
+        const h = await harness(makeStorage);
+        await h.storage.chats.applySnapshot([snap(1), snap(2)], 500);
+        await h.storage.messages.appendBatch(2, [msg(1)], 500);
+        h.api.chats = [snap(1)];
+        h.api.messages.set(2, []);
+
+        expect(details(await h.service.runCycle()).gone).toEqual([2]);
+        h.state.time += 600_000;
+        const second = details(await h.service.runCycle());
+
+        expect(second.gone).toEqual([]);
+        expect(h.api.messageCalls(2)).toHaveLength(1);
+        expect(await h.storage.chats.get(2)).toMatchObject({ goneAt: 1_000 });
+    });
+
+    it('does not mark a missing chat gone when the probe fails with another error', async () => {
+        const h = await harness(makeStorage);
+        await h.storage.chats.applySnapshot([snap(1), snap(2)], 500);
+        await h.storage.messages.appendBatch(2, [msg(1)], 500);
         h.api.chats = [snap(1)];
         h.api.messages.set(1, []);
         h.api.failWith('getMessages', new Error('flaky'), { chatId: 2 });
 
         const result = details(await h.service.runCycle());
 
-        expect(result.purged).toEqual([]);
+        expect(result.gone).toEqual([]);
         expect(result.errors).toEqual([{ chatId: 2, message: 'flaky' }]);
         expect(await h.storage.chats.get(2)).not.toBeNull();
     });
 
-    it('checks a missing chat at most once per interval', async () => {
+    it('checks a missing chat at most once every 10 minutes', async () => {
         const h = await harness(makeStorage);
         await h.storage.chats.applySnapshot([snap(1), snap(2)], 500);
+        await h.storage.messages.appendBatch(2, [msg(1)], 500);
         h.api.chats = [snap(1)];
         h.api.messages.set(1, []);
-        h.api.messages.set(2, []);
+        h.api.messages.set(2, [msg(1)]);
 
         await h.service.runCycle();
         expect(h.api.messageCalls(2)).toHaveLength(1);
-        h.state.time += 10_000;
+        h.state.time += 599_999;
         await h.service.runCycle();
         expect(h.api.messageCalls(2)).toHaveLength(1);
-        h.state.time += 50_000;   // 60 s after the first check
+        h.state.time += 1;
         await h.service.runCycle();
         expect(h.api.messageCalls(2)).toHaveLength(2);
     });
@@ -270,13 +305,29 @@ describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
         h.api.messages.set(2, [msg(1), msg(2)]);   // still readable
 
         await h.service.runCycle();
-        h.state.time += 60_000;
+        h.state.time += 600_000;
         const second = details(await h.service.runCycle());
 
-        expect(second.purged).toEqual([]);
-        expect(h.api.messageCalls(2).map(call => call.fromId)).toEqual([2, 2]);
-        expect(await h.storage.chats.get(2)).toMatchObject({ missingSince: 1_000, polledUpTo: 2 });
+        expect(second.gone).toEqual([]);
+        expect(h.api.messageCalls(2).map(call => call.fromId)).toEqual([1, 1]);
+        expect(await h.storage.chats.get(2)).toMatchObject({ missingSince: 1_000, polledUpTo: 2, goneAt: null });
         expect(await h.storage.messages.get(2, 2)).not.toBeNull();
+    });
+
+    it('does not mark a chat gone when the account becomes stale during the probe', async () => {
+        const h = await harness(makeStorage);
+        await h.storage.chats.applySnapshot([snap(1), snap(2)], 500);
+        await h.storage.messages.appendBatch(2, [msg(1)], 500);
+        h.api.chats = [snap(1)];
+        h.api.messages.set(2, []);
+        const markGone = jest.spyOn(h.storage.chats, 'markGone');
+        h.api.onCall = (call) => {
+            if (call.method === 'getMessages' && call.chatId === 2) h.state.current = false;
+        };
+
+        expect(await h.service.runCycle()).toEqual({ status: 'aborted' });
+        expect(markGone).not.toHaveBeenCalled();
+        expect(await h.storage.chats.get(2)).toMatchObject({ missingSince: 1_000, goneAt: null });
     });
 
     it('keeps a chat that answers 458 on a normal poll while getchats still lists it', async () => {
@@ -284,7 +335,7 @@ describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
         h.api.chats = [snap(1)];   // no messages entry: the server says 458
         const result = details(await h.service.runCycle({ openChatId: 1 }));
         expect(result.polled).toEqual([{ chatId: 1, result: { status: 'chat_not_found' } }]);
-        expect(result.purged).toEqual([]);
+        expect(result.gone).toEqual([]);
         expect(await h.storage.chats.get(1)).not.toBeNull();
     });
 
@@ -314,6 +365,27 @@ describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
         await expect(h.service.runCycle()).resolves.toEqual({ status: 'offline' });
         expect(await h.storage.chats.list()).toEqual([]);
         expect(h.onInvalidToken).not.toHaveBeenCalled();
+    });
+
+    it('returns access_denied without invalid-token handling or storage writes', async () => {
+        const h = await harness(makeStorage);
+        h.api.failWith('getChats', new AccessDeniedError());
+
+        await expect(h.service.runCycle()).resolves.toEqual({ status: 'access_denied' });
+
+        expect(h.onInvalidToken).not.toHaveBeenCalled();
+        expect(h.api.calls.map(call => call.method)).toEqual(['getChats']);
+        expect(await h.storage.chats.list()).toEqual([]);
+    });
+
+    it('returns access_denied from refreshChats without invalid-token handling', async () => {
+        const h = await harness(makeStorage);
+        h.api.failWith('getChats', new AccessDeniedError());
+
+        await expect(h.service.refreshChats()).resolves.toBe('access_denied');
+
+        expect(h.onInvalidToken).not.toHaveBeenCalled();
+        expect(await h.storage.chats.list()).toEqual([]);
     });
 
     it('returns offline when a poll hits a network error', async () => {

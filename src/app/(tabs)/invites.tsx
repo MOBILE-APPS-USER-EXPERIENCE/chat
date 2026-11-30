@@ -12,7 +12,7 @@ import { useProfiles } from "@/hooks/use-profiles";
 import { syncRuntime } from "@/messaging/runtime";
 import { useSession } from "@/session";
 import type { ChatRow, ProfileRow } from "@/storage/types";
-import { chatDisplayName, describeChatActionError } from "@/utils/chat-actions";
+import { chatDisplayName, chatTitle, describeChatActionError } from "@/utils/chat-actions";
 
 function profileName(userid: string | null, profiles: ProfileRow[]): string {
   if (!userid) return "unbekannt";
@@ -41,7 +41,7 @@ function InvitationRow({
 
   const name = chat.directchat
     ? chatDisplayName({ chat, members, profiles, selfUserid })
-    : chat.name;
+    : chatTitle(chat);
   const inviter = chat.directchat
     ? name
     : profileName(chat.ownerUserid, profiles);

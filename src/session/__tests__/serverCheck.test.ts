@@ -1,14 +1,15 @@
 /** @jest-environment node */
+import type { AccessCheckResult } from '../../api/connectivityService';
 import { addAndSelectServer, checkServerUrl } from '../serverCheck';
 
-function fakePing(result: boolean | Error) {
+function fakeCheck(result: AccessCheckResult | Error) {
     const calls: string[] = [];
-    const ping = async (url: string): Promise<boolean> => {
+    const check = async (url: string): Promise<AccessCheckResult> => {
         calls.push(url);
         if (result instanceof Error) throw result;
         return result;
     };
-    return { ping, calls };
+    return { check, calls };
 }
 
 function fakeAdd(existingUrls: string[], failure?: Error) {
@@ -26,32 +27,40 @@ function fakeAdd(existingUrls: string[], failure?: Error) {
 }
 
 describe('checkServerUrl', () => {
-    it('does not ping an invalid URL', async () => {
-        const { ping, calls } = fakePing(true);
-        expect(await checkServerUrl('ftp://x', ping)).toEqual({ status: 'invalid', reason: 'unsupported_scheme' });
+    it('does not check an invalid URL', async () => {
+        const { check, calls } = fakeCheck('ok');
+        expect(await checkServerUrl('ftp://x', check)).toEqual({ status: 'invalid', reason: 'unsupported_scheme' });
         expect(calls).toEqual([]);
     });
 
-    it('pings the normalized URL and reports ok', async () => {
-        const { ping, calls } = fakePing(true);
-        expect(await checkServerUrl(' Example.com/chat/ ', ping)).toEqual({
+    it('checks the normalized URL and reports ok', async () => {
+        const { check, calls } = fakeCheck('ok');
+        expect(await checkServerUrl(' Example.com/chat/ ', check)).toEqual({
             status: 'ok',
             url: 'https://example.com/chat',
         });
         expect(calls).toEqual(['https://example.com/chat']);
     });
 
-    it('reports unreachable when the ping returns false', async () => {
-        const { ping } = fakePing(false);
-        expect(await checkServerUrl('example.com', ping)).toEqual({
+    it('reports unreachable when the check returns unreachable', async () => {
+        const { check } = fakeCheck('unreachable');
+        expect(await checkServerUrl('example.com', check)).toEqual({
             status: 'unreachable',
             url: 'https://example.com',
         });
     });
 
-    it('propagates unexpected ping errors', async () => {
-        const { ping } = fakePing(new Error('boom'));
-        await expect(checkServerUrl('example.com', ping)).rejects.toThrow('boom');
+    it('reports access_denied when the gate answers with its HTML 403', async () => {
+        const { check } = fakeCheck('access_denied');
+        expect(await checkServerUrl('example.com', check)).toEqual({
+            status: 'access_denied',
+            url: 'https://example.com',
+        });
+    });
+
+    it('propagates unexpected check errors', async () => {
+        const { check } = fakeCheck(new Error('boom'));
+        await expect(checkServerUrl('example.com', check)).rejects.toThrow('boom');
     });
 });
 

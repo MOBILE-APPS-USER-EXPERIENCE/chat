@@ -2,7 +2,11 @@ import { Button, Text, XStack, YStack } from "tamagui";
 
 import { Spacing } from "@/config/layout";
 
-/** "Nachricht bearbeiten" above the composer. Same style as the existing reply preview. */
+/**
+ * "Nachricht bearbeiten" above the composer (ADR-008). Same shape as the reply preview: the
+ * original text, a cancel button, and the error with a retry and a discard button when saving
+ * failed.
+ */
 export default function EditMessageBanner({
   originalText,
   error,
@@ -52,6 +56,9 @@ export default function EditMessageBanner({
           </Text>
           <Button size="sm" onPress={onRetry} disabled={saving}>
             Erneut versuchen
+          </Button>
+          <Button size="sm" variant="quiet" onPress={onCancel} disabled={saving}>
+            Verwerfen
           </Button>
         </XStack>
       )}

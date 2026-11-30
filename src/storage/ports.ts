@@ -1,14 +1,25 @@
+import type { AccountSettingKey, ChatSettingKey } from "./settingsRegistry";
+import type { StrictUpgrade } from "../envelope";
 import type {
   AccountEntry,
+  ChatProjectionRow,
   ChatRow,
+  ChatSettingRow,
   ChatSnapshot,
+  ClientDataOrigin,
   MemberRole,
+  MessageReactionRow,
+  MessageTagInput,
+  MessageTagRow,
   OutboxInput,
   OutboxRow,
   ProfileRow,
+  ProjectedReactionInput,
+  ProjectedTagInput,
   RawMessage,
   RawMessageInput,
   ServerEntry,
+  SettingRow,
 } from "./types";
 
 export interface SecretStore {
@@ -23,6 +34,8 @@ export interface SecretStore {
 export const SecretKeys = {
   token: (accountId: string) => `token.${accountId}`,
   adminKey: (accountId: string) => `adminKey.${accountId}`,
+  /** The gate token of a server. It belongs to the server, not to an account. */
+  accessToken: (serverId: string) => `accessToken.${serverId}`,
 };
 
 export interface KeyValueStore {
@@ -91,6 +104,8 @@ export interface ChatRepository {
   listMembers(chatId: number): Promise<{ userid: string; role: MemberRole }[]>;
   /** Atomically applies a snapshot without deleting omitted chats. */
   applySnapshot(chats: ChatSnapshot[], now: number): Promise<void>;
+  /** Marks a known chat gone once; returns true only when this call changed it. */
+  markGone(chatId: number, now: number): Promise<boolean>;
   /** Deletes a chat and all chat-scoped rows, or does nothing when unknown. */
   purge(chatId: number): Promise<void>;
 }
@@ -112,6 +127,11 @@ export interface ProfileRepository {
 export interface MessageRepository {
   /** Gets a message by chat and server id, or null when it is unknown. */
   get(chatId: number, id: number): Promise<RawMessage | null>;
+  /**
+   * Lists every stored message of a chat, ascending by server id. Returns copies and an empty
+   * list for an unknown chat. Strict chats need the whole log for the projection (ADR-007).
+   */
+  listAll(chatId: number): Promise<RawMessage[]>;
   /** Lists the highest-id message in each chat, ordered by chat id. */
   listLatestPerChat(): Promise<RawMessage[]>;
   /** Lists messages newest first by server id, optionally before an exclusive id. */
@@ -121,13 +141,18 @@ export interface MessageRepository {
   ): Promise<RawMessage[]>;
   /** Counts messages with a server id greater than the supplied id. */
   countAfter(chatId: number, afterId: number): Promise<number>;
-  /** Atomically inserts new messages and advances the chat polling cursor. */
+  /**
+   * Atomically inserts new messages and advances the chat polling cursor. `opts.upgrade` stores a
+   * detected owner upgrade in the same transaction, but only when the chat has none yet (first
+   * wins, never overwritten).
+   */
   appendBatch(
     chatId: number,
     msgs: RawMessageInput[],
     now: number,
-  ): Promise<{ inserted: number; polledUpTo: number }>;
-  /** Deletes all messages in a chat and resets its polling cursor. */
+    opts?: { upgrade?: StrictUpgrade },
+  ): Promise<{ inserted: number; polledUpTo: number; upgraded: boolean }>;
+  /** Deletes all messages in a chat, resets its polling cursor and clears the stored upgrade. */
   resetChat(chatId: number): Promise<void>;
 }
 
@@ -165,6 +190,91 @@ export interface OutboxRepository {
   resetStuckSending(): Promise<void>;
 }
 
+export interface AccountSettingsRepository {
+  /** Reads a stored value, or null when the key is absent. */
+  get(key: AccountSettingKey): Promise<SettingRow | null>;
+  /** Stores a JSON string under the key, replacing any previous value and timestamp. */
+  set(key: AccountSettingKey, value: string, now: number): Promise<void>;
+  /** Removes the key; absence is not an error. */
+  remove(key: AccountSettingKey): Promise<void>;
+}
+
+export interface ChatSettingsRepository {
+  /** Reads a chat-scoped value, or null when the key is absent for that chat. */
+  get(chatId: number, key: ChatSettingKey): Promise<SettingRow | null>;
+  /** Stores a value for a known chat. Throws for an unknown chat and changes nothing. */
+  set(chatId: number, key: ChatSettingKey, value: string, now: number): Promise<void>;
+  /** Removes the key of a chat; absence is not an error. */
+  remove(chatId: number, key: ChatSettingKey): Promise<void>;
+  /** Lists every stored setting of a chat, ordered by key. */
+  listByChat(chatId: number): Promise<ChatSettingRow[]>;
+}
+
+export interface MessageTagRepository {
+  /** Lists the active tags of a chat, ordered by target, then tag key. */
+  listByChat(chatId: number): Promise<MessageTagRow[]>;
+  /** Lists the active tags of all chats (account-wide search), same ordering. */
+  listAll(): Promise<MessageTagRow[]>;
+  /**
+   * Replaces the whole tag set of one target in one transaction; an empty list deletes the
+   * target's rows. Throws for an unknown chat and changes nothing.
+   */
+  replaceForTarget(
+    chatId: number,
+    target: string,
+    tags: readonly MessageTagInput[],
+    origin: ClientDataOrigin,
+    now: number,
+  ): Promise<void>;
+  /**
+   * Replaces every `origin = 'event'` row of the chat with the given rows in one transaction.
+   * `origin = 'local'` rows survive.
+   */
+  replaceProjected(
+    chatId: number,
+    rows: readonly ProjectedTagInput[],
+    now: number,
+  ): Promise<void>;
+}
+
+export interface MessageReactionRepository {
+  /** Lists the active reactions of a chat, ordered by target, userid, emoji. */
+  listByChat(chatId: number): Promise<MessageReactionRow[]>;
+  /** Lists the active reactions of all chats, same ordering. */
+  listAll(): Promise<MessageReactionRow[]>;
+  /**
+   * Sets or clears one reaction. `active` upserts, `!active` deletes; both are idempotent.
+   * Throws for an unknown chat and changes nothing.
+   */
+  setReaction(
+    chatId: number,
+    target: string,
+    userid: string,
+    emoji: string,
+    active: boolean,
+    origin: ClientDataOrigin,
+    now: number,
+  ): Promise<void>;
+  /** Replaces every `origin = 'event'` row of the chat; `origin = 'local'` rows survive. */
+  replaceProjected(
+    chatId: number,
+    rows: readonly ProjectedReactionInput[],
+    now: number,
+  ): Promise<void>;
+}
+
+export interface ChatProjectionRepository {
+  /** Gets the projection state of a chat, or null when the chat was never projected. */
+  get(chatId: number): Promise<ChatProjectionRow | null>;
+  /**
+   * Inserts or replaces the projection state of one chat. Throws for an unknown chat and changes
+   * nothing. The caller writes this row last, so a crash leaves a stale row and forces a rebuild.
+   */
+  upsert(row: ChatProjectionRow): Promise<void>;
+  /** Lists the projection state of every chat, ordered by chat id. */
+  listAll(): Promise<ChatProjectionRow[]>;
+}
+
 export interface AccountStorage {
   /** Provides the chat repository for this account. */
   chats: ChatRepository;
@@ -174,6 +284,16 @@ export interface AccountStorage {
   messages: MessageRepository;
   /** Provides the outbox repository for this account. */
   outbox: OutboxRepository;
+  /** Provides the account-wide settings repository for this account. */
+  accountSettings: AccountSettingsRepository;
+  /** Provides the chat-scoped settings repository for this account. */
+  chatSettings: ChatSettingsRepository;
+  /** Provides the message tag repository for this account. */
+  messageTags: MessageTagRepository;
+  /** Provides the message reaction repository for this account. */
+  messageReactions: MessageReactionRepository;
+  /** Provides the per-chat projection state repository for this account. */
+  chatProjections: ChatProjectionRepository;
   /** Closes the account storage. */
   close(): Promise<void>;
 }

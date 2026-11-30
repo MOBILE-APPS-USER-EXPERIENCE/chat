@@ -1,26 +1,36 @@
 import { useCallback, useState } from "react";
 
-import { syncRuntime } from "../messaging/runtime";
-import { buildDeleteText } from "../utils/message-actions";
+import { chatWriter, syncRuntime } from "../messaging/runtime";
+import type { DeleteTarget } from "../utils/message-actions";
 
-/** What is being deleted: a sent message (delete message, ADR-007) or a row still in the outbox. */
-export type DeleteTarget =
-  | { kind: "sent"; id: number }
-  | { kind: "pending"; clientMessageId: string };
+/** German text for a row that is being sent right now. */
+const BUSY_MESSAGE = "Die Nachricht wird gerade gesendet. Versuche es gleich noch einmal.";
 
 /**
- * Delete flow for the chat screen: `request` opens the confirmation, `confirm` deletes.
- * - Sent message: queues `[delete:<id>]` in the outbox. Sending, retries and offline behaviour are
- *   the existing outbox behaviour; the original bubble shows that state.
- * - Outbox row: removed with the existing discard function; nothing is sent.
+ * Delete flow of the chat screen (ADR-008): `request` opens the confirmation, `confirm` deletes.
+ * A sent message becomes a `delete` event through `ChatWriter`; a row that is still in the outbox
+ * is discarded with the existing outbox discard, so nothing is posted. The error texts are fixed
+ * German strings and never contain the message text.
  */
-export function useMessageDelete(chatId: number) {
+export function useMessageDelete(chatId: number): {
+  target: DeleteTarget | null;
+  deleting: boolean;
+  error: string | undefined;
+  request: (next: DeleteTarget) => void;
+  cancel: () => void;
+  confirm: () => void;
+  retry: () => void;
+} {
   const [target, setTarget] = useState<DeleteTarget | null>(null);
   const [failed, setFailed] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string>();
 
-  const request = useCallback((next: DeleteTarget) => setTarget(next), []);
+  const request = useCallback((next: DeleteTarget) => {
+    setTarget(next);
+    setError(undefined);
+  }, []);
+
   const cancel = useCallback(() => setTarget(null), []);
 
   const run = useCallback(
@@ -29,18 +39,15 @@ export function useMessageDelete(chatId: number) {
       setError(undefined);
       setFailed(null);
       try {
-        if (next.kind === "sent") {
-          await syncRuntime.enqueueMessage(chatId, buildDeleteText(next.id));
+        if (next.kind === "event") {
+          await chatWriter.deleteMessage(chatId, next.target);
         } else if (!(await syncRuntime.discardOutboxMessage(next.clientMessageId))) {
-          throw new Error(
-            "Die Nachricht wird gerade gesendet. Lösche sie, sobald sie angekommen ist.",
-          );
+          setFailed(next);
+          setError(BUSY_MESSAGE);
         }
-      } catch (caughtError) {
+      } catch {
         setFailed(next);
-        setError(
-          caughtError instanceof Error ? caughtError.message : "Löschen fehlgeschlagen.",
-        );
+        setError("Löschen fehlgeschlagen.");
       } finally {
         setDeleting(false);
       }
@@ -60,10 +67,5 @@ export function useMessageDelete(chatId: number) {
     if (failed !== null) void run(failed);
   }, [failed, run]);
 
-  const dismissError = useCallback(() => {
-    setFailed(null);
-    setError(undefined);
-  }, []);
-
-  return { target, deleting, error, request, cancel, confirm, retry, dismissError };
+  return { target, deleting, error, request, cancel, confirm, retry };
 }

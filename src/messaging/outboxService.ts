@@ -1,6 +1,12 @@
+import { buildEventText, decodeText, validateEvent } from "../envelope";
+import type { NewEnvelopeEvent } from "../envelope";
 import type { AccountStorage } from "../storage/ports";
 import type { OutboxRow } from "../storage/types";
-import { ChatNotFoundError, InvalidTokenError } from "./errors";
+import {
+  AccessDeniedError,
+  ChatNotFoundError,
+  InvalidTokenError,
+} from "./errors";
 import type { SyncApi } from "./ports";
 
 function describeError(error: unknown): string {
@@ -15,6 +21,7 @@ export type OutboxDeps = {
   isCurrent: () => boolean;
   /** Keeps the service free of `src/api` imports, same as `SyncDeps.isNetworkError`. */
   isNetworkError: (error: unknown) => boolean;
+  isAccessBlocked?: () => boolean;
   onInvalidToken?: () => void;
   /** Generates the local id for a newly enqueued row. Never `Date.now()`/random inside this class. */
   newId: () => string;
@@ -27,6 +34,8 @@ export type OutboxDeps = {
     chatId: number,
     reason: "sent" | "failed" | "discarded" | "updated",
   ) => void;
+  /** Called after a post fails because the server reports that the chat does not exist. */
+  onChatGone?: (chatId: number) => void | Promise<void>;
   /**
    * Called synchronously right after a row's message was successfully posted and removed from
    * the outbox (never on a send failure, never on a network/invalid-token failure). Lets the
@@ -50,6 +59,8 @@ export type OutboxDeps = {
 
 const DEFAULT_BASE_RETRY_DELAY_MS = 2000;
 const DEFAULT_MAX_RETRY_DELAY_MS = 30_000;
+/** Maximum length of one message text, in UTF-16 units (envelope spec section 4). */
+const MAX_MESSAGE_LENGTH = 8000;
 
 /**
  * Drains the local outbox: sends due rows to the server one at a time and resolves each row's
@@ -92,9 +103,32 @@ export class OutboxService {
     );
   }
 
+  /**
+   * Validates and enqueues one envelope event (ADR-007 section 5). The event id is the outbox
+   * `clientMessageId`, so a retry posts the same text and the projection dedups it. An invalid
+   * event throws before anything is stored. Returns the event id.
+   */
+  async enqueueEvent(chatId: number, event: NewEnvelopeEvent): Promise<string> {
+    const id = this.deps.newId();
+    const text = buildEventText(id, event);
+    await this.deps.storage.outbox.enqueue(
+      {
+        chatId,
+        text,
+        important: false,
+        photoUri: null,
+        fileUri: null,
+        position: null,
+      },
+      id,
+      this.deps.now(),
+    );
+    return id;
+  }
+
   /** Sends every due row, oldest first, one at a time. Never throws for ordinary send failures. */
   async drain(): Promise<void> {
-    if (!this.alive()) return;
+    if (!this.alive() || this.deps.isAccessBlocked?.()) return;
     const due = await this.deps.storage.outbox.listDue(this.deps.now());
     const blockedChatIds = new Set(
       await this.deps.storage.outbox.listBlockedChatIds(this.deps.now()),
@@ -128,6 +162,63 @@ export class OutboxService {
     return true;
   }
 
+  /**
+   * Edits one unsent message of a chat (ADR-007 section 5). A foreign chat stores the trimmed
+   * plain text. A strict chat keeps the stored event and replaces only its text, so the event id
+   * (the outbox `clientMessageId`) and the rest of the payload, e.g. `replyTo`, survive.
+   *
+   * `"busy"` means the row is being sent right now, `"gone"` that it no longer exists. Throws for
+   * empty text and for a stored row that is not the `message` event of `clientMessageId`.
+   */
+  async updatePendingMessage(
+    chatId: number,
+    clientMessageId: string,
+    text: string,
+    strict: boolean,
+  ): Promise<"updated" | "busy" | "gone"> {
+    const rows = await this.deps.storage.outbox.listByChat(chatId);
+    const row = rows.find((entry) => entry.clientMessageId === clientMessageId);
+    if (row === undefined) return "gone";
+    if (row.status === "sending") return "busy";
+
+    const trimmed = text.trim();
+    if (trimmed.length === 0) throw new Error("Message text must not be empty");
+    if (trimmed.length > MAX_MESSAGE_LENGTH) {
+      throw new Error(`Message text is longer than ${MAX_MESSAGE_LENGTH} characters`);
+    }
+
+    let nextText = trimmed;
+    if (strict) {
+      const decoded = decodeText(row.text ?? "");
+      if (!decoded.ok) throw new Error("Stored outbox row is not an envelope event");
+      const validated = validateEvent(decoded.event);
+      if (!validated.ok || !validated.known) {
+        throw new Error("Stored outbox row is not a valid envelope event");
+      }
+      const event = validated.event;
+      if (event.type !== "message" || event.id !== clientMessageId) {
+        throw new Error("Stored outbox row is not the message event of this id");
+      }
+      nextText = buildEventText(clientMessageId, {
+        type: "message",
+        payload: { ...event.payload, text: trimmed },
+      });
+    }
+
+    const updated = await this.deps.storage.outbox.updateText(
+      clientMessageId,
+      nextText,
+    );
+    if (updated === null) {
+      const stillThere = (await this.deps.storage.outbox.listByChat(chatId)).some(
+        (entry) => entry.clientMessageId === clientMessageId,
+      );
+      return stillThere ? "busy" : "gone";
+    }
+    this.notifyRowChanged(updated.chatId, "updated");
+    return "updated";
+  }
+
   /** After this, no further writes; an in-flight `drain()` finishes without writing. */
   dispose(): void {
     this.disposed = true;
@@ -157,9 +248,14 @@ export class OutboxService {
       }
       if (!this.alive())
         return { stop: false, failedInDrain: false }; // discard without writing markFailed()
-      const message = this.deps.isNetworkError(error)
-        ? "offline"
-        : error instanceof ChatNotFoundError
+      const accessDenied = error instanceof AccessDeniedError;
+      const networkError = this.deps.isNetworkError(error);
+      const chatGone = error instanceof ChatNotFoundError;
+      const message = accessDenied
+        ? "access_denied"
+        : networkError
+          ? "offline"
+        : chatGone
           ? "chat_not_found"
           : describeError(error);
       const attempts = row.attempts + 1;
@@ -170,10 +266,12 @@ export class OutboxService {
       await this.deps.storage.outbox.markFailed(
         row.clientMessageId,
         message,
-        this.deps.now() + delay,
+        chatGone ? Number.MAX_SAFE_INTEGER : this.deps.now() + delay,
       );
       this.notifyRowChanged(row.chatId, "failed");
-      if (this.deps.isNetworkError(error))
+      if (chatGone && this.alive())
+        await this.deps.onChatGone?.(row.chatId);
+      if (networkError || accessDenied)
         return { stop: true, failedInDrain: true };
       return { stop: false, failedInDrain: true };
     }

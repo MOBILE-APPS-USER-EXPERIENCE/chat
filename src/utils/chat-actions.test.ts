@@ -1,11 +1,18 @@
 /** @jest-environment node */
 
-import { ApiError, NetworkError } from "@/api/apiClient";
-import { ChatActionRejectedError } from "@/messaging/errors";
+import { ApiError, INVALID_RESPONSE_MESSAGE, NetworkError } from "@/api/apiClient";
+import { buildChatName } from "@/envelope";
+import {
+  AccessDeniedError,
+  ChatActionRejectedError,
+  StrictHeaderLostError,
+} from "@/messaging/errors";
 
 import type { ChatRow, ProfileRow } from "@/storage/types";
+import { ACCESS_DENIED_MESSAGE } from "./auth-error";
 import {
   chatDisplayName,
+  chatTitle,
   describeChatActionError,
   findExistingDirectChat,
   resolveInvitee,
@@ -34,6 +41,8 @@ const chat = (id: number, directchat = false): ChatRow => ({
   ownerUserid: "self",
   firstSeenAt: 1,
   missingSince: null,
+  goneAt: null,
+  strictUpgrade: null,
   syncedAt: 1,
   polledUpTo: 0,
   lastPolledAt: null,
@@ -133,9 +142,61 @@ describe("chatDisplayName", () => {
       }),
     ).toBe("Chat 4");
   });
+
+  it("strips the envelope header from a strict chat name", () => {
+    const strict = {
+      ...chat(5, false),
+      name: buildChatName("Lerngruppe", { kind: "group", moderation: false }),
+    };
+    expect(
+      chatDisplayName({ chat: strict, members: [], profiles: [], selfUserid: "selfit01" }),
+    ).toBe("Lerngruppe");
+  });
+
+  it("falls back to the stripped name for a direct chat without a known member", () => {
+    const strict = {
+      ...chat(6, true),
+      name: buildChatName("Jana", { kind: "direct", moderation: false }),
+    };
+    expect(
+      chatDisplayName({ chat: strict, members: [], profiles: [], selfUserid: "selfit01" }),
+    ).toBe("Jana");
+  });
+});
+
+describe("chatTitle", () => {
+  it("returns the display name of a strict chat and the raw name otherwise", () => {
+    expect(
+      chatTitle({
+        id: 5,
+        name: buildChatName("Lerngruppe", { kind: "group", moderation: false }),
+        directchat: false,
+        ownerUserid: "owner01",
+        strictUpgrade: null,
+      }),
+    ).toBe("Lerngruppe");
+    expect(
+      chatTitle({ id: 0, name: "Chat 0", directchat: false, ownerUserid: "owner01", strictUpgrade: null }),
+    ).toBe("Chat 0");
+    expect(
+      chatTitle({ id: 7, name: "Ohne Header", directchat: false, ownerUserid: "owner01", strictUpgrade: null }),
+    ).toBe("Ohne Header");
+  });
 });
 
 describe("describeChatActionError", () => {
+  it("describes access denial in German", () => {
+    expect(describeChatActionError(new AccessDeniedError())).toBe(
+      "Zugriff verweigert",
+    );
+  });
+
+  it("falls through to the auth describer for the HTML 403 of the gate", () => {
+    expect(
+      describeChatActionError(new ApiError(403, INVALID_RESPONSE_MESSAGE)),
+    ).toBe(ACCESS_DENIED_MESSAGE);
+  });
+
   it("maps required chat action codes and network errors", () => {
     expect(describeChatActionError(new ApiError(462, "x"))).toBe(
       "Der Name ist zu kurz (mindestens 2 Zeichen).",
@@ -170,5 +231,26 @@ describe("describeChatActionError", () => {
     expect(
       describeChatActionError(new ChatActionRejectedError(), "invite"),
     ).toBe("Die Aktion ist nicht mehr möglich. Die Liste wurde aktualisiert.");
+  });
+
+  it("explains a lost strict chat header", () => {
+    expect(describeChatActionError(new StrictHeaderLostError())).toBe(
+      "Der Server hat den Chatnamen verändert. Der Chat wurde nicht angelegt.",
+    );
+  });
+
+  it("explains why an owner cannot leave", () => {
+    expect(describeChatActionError(new ApiError(461, "x"), "leave")).toBe(
+      "Besitzer können den Chat nicht verlassen.",
+    );
+  });
+
+  it("uses leave context for 458 and ChatActionRejectedError", () => {
+    expect(describeChatActionError(new ApiError(458, "x"), "leave")).toBe(
+      "Der Chat existiert nicht mehr.",
+    );
+    expect(describeChatActionError(new ChatActionRejectedError(), "leave")).toBe(
+      "Verlassen nicht möglich: Der Chat existiert nicht mehr.",
+    );
   });
 });
