@@ -43,6 +43,18 @@ export interface TagPayload {
   active: boolean;
 }
 
+/** ADR-009: marks or unmarks the target as a question (study rooms). */
+export interface QuestionPayload {
+  target: Reference;
+  active: boolean;
+}
+
+/** ADR-009: the vote of one participant for a question. */
+export interface VotePayload {
+  target: Reference;
+  active: boolean;
+}
+
 export interface ChatRenamePayload {
   name: string;
 }
@@ -65,6 +77,8 @@ export type KnownEventType =
   | "delete"
   | "reaction"
   | "tag"
+  | "question"
+  | "vote"
   | "joined"
   | "left"
   | "chat.rename"
@@ -77,6 +91,8 @@ export type KnownEventPayload =
   | DeletePayload
   | ReactionPayload
   | TagPayload
+  | QuestionPayload
+  | VotePayload
   | Record<string, never>
   | ChatRenamePayload
   | ChatUpgradePayload
@@ -94,6 +110,8 @@ export type KnownEnvelopeEvent =
   | EnvelopeEvent<"delete", DeletePayload>
   | EnvelopeEvent<"reaction", ReactionPayload>
   | EnvelopeEvent<"tag", TagPayload>
+  | EnvelopeEvent<"question", QuestionPayload>
+  | EnvelopeEvent<"vote", VotePayload>
   | EnvelopeEvent<"joined" | "left", Record<string, never>>
   | EnvelopeEvent<"chat.rename", ChatRenamePayload>
   | EnvelopeEvent<"chat.upgrade", ChatUpgradePayload>
@@ -193,6 +211,10 @@ export interface ProjectChatResult {
   timeline: TimelineItem[];
   reactions: Record<string, Record<string, string[]>>;
   tags: Record<string, { key: string; display: string }[]>;
+  /** ADR-009: targets that are active questions, oldest first. */
+  questions: string[];
+  /** ADR-009: authors with an active vote, per target. */
+  votes: Record<string, string[]>;
   preferences: Record<string, Record<string, unknown>>;
   counters: {
     undecodable: number;

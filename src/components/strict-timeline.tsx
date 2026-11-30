@@ -7,12 +7,14 @@ import { Spacing } from "@/config/layout";
 import type { ProjectChatResult, TimelineItem } from "@/envelope";
 import type { PendingEvent } from "@/messaging/strictChat";
 import type { ProfileRow } from "@/storage/types";
+import type { QuestionSummary } from "@/utils/study-room-questions";
 import { canDeleteStrictItem, canEditStrictItem } from "@/utils/message-actions";
 import {
   buildStrictEntries,
   filterTimelineByTag,
   profileName,
   strictEntryKey,
+  strictTarget,
   type StrictEntry,
 } from "@/utils/strict-timeline";
 
@@ -63,6 +65,7 @@ export default function StrictTimeline({
   onDiscard,
   onEdit,
   onDelete,
+  questions,
 }: Readonly<{
   projection: ProjectChatResult | null;
   times: Readonly<Record<number, number>>;
@@ -88,6 +91,14 @@ export default function StrictTimeline({
   onDiscard: (clientMessageId: string) => void;
   onEdit: (item: TimelineItem) => void;
   onDelete: (item: TimelineItem) => void;
+  /** Study rooms only (ADR-009): questions by target and the two actions. */
+  questions?: {
+    byTarget: ReadonlyMap<string, QuestionSummary>;
+    onToggleVote: (question: QuestionSummary) => void;
+    onToggleQuestion: (item: TimelineItem) => void;
+    /** True for own, live messages that may be marked as a question. */
+    canMark: (item: TimelineItem) => boolean;
+  };
 }>) {
   const [expandedGroups, setExpandedGroups] = useState<readonly number[]>([]);
   const entries = useMemo(
@@ -137,6 +148,13 @@ export default function StrictTimeline({
   const deleteAllowed = (item: TimelineItem): boolean =>
     !readOnly && canDeleteStrictItem(item, authority, pending[item.serverId]);
 
+  // ADR-009: only study rooms pass `questions`; every other chat renders exactly as before.
+  const questionProps = (timelineItem: TimelineItem) => questions === undefined ? {} : {
+    question: questions.byTarget.get(strictTarget(timelineItem)),
+    onToggleVote: questions.onToggleVote,
+    onToggleQuestion: !readOnly && questions.canMark(timelineItem) ? questions.onToggleQuestion : undefined,
+  };
+
   const renderItem = ({ item, index }: { item: StrictEntry; index: number }) => {
     if (item.kind === "day") return <SystemLine text={item.text} />;
 
@@ -180,6 +198,7 @@ export default function StrictTimeline({
               onDiscard={onDiscard}
               onEdit={onEdit}
               onDelete={onDelete}
+              {...questionProps(outsiderItem)}
             />
           ))}
         </YStack>
@@ -226,6 +245,7 @@ export default function StrictTimeline({
         onDiscard={onDiscard}
         onEdit={onEdit}
         onDelete={onDelete}
+        {...questionProps(timelineItem)}
       />
     );
   };

@@ -12,6 +12,9 @@ export type MessageOptionsButtonProps = {
   onEdit?: () => void;
   /** Only set for messages the current user may delete (own messages). */
   onDelete?: () => void;
+  /** Only set for own messages in study rooms (ADR-009). */
+  onToggleQuestion?: () => void;
+  isQuestion?: boolean;
 };
 
 const MessageOptionsButton: ComponentType<MessageOptionsButtonProps> = () => null;

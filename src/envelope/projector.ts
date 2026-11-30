@@ -93,6 +93,8 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       timeline,
       reactions: {},
       tags: {},
+      questions: [],
+      votes: {},
       preferences: {},
       counters,
     };
@@ -210,6 +212,8 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
   const messages = new Map<number, MessageState>();
   const reactionsState = new Map<string, Map<string, Map<string, boolean>>>();
   const tagsState = new Map<string, Map<string, { display: string; active: boolean }>>();
+  const questionsState = new Map<string, { active: boolean; message: MessageState; serverId: number }>();
+  const votesState = new Map<string, Map<string, boolean>>();
   const preferences: Record<string, Record<string, unknown>> = {};
   let latestOwnerName: string | null = null;
   for (const entry of prepared) {
@@ -276,7 +280,10 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       messages.set(row.serverId, { item, author, deleted: false, edited: false });
       continue;
     }
-    if (event.type === "edit" || event.type === "delete" || event.type === "reaction" || event.type === "tag") {
+    if (
+      event.type === "edit" || event.type === "delete" || event.type === "reaction" ||
+      event.type === "tag" || event.type === "question" || event.type === "vote"
+    ) {
       const reference = event.payload.target;
       const target = resolveTarget(reference, row.serverId);
       if (!target) {
@@ -310,6 +317,26 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
         byEmoji.set(event.payload.emoji, event.payload.active);
         byAuthor.set(author, byEmoji);
         reactionsState.set(targetKeyValue, byAuthor);
+      } else if (event.type === "question") {
+        // ADR-009: only the author marks their own message; a deleted message is no question.
+        if (!target.message || target.message.author !== author || target.message.deleted) {
+          counters.rejected += 1;
+          continue;
+        }
+        questionsState.set(targetKeyValue, {
+          active: event.payload.active,
+          message: target.message,
+          serverId: target.serverId,
+        });
+      } else if (event.type === "vote") {
+        // ADR-009: participants only, and nobody votes for their own message.
+        if (participation === "outsider" || !target.message || target.message.author === author) {
+          counters.rejected += 1;
+          continue;
+        }
+        const byAuthor = votesState.get(targetKeyValue) ?? new Map<string, boolean>();
+        byAuthor.set(author, event.payload.active);
+        votesState.set(targetKeyValue, byAuthor);
       } else {
         if (participation === "outsider") {
           counters.rejected += 1;
@@ -380,6 +407,17 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       .sort((left, right) => left.key < right.key ? -1 : left.key > right.key ? 1 : 0);
   }
 
+  // ADR-009: a question deleted after it was marked is no question any more.
+  const questions = [...questionsState.entries()]
+    .filter(([, state]) => state.active && !state.message.deleted)
+    .sort(([, left], [, right]) => left.serverId - right.serverId)
+    .map(([target]) => target);
+  const votes: Record<string, string[]> = {};
+  for (const [target, byAuthor] of votesState) {
+    const authors = [...byAuthor.entries()].filter(([, active]) => active).map(([author]) => author).sort();
+    if (authors.length > 0) votes[target] = authors;
+  }
+
   timeline.sort((left, right) => left.serverId - right.serverId);
   for (let index = 0; index < timeline.length;) {
     const item = timeline[index];
@@ -402,5 +440,7 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
   }
 
   if (latestOwnerName !== null) displayName = latestOwnerName;
-  return { mode, header, startServerId, displayName, timeline, reactions, tags, preferences, counters };
+  return {
+    mode, header, startServerId, displayName, timeline, reactions, tags, questions, votes, preferences, counters,
+  };
 }

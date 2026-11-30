@@ -195,6 +195,75 @@ describe("projectChat message changes", () => {
   });
 });
 
+describe("projectChat questions and votes (ADR-009)", () => {
+  const target = "question-target";
+  const question = (author: string) =>
+    row(1, author, encodeEvent({ id: target, type: "message", payload: { text: "Wie geht Aufgabe 3?" } }));
+
+  test("only the author marks a question, and the last state wins", () => {
+    const result = projectChat(strict([
+      question(member),
+      row(2, owner, wire(2, "question", { target, active: true })),
+      row(3, member, wire(3, "question", { target, active: true })),
+    ]));
+    expect(result.questions).toEqual([target]);
+    expect(result.counters.rejected).toBe(1);
+
+    const unmarked = projectChat(strict([
+      question(member),
+      row(2, member, wire(2, "question", { target, active: true })),
+      row(3, member, wire(3, "question", { target, active: false })),
+    ]));
+    expect(unmarked.questions).toEqual([]);
+  });
+
+  test("votes are last-event-wins per person, without own votes and outsiders", () => {
+    const result = projectChat(strict([
+      question(member),
+      row(2, member, wire(2, "question", { target, active: true })),
+      row(3, owner, wire(3, "vote", { target, active: true })),
+      row(4, owner, wire(4, "vote", { target, active: true })),
+      row(5, member, wire(5, "vote", { target, active: true })),
+      row(6, outsider, wire(6, "vote", { target, active: true })),
+    ]));
+    expect(result.votes[target]).toEqual([owner]);
+    expect(result.counters.rejected).toBe(2);
+
+    const withdrawn = projectChat(strict([
+      question(member),
+      row(2, owner, wire(2, "vote", { target, active: true })),
+      row(3, owner, wire(3, "vote", { target, active: false })),
+    ]));
+    expect(withdrawn.votes[target]).toBeUndefined();
+  });
+
+  test("a deleted message is no question, also when deleted after marking", () => {
+    const result = projectChat(strict([
+      question(member),
+      row(2, member, wire(2, "question", { target, active: true })),
+      row(3, member, wire(3, "delete", { target })),
+      row(4, member, wire(4, "question", { target, active: true })),
+    ]));
+    expect(result.questions).toEqual([]);
+  });
+
+  test("lists questions oldest first and can target a legacy m<n> row", () => {
+    const result = projectChat(strict([
+      row(1, member, null),
+      row(2, owner, encodeEvent({ id: "second-question", type: "message", payload: { text: "Zweite" } })),
+      row(3, owner, wire(3, "question", { target: "second-question", active: true })),
+      row(4, member, wire(4, "question", { target: "m1", active: true })),
+    ]));
+    expect(result.questions).toEqual(["m1", "second-question"]);
+  });
+
+  test("foreign chats have no questions and votes", () => {
+    const result = projectChat(input([question(member)]));
+    expect(result.questions).toEqual([]);
+    expect(result.votes).toEqual({});
+  });
+});
+
 describe("projectChat reactions and tags", () => {
   test("reaction on/off is last-event-wins, supports several emoji, and rejects outsiders", () => {
     const target = "react-target";
