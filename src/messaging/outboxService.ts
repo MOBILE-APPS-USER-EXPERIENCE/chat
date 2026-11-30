@@ -1,4 +1,4 @@
-import { buildEventText } from "../envelope";
+import { buildEventText, decodeText, validateEvent } from "../envelope";
 import type { NewEnvelopeEvent } from "../envelope";
 import type { AccountStorage } from "../storage/ports";
 import type { OutboxRow } from "../storage/types";
@@ -59,6 +59,8 @@ export type OutboxDeps = {
 
 const DEFAULT_BASE_RETRY_DELAY_MS = 2000;
 const DEFAULT_MAX_RETRY_DELAY_MS = 30_000;
+/** Maximum length of one message text, in UTF-16 units (envelope spec section 4). */
+const MAX_MESSAGE_LENGTH = 8000;
 
 /**
  * Drains the local outbox: sends due rows to the server one at a time and resolves each row's
@@ -158,6 +160,63 @@ export class OutboxService {
     if (updated === null) return false;
     this.notifyRowChanged(updated.chatId, "updated");
     return true;
+  }
+
+  /**
+   * Edits one unsent message of a chat (ADR-007 section 5). A foreign chat stores the trimmed
+   * plain text. A strict chat keeps the stored event and replaces only its text, so the event id
+   * (the outbox `clientMessageId`) and the rest of the payload, e.g. `replyTo`, survive.
+   *
+   * `"busy"` means the row is being sent right now, `"gone"` that it no longer exists. Throws for
+   * empty text and for a stored row that is not the `message` event of `clientMessageId`.
+   */
+  async updatePendingMessage(
+    chatId: number,
+    clientMessageId: string,
+    text: string,
+    strict: boolean,
+  ): Promise<"updated" | "busy" | "gone"> {
+    const rows = await this.deps.storage.outbox.listByChat(chatId);
+    const row = rows.find((entry) => entry.clientMessageId === clientMessageId);
+    if (row === undefined) return "gone";
+    if (row.status === "sending") return "busy";
+
+    const trimmed = text.trim();
+    if (trimmed.length === 0) throw new Error("Message text must not be empty");
+    if (trimmed.length > MAX_MESSAGE_LENGTH) {
+      throw new Error(`Message text is longer than ${MAX_MESSAGE_LENGTH} characters`);
+    }
+
+    let nextText = trimmed;
+    if (strict) {
+      const decoded = decodeText(row.text ?? "");
+      if (!decoded.ok) throw new Error("Stored outbox row is not an envelope event");
+      const validated = validateEvent(decoded.event);
+      if (!validated.ok || !validated.known) {
+        throw new Error("Stored outbox row is not a valid envelope event");
+      }
+      const event = validated.event;
+      if (event.type !== "message" || event.id !== clientMessageId) {
+        throw new Error("Stored outbox row is not the message event of this id");
+      }
+      nextText = buildEventText(clientMessageId, {
+        type: "message",
+        payload: { ...event.payload, text: trimmed },
+      });
+    }
+
+    const updated = await this.deps.storage.outbox.updateText(
+      clientMessageId,
+      nextText,
+    );
+    if (updated === null) {
+      const stillThere = (await this.deps.storage.outbox.listByChat(chatId)).some(
+        (entry) => entry.clientMessageId === clientMessageId,
+      );
+      return stillThere ? "busy" : "gone";
+    }
+    this.notifyRowChanged(updated.chatId, "updated");
+    return "updated";
   }
 
   /** After this, no further writes; an in-flight `drain()` finishes without writing. */

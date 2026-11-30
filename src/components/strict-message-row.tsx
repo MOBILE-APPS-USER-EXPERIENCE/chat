@@ -122,11 +122,15 @@ const StrictMessageRow = memo(function StrictMessageRow({
   highlighted,
   pending,
   readOnly,
+  canEdit,
+  canDelete,
   onReact,
   onEditTags,
   onReply,
   onOpenMenu,
   onDiscard,
+  onEdit,
+  onDelete,
 }: Readonly<{
   item: TimelineItem;
   time: number;
@@ -140,11 +144,17 @@ const StrictMessageRow = memo(function StrictMessageRow({
   pending: PendingEvent | undefined;
   /** True when the chat is left or gone: no menu, no swipe, no reaction toggle. */
   readOnly: boolean;
+  /** True when the item may be edited (own live event message, not being sent). */
+  canEdit: boolean;
+  /** True when the item may be deleted (own message, or the owner in a moderated chat). */
+  canDelete: boolean;
   onReact: (target: string, emoji: string, currentlyActive: boolean) => void;
   onEditTags: (target: string, currentDisplays: string[]) => void;
   onReply: (item: TimelineItem) => void;
   onOpenMenu: (item: TimelineItem) => void;
   onDiscard: (clientMessageId: string) => void;
+  onEdit: (item: TimelineItem) => void;
+  onDelete: (item: TimelineItem) => void;
 }>) {
   const target = strictTarget(item);
   const reactions = reactionSummaries(projection, target, selfUserid);
@@ -158,6 +168,8 @@ const StrictMessageRow = memo(function StrictMessageRow({
   const openMenu = useCallback(() => onOpenMenu(item), [item, onOpenMenu]);
   const gesture = useMessageSwipe(readOnly ? noop : reply, readOnly ? noop : openMenu);
   const editTags = useCallback(() => onEditTags(target, tags), [onEditTags, target, tags]);
+  const edit = useCallback(() => onEdit(item), [item, onEdit]);
+  const remove = useCallback(() => onDelete(item), [item, onDelete]);
   const react = useCallback(
     (emoji: string) => onReact(target, emoji, reactions.some((entry) => entry.emoji === emoji && entry.mine)),
     [onReact, target, reactions],
@@ -245,6 +257,8 @@ const StrictMessageRow = memo(function StrictMessageRow({
             onReact={react}
             onReply={reply}
             shared
+            onEdit={canEdit ? edit : undefined}
+            onDelete={canDelete ? remove : undefined}
           />
         )}
         {outbox === undefined ? (

@@ -56,6 +56,9 @@ Done:
 - Strict preview, sort and search: `use-chat-previews` projects each strict chat,
   `sortChatsByActivity` sorts by the projection time, and `searchStrictChat` matches the projected
   text and active tags.
+- Edit and delete UI (ADR-008): `ChatWriter.editMessage`/`deleteMessage` send the events,
+  `editPendingMessage` rewrites an unsent row in place, and the chat screen offers both actions
+  through the options menu, the composer edit mode and the delete confirmation.
 
 Not done:
 
@@ -66,8 +69,6 @@ Not done:
 - Writing the projection tables: `replaceProjected` exists on the tag and reaction repositories
   (with contract tests) but no production code calls it, so the tables are not filled from the
   projection.
-- Edit and delete UI: the projector applies `edit` and `delete` events, but the app has no way to
-  send them.
 
 ## Alternatives rejected
 

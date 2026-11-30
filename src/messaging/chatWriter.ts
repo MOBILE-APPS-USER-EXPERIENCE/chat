@@ -9,6 +9,10 @@ const MAX_QUOTE_LENGTH = 200;
 const MAX_TAG_LENGTH = 40;
 /** Maximum number of active tags per target (envelope spec section 4). */
 const MAX_TAGS = 20;
+/** Maximum length of one message text, in UTF-16 units (envelope spec section 4). */
+const MAX_MESSAGE_LENGTH = 8000;
+/** A legacy row reference (`m<serverId>`); such rows can never be edited or deleted. */
+const LEGACY_REFERENCE = /^m\d+$/;
 
 export type ChatWriterDeps = {
   /** The storage of the active account, or null while none is open. */
@@ -17,6 +21,13 @@ export type ChatWriterDeps = {
   sendPlain: (chatId: number, text: string) => Promise<void>;
   /** Enqueues one envelope event into a strict chat. */
   sendEvent: (chatId: number, event: NewEnvelopeEvent) => Promise<void>;
+  /** Edits one unsent outbox row in place; `strict` rebuilds the stored event. */
+  updatePending: (
+    chatId: number,
+    clientMessageId: string,
+    text: string,
+    strict: boolean,
+  ) => Promise<"updated" | "busy" | "gone">;
   /** The local (device-only) writes of ADR-006, used for foreign chats. */
   local: Pick<LocalDataService, "toggleReaction" | "setMessageTags">;
 };
@@ -79,6 +90,16 @@ export function diffTags(
     if (currentByKey.get(key) !== display) additions.push(display);
   }
   return { removals, additions };
+}
+
+/**
+ * Rejects a target that is not an event id. A legacy row (`m<n>`) and a plain row have no event
+ * id, so they can never be edited or deleted (envelope spec section 4).
+ */
+function assertEventTarget(target: string): void {
+  if (LEGACY_REFERENCE.test(target) || !isReference(target)) {
+    throw new Error("Only messages with an event id can be changed");
+  }
 }
 
 /**
@@ -187,6 +208,73 @@ export class ChatWriter {
         payload: { target, tag, active: true },
       });
     }
+  }
+
+  /**
+   * Edits a message that is already in the log. Strict chats only: a foreign chat has no shared
+   * edit, so it throws. `target` must be an event id; a legacy row (`m<n>`) can never be edited.
+   * Sends an `edit` event, which the projection applies to the target.
+   */
+  async editMessage(chatId: number, target: string, text: string): Promise<void> {
+    const mode = await this.mode(chatId);
+    if (mode === "foreign") throw new Error("Editing is not available in this chat");
+    assertEventTarget(target);
+    const trimmed = text.trim();
+    if (trimmed.length === 0) throw new Error("Message text must not be empty");
+    if (trimmed.length > MAX_MESSAGE_LENGTH) {
+      throw new Error(`Message text is longer than ${MAX_MESSAGE_LENGTH} characters`);
+    }
+    await this.deps.sendEvent(chatId, {
+      type: "edit",
+      payload: { target, text: trimmed },
+    });
+  }
+
+  /** Deletes a message that is already in the log. Same guards as `editMessage`. */
+  async deleteMessage(chatId: number, target: string): Promise<void> {
+    const mode = await this.mode(chatId);
+    if (mode === "foreign") throw new Error("Deleting is not available in this chat");
+    assertEventTarget(target);
+    await this.deps.sendEvent(chatId, {
+      type: "delete",
+      payload: { target },
+    });
+  }
+
+  /**
+   * Edits a message that is still in the outbox. A foreign chat rewrites the plain row in place.
+   * A strict chat rewrites the stored `message` event while it is untouched (`pending`, no
+   * attempt yet); once it failed or was attempted, the row may already be on the server, so an
+   * `edit` event targeting the row's event id is queued instead.
+   */
+  async editPendingMessage(
+    chatId: number,
+    clientMessageId: string,
+    text: string,
+  ): Promise<"updated" | "queued" | "busy" | "gone"> {
+    const mode = await this.mode(chatId);
+    if (mode === "foreign") {
+      return this.deps.updatePending(chatId, clientMessageId, text, false);
+    }
+    const storage = this.deps.getStorage();
+    if (storage === null) throw new Error("No account storage available");
+    const rows = await storage.outbox.listByChat(chatId);
+    const row = rows.find((entry) => entry.clientMessageId === clientMessageId);
+    if (row === undefined) return "gone";
+    if (row.status === "sending") return "busy";
+    if (row.status === "pending" && row.attempts === 0) {
+      return this.deps.updatePending(chatId, clientMessageId, text, true);
+    }
+    const trimmed = text.trim();
+    if (trimmed.length === 0) throw new Error("Message text must not be empty");
+    if (trimmed.length > MAX_MESSAGE_LENGTH) {
+      throw new Error(`Message text is longer than ${MAX_MESSAGE_LENGTH} characters`);
+    }
+    await this.deps.sendEvent(chatId, {
+      type: "edit",
+      payload: { target: clientMessageId, text: trimmed },
+    });
+    return "queued";
   }
 
   /**

@@ -1,4 +1,22 @@
 import type { PendingEvent } from "../messaging/strictChat";
+import type { OutboxRow } from "../storage/types";
+
+/**
+ * Compact identity of the outbox rows for the projection memo: which events are queued, in which
+ * state, and with which text. The text is part of the key because an edit of an unsent row
+ * rewrites it in place, so the projection must be recomputed even though the row count, the ids
+ * and the status stay the same.
+ */
+export function outboxKey(rows: readonly OutboxRow[]): string {
+  return rows
+    .map(
+      (row) =>
+        `${row.clientMessageId}:${row.status}:${row.attempts}:${row.lastError ?? ""}:${
+          row.text === null ? "0" : `1${row.text}`
+        }`,
+    )
+    .join(",");
+}
 
 /** German text for a stored outbox error code. */
 export function describeOutboxError(lastError: string | null): string {

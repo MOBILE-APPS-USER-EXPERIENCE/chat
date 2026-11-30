@@ -234,6 +234,42 @@ describe("appendPendingRows", () => {
     });
   });
 
+  test("applies a pending edit and a pending delete to an own pending message", () => {
+    const pendingId = "event-pending-08";
+    const edited = projectWithPending(baseRows, [
+      outboxRow(pendingId, event(pendingId, "message", { text: "Alt" })),
+      outboxRow("event-pending-e2", event("event-pending-e2", "edit", {
+        target: pendingId, text: "Neu",
+      })),
+    ]);
+    expect(edited.result.timeline.find((item) => item.eventId === pendingId)).toMatchObject({
+      text: "Neu",
+      edited: true,
+      deleted: false,
+    });
+
+    const deleted = projectWithPending(baseRows, [
+      outboxRow(pendingId, event(pendingId, "message", { text: "Alt" })),
+      outboxRow("event-pending-d2", event("event-pending-d2", "delete", { target: pendingId })),
+    ]);
+    expect(deleted.result.timeline.find((item) => item.eventId === pendingId)).toMatchObject({
+      text: "Nachricht gelöscht",
+      deleted: true,
+    });
+  });
+
+  test("keeps the replyTo of a pending message when only its text is rewritten", () => {
+    const pendingId = "event-pending-09";
+    const replyTo = { eventId: hello, quote: "Hallo" };
+    const { result } = projectWithPending(baseRows, [
+      outboxRow(pendingId, event(pendingId, "message", { text: "Neu", replyTo })),
+    ]);
+    expect(result.timeline.find((item) => item.eventId === pendingId)).toMatchObject({
+      text: "Neu",
+      replyTo: hello,
+    });
+  });
+
   test("resolves a pending reaction that targets an own pending message by its event id", () => {
     const pendingId = "event-pending-02";
     const { result } = projectWithPending(baseRows, [

@@ -1,7 +1,8 @@
 /** @jest-environment node */
 
 import type { PendingEvent } from "../messaging/strictChat";
-import { describeOutboxError, describeSendError, failedNonMessageEvents } from "./strict-outbox";
+import type { OutboxRow } from "../storage/types";
+import { describeOutboxError, describeSendError, failedNonMessageEvents, outboxKey } from "./strict-outbox";
 
 const event = (overrides: Partial<PendingEvent> = {}): PendingEvent => ({
   serverId: 1,
@@ -11,6 +12,52 @@ const event = (overrides: Partial<PendingEvent> = {}): PendingEvent => ({
   lastError: null,
   createdAt: 1,
   ...overrides,
+});
+
+const outboxRow = (overrides: Partial<OutboxRow> = {}): OutboxRow => ({
+  chatId: 1,
+  clientMessageId: "c1",
+  text: "cc1.abc",
+  important: false,
+  photoUri: null,
+  fileUri: null,
+  position: null,
+  status: "pending",
+  attempts: 0,
+  nextRetryAt: null,
+  lastError: null,
+  createdAt: 1,
+  ...overrides,
+});
+
+describe("outboxKey", () => {
+  test("is stable for equal rows", () => {
+    expect(outboxKey([outboxRow()])).toBe(outboxKey([outboxRow()]));
+  });
+
+  test("changes when the text of a row changes", () => {
+    const before = outboxKey([outboxRow({ text: "cc1.alt" })]);
+    const after = outboxKey([outboxRow({ text: "cc1.neu" })]);
+    expect(after).not.toBe(before);
+  });
+
+  test("changes with status, attempts and lastError", () => {
+    const base = outboxKey([outboxRow()]);
+    expect(outboxKey([outboxRow({ status: "failed" })])).not.toBe(base);
+    expect(outboxKey([outboxRow({ attempts: 1 })])).not.toBe(base);
+    expect(outboxKey([outboxRow({ lastError: "offline" })])).not.toBe(base);
+  });
+
+  test("distinguishes a null text from an empty one and keeps the row order", () => {
+    expect(outboxKey([outboxRow({ text: null })])).not.toBe(outboxKey([outboxRow({ text: "" })]));
+    const first = outboxRow({ clientMessageId: "a" });
+    const second = outboxRow({ clientMessageId: "b" });
+    expect(outboxKey([first, second])).not.toBe(outboxKey([second, first]));
+  });
+
+  test("is empty for no rows", () => {
+    expect(outboxKey([])).toBe("");
+  });
 });
 
 describe("describeOutboxError", () => {
@@ -43,8 +90,7 @@ describe("describeSendError", () => {
   });
 });
 
-describe("failedNonMessageEvents", () => {
-  test("keeps only failed events that are not messages", () => {
+describe("failedNonMessageEvents", () => {  test("keeps only failed events that are not messages", () => {
     const failed = failedNonMessageEvents([
       event({ serverId: 1, eventType: "message", status: "failed" }),
       event({ serverId: 2, eventType: "reaction", status: "failed" }),

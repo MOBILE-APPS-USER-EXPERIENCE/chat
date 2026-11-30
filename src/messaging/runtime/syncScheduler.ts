@@ -296,6 +296,30 @@ export class SyncScheduler {
     return this.outboxService.updateText(clientMessageId, text);
   }
 
+  /**
+   * Edits one unsent message of a chat (ADR-007 section 5) and republishes the outbox of that
+   * chat. No flush: the row is not due again, and a row that is being sent is reported as busy.
+   * Throws when there is no active account.
+   */
+  async updatePendingMessage(
+    chatId: number,
+    clientMessageId: string,
+    text: string,
+    strict: boolean,
+  ): Promise<"updated" | "busy" | "gone"> {
+    if (this.outboxService === null) {
+      throw new Error("No active account to update a message in");
+    }
+    const result = await this.outboxService.updatePendingMessage(
+      chatId,
+      clientMessageId,
+      text,
+      strict,
+    );
+    this.deps.events.emitOutbox(chatId);
+    return result;
+  }
+
   // ---- session / foreground transitions --------------------------------------------------
 
   private async handleSessionChange(): Promise<void> {

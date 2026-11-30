@@ -144,6 +144,18 @@ iterated on with human feedback; it was not accepted automatically.
   system item missing or `left`, and no queued `joined`), applied by `SyncScheduler` after every
   successful cycle for strict chats that were polled at least once, at most once per chat and
   account session.
+- Edit and delete (ADR-008) reuse that write path instead of adding a second one. A sent message
+  becomes an `edit` or `delete` event through `ChatWriter`; an unsent row is rewritten in place by
+  `ChatWriter.editPendingMessage`, which keeps the event id and the `replyTo` of the stored
+  `message` event, and only queues an `edit` event once the row failed or was attempted (the text
+  may already be on the server). Deleting an unsent row is the existing outbox discard. The
+  predicates that decide which row offers which action are pure functions in
+  `src/utils/message-actions.ts` (`canEditStrictItem`, `canDeleteStrictItem`, `isEditChange`,
+  `editTargetOf`, `deleteTargetOf`), so the UI and the tests share one rule; the projector checks
+  the same authority again. The composer holds the edit mode (`useMessageEdit`), the confirmation
+  and the retry live in `useMessageDelete`, and the draft that was in the composer is kept in a ref
+  and restored on cancel and save. Nothing here is enforced by the server: a delete hides the
+  message in this app only, and the confirmation text says so.
 
 ## Verification and responsibility
 

@@ -74,5 +74,7 @@ export const chatWriter = new ChatWriter({
   getStorage: () => syncRuntime.getAccountStorage(),
   sendPlain: (chatId, text) => syncRuntime.enqueueMessage(chatId, text),
   sendEvent: (chatId, event) => syncRuntime.enqueueEvent(chatId, event),
+  updatePending: (chatId, clientMessageId, text, strict) =>
+    syncRuntime.updatePendingMessage(chatId, clientMessageId, text, strict),
   local: localData,
 });

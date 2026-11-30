@@ -7,6 +7,7 @@ import type { PendingEvent } from "../messaging/strictChat";
 import { storageEvents, syncRuntime } from "../messaging/runtime";
 import type { ChatRow, OutboxRow, RawMessage } from "../storage/types";
 import { keepIfEqual } from "../utils/keep-if-equal";
+import { outboxKey } from "../utils/strict-outbox";
 
 const STORAGE_RETRY_MS = 200;
 
@@ -119,11 +120,9 @@ export function useChatTimeline(
   const membersKey = JSON.stringify(state.members);
   const rowCount = state.rows.length;
   const maxRowId = rowCount === 0 ? 0 : state.rows[rowCount - 1].id;
-  // Compact identity of the outbox rows: the projection only needs to know which events are
-  // queued and in which state, not their full text.
-  const outboxKey = outbox
-    .map((row) => `${row.clientMessageId}:${row.status}:${row.attempts}:${row.lastError ?? ""}`)
-    .join(",");
+  // Compact identity of the outbox rows: the projection needs to know which events are queued,
+  // in which state, and with which text (an edit rewrites the text of an unsent row in place).
+  const outboxRowsKey = outboxKey(outbox);
 
   const projected = useMemo(() => {
     if (!strict || state.chat === null) return null;
@@ -143,7 +142,7 @@ export function useChatTimeline(
     // text, and the outbox key identifies the queued events. The state fields are read through
     // the closure, so they are intentionally not dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by name, members JSON, row count, max id and outbox key
-  }, [strict, chatName, membersKey, rowCount, maxRowId, outboxKey, selfUserid]);
+  }, [strict, chatName, membersKey, rowCount, maxRowId, outboxRowsKey, selfUserid]);
 
   const projection = projected?.projection ?? null;
 

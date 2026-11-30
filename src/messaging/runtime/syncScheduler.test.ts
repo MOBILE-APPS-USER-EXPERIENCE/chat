@@ -724,6 +724,50 @@ describe("SyncScheduler", () => {
     ).rejects.toThrow();
   });
 
+  test("updatePendingMessage delegates, emits the outbox event, and does not flush", async () => {
+    const { session, scheduler, factory, api, events } = setup(60_000);
+    const storage = await factory.open("acc1");
+    await storage.chats.applySnapshot([snap(1)], Date.now());
+    api.chats = [snap(1)];
+    api.messages.set(1, []);
+
+    const outboxListener = jest.fn();
+    events.subscribeOutbox(1, outboxListener);
+
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush(80);
+
+    await scheduler.enqueueMessage(1, "alt");
+    await flush(80);
+    // The row was sent by the flush of enqueueMessage; queue a fresh one that stays pending.
+    api.failWith("postMessage", new FakeNetworkError(), { chatId: 1 });
+    await scheduler.enqueueMessage(1, "alt");
+    await flush(80);
+    const [row] = await storage.outbox.listByChat(1);
+    expect(row?.status).toBe("failed");
+    outboxListener.mockClear();
+    const postsBefore = api.postMessageCalls.length;
+
+    await expect(
+      scheduler.updatePendingMessage(1, row!.clientMessageId, "neu", false),
+    ).resolves.toBe("updated");
+
+    expect((await storage.outbox.listByChat(1))[0]?.text).toBe("neu");
+    expect(outboxListener).toHaveBeenCalled();
+    // No flush: the row is not due again, so nothing is posted.
+    await flush(80);
+    expect(api.postMessageCalls).toHaveLength(postsBefore);
+    scheduler.stop();
+  });
+
+  test("updatePendingMessage throws when there is no active account", async () => {
+    const { scheduler } = setup();
+    await expect(
+      scheduler.updatePendingMessage(1, "cid-1", "neu", false),
+    ).rejects.toThrow("No active account to update a message in");
+  });
+
   test("disposes the outbox service on sign-out", async () => {
     const { session, scheduler, factory, api } = setup();
     const storage = await factory.open("acc1");

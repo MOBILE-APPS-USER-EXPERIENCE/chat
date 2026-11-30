@@ -7,6 +7,7 @@ import { Spacing } from "@/config/layout";
 import type { ProjectChatResult, TimelineItem } from "@/envelope";
 import type { PendingEvent } from "@/messaging/strictChat";
 import type { ProfileRow } from "@/storage/types";
+import { canDeleteStrictItem, canEditStrictItem } from "@/utils/message-actions";
 import {
   buildStrictEntries,
   profileName,
@@ -51,11 +52,15 @@ export default function StrictTimeline({
   highlightedId,
   pending,
   readOnly,
+  ownerUserid,
+  canModerate,
   onReact,
   onEditTags,
   onReply,
   onOpenMenu,
   onDiscard,
+  onEdit,
+  onDelete,
 }: Readonly<{
   projection: ProjectChatResult | null;
   times: Readonly<Record<number, number>>;
@@ -68,11 +73,17 @@ export default function StrictTimeline({
   pending: Readonly<Record<number, PendingEvent>>;
   /** True when the chat is left or gone: no menu, no swipe, no reaction toggle. */
   readOnly: boolean;
+  /** The owner of the chat, for the moderation delete rule. */
+  ownerUserid: string | null;
+  /** True when the signed-in user owns a moderated chat and may delete foreign messages. */
+  canModerate: boolean;
   onReact: (target: string, emoji: string, currentlyActive: boolean) => void;
   onEditTags: (target: string, currentDisplays: string[]) => void;
   onReply: (item: TimelineItem) => void;
   onOpenMenu: (item: TimelineItem) => void;
   onDiscard: (clientMessageId: string) => void;
+  onEdit: (item: TimelineItem) => void;
+  onDelete: (item: TimelineItem) => void;
 }>) {
   const [expandedGroups, setExpandedGroups] = useState<readonly number[]>([]);
   const entries = useMemo(
@@ -110,6 +121,14 @@ export default function StrictTimeline({
     );
   };
 
+  // Edit and delete are envelope events, so only live event messages qualify (ADR-008). The
+  // predicates also reject a row that is being sent right now.
+  const authority = { selfUserid, ownerUserid, moderation: canModerate };
+  const editAllowed = (item: TimelineItem): boolean =>
+    !readOnly && canEditStrictItem(item, selfUserid, pending[item.serverId]);
+  const deleteAllowed = (item: TimelineItem): boolean =>
+    !readOnly && canDeleteStrictItem(item, authority, pending[item.serverId]);
+
   const renderItem = ({ item, index }: { item: StrictEntry; index: number }) => {
     if (item.kind === "day") return <SystemLine text={item.text} />;
 
@@ -144,11 +163,15 @@ export default function StrictTimeline({
               highlighted={outsiderItem.serverId === highlightedId}
               pending={pending[outsiderItem.serverId]}
               readOnly={readOnly}
+              canEdit={editAllowed(outsiderItem)}
+              canDelete={deleteAllowed(outsiderItem)}
               onReact={onReact}
               onEditTags={onEditTags}
               onReply={onReply}
               onOpenMenu={onOpenMenu}
               onDiscard={onDiscard}
+              onEdit={onEdit}
+              onDelete={onDelete}
             />
           ))}
         </YStack>
@@ -186,11 +209,15 @@ export default function StrictTimeline({
         highlighted={timelineItem.serverId === highlightedId}
         pending={pending[timelineItem.serverId]}
         readOnly={readOnly}
+        canEdit={editAllowed(timelineItem)}
+        canDelete={deleteAllowed(timelineItem)}
         onReact={onReact}
         onEditTags={onEditTags}
         onReply={onReply}
         onOpenMenu={onOpenMenu}
         onDiscard={onDiscard}
+        onEdit={onEdit}
+        onDelete={onDelete}
       />
     );
   };

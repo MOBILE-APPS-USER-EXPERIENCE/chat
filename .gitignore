@@ -48,7 +48,7 @@ example
 
 scripts/
 copy.sh
-flatten.sh
+*flatten.sh
 git-diff.txt
 git-log.txt
 greps.txt

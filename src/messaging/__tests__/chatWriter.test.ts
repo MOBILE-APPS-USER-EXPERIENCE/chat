@@ -72,6 +72,13 @@ describe("ChatWriter", () => {
   let events: { chatId: number; event: NewEnvelopeEvent }[];
   let localReactions: { chatId: number; target: string; emoji: string }[];
   let localTags: { chatId: number; target: string; tags: readonly string[] }[];
+  let pendingUpdates: {
+    chatId: number;
+    clientMessageId: string;
+    text: string;
+    strict: boolean;
+  }[];
+  let pendingResult: "updated" | "busy" | "gone";
   let writer: ChatWriter;
 
   beforeEach(async () => {
@@ -80,6 +87,8 @@ describe("ChatWriter", () => {
     events = [];
     localReactions = [];
     localTags = [];
+    pendingUpdates = [];
+    pendingResult = "updated";
     writer = new ChatWriter({
       getStorage: () => storage,
       sendPlain: async (chatId, text) => {
@@ -87,6 +96,10 @@ describe("ChatWriter", () => {
       },
       sendEvent: async (chatId, event) => {
         events.push({ chatId, event });
+      },
+      updatePending: async (chatId, clientMessageId, text, strict) => {
+        pendingUpdates.push({ chatId, clientMessageId, text, strict });
+        return pendingResult;
       },
       local: {
         toggleReaction: async (chatId, target, emoji) => {
@@ -295,6 +308,206 @@ describe("ChatWriter", () => {
       const tags = Array.from({ length: 20 }, (_, index) => `tag-${index}`);
       await writer.setTags(1, "evt-1234", tags, []);
       expect(events).toHaveLength(20);
+    });
+  });
+
+  describe("editMessage", () => {
+    it("sends a trimmed edit event in a strict chat", async () => {
+      await seed([chat(1, { name: strictName })]);
+      await writer.editMessage(1, "evt-1234", "  neuer Text  ");
+      expect(events).toEqual([
+        {
+          chatId: 1,
+          event: { type: "edit", payload: { target: "evt-1234", text: "neuer Text" } },
+        },
+      ]);
+    });
+
+    it("throws in a foreign chat", async () => {
+      await seed([chat(1)]);
+      await expect(writer.editMessage(1, "evt-1234", "neu")).rejects.toThrow(
+        "Editing is not available in this chat",
+      );
+      expect(events).toEqual([]);
+    });
+
+    it("rejects a legacy row reference", async () => {
+      await seed([chat(1, { name: strictName })]);
+      await expect(writer.editMessage(1, "m12", "neu")).rejects.toThrow(
+        "Only messages with an event id can be changed",
+      );
+      expect(events).toEqual([]);
+    });
+
+    it("rejects an invalid reference", async () => {
+      await seed([chat(1, { name: strictName })]);
+      await expect(writer.editMessage(1, "nope", "neu")).rejects.toThrow(
+        "Only messages with an event id can be changed",
+      );
+      expect(events).toEqual([]);
+    });
+
+    it("rejects empty and over-long text", async () => {
+      await seed([chat(1, { name: strictName })]);
+      await expect(writer.editMessage(1, "evt-1234", "   ")).rejects.toThrow(
+        "Message text must not be empty",
+      );
+      await expect(
+        writer.editMessage(1, "evt-1234", "x".repeat(8001)),
+      ).rejects.toThrow("Message text is longer than 8000 characters");
+      expect(events).toEqual([]);
+    });
+
+    it("accepts exactly 8000 units", async () => {
+      await seed([chat(1, { name: strictName })]);
+      await writer.editMessage(1, "evt-1234", "x".repeat(8000));
+      expect(events).toHaveLength(1);
+    });
+
+    it("throws in a read-only strict chat", async () => {
+      await seed([chat(1, { name: strictName, joined: false })]);
+      await expect(writer.editMessage(1, "evt-1234", "neu")).rejects.toThrow(
+        "Chat is read-only",
+      );
+      expect(events).toEqual([]);
+    });
+  });
+
+  describe("deleteMessage", () => {
+    it("sends a delete event in a strict chat", async () => {
+      await seed([chat(1, { name: strictName })]);
+      await writer.deleteMessage(1, "evt-1234");
+      expect(events).toEqual([
+        { chatId: 1, event: { type: "delete", payload: { target: "evt-1234" } } },
+      ]);
+    });
+
+    it("throws in a foreign chat", async () => {
+      await seed([chat(1)]);
+      await expect(writer.deleteMessage(1, "evt-1234")).rejects.toThrow(
+        "Deleting is not available in this chat",
+      );
+      expect(events).toEqual([]);
+    });
+
+    it("rejects a legacy row reference", async () => {
+      await seed([chat(1, { name: strictName })]);
+      await expect(writer.deleteMessage(1, "m12")).rejects.toThrow(
+        "Only messages with an event id can be changed",
+      );
+      expect(events).toEqual([]);
+    });
+
+    it("throws in a read-only strict chat", async () => {
+      await seed([chat(1, { name: strictName, joined: false })]);
+      await expect(writer.deleteMessage(1, "evt-1234")).rejects.toThrow(
+        "Chat is read-only",
+      );
+      expect(events).toEqual([]);
+    });
+  });
+
+  describe("editPendingMessage", () => {
+    async function enqueueRow(
+      chatId: number,
+      clientMessageId: string,
+      text: string,
+    ): Promise<void> {
+      await storage.outbox.enqueue(
+        {
+          chatId,
+          text,
+          important: false,
+          photoUri: null,
+          fileUri: null,
+          position: null,
+        },
+        clientMessageId,
+        1000,
+      );
+    }
+
+    it("rewrites a plain row in place in a foreign chat", async () => {
+      await seed([chat(1)]);
+      await enqueueRow(1, "cid-1", "alt");
+      await expect(writer.editPendingMessage(1, "cid-1", "  neu  ")).resolves.toBe("updated");
+      expect(pendingUpdates).toEqual([
+        { chatId: 1, clientMessageId: "cid-1", text: "  neu  ", strict: false },
+      ]);
+      expect(events).toEqual([]);
+    });
+
+    it("passes the result of the in-place update through", async () => {
+      await seed([chat(1)]);
+      await enqueueRow(1, "cid-1", "alt");
+      pendingResult = "busy";
+      await expect(writer.editPendingMessage(1, "cid-1", "neu")).resolves.toBe("busy");
+    });
+
+    it("rewrites an untouched strict row in place", async () => {
+      await seed([chat(1, { name: strictName })]);
+      await enqueueRow(1, "cid-1", "cc1.abc");
+      await expect(writer.editPendingMessage(1, "cid-1", "neu")).resolves.toBe("updated");
+      expect(pendingUpdates).toEqual([
+        { chatId: 1, clientMessageId: "cid-1", text: "neu", strict: true },
+      ]);
+      expect(events).toEqual([]);
+    });
+
+    it("queues an edit event for a failed strict row", async () => {
+      await seed([chat(1, { name: strictName })]);
+      await enqueueRow(1, "cid-1", "cc1.abc");
+      await storage.outbox.markFailed("cid-1", "offline", 2000);
+      await expect(writer.editPendingMessage(1, "cid-1", "  neu  ")).resolves.toBe("queued");
+      expect(pendingUpdates).toEqual([]);
+      expect(events).toEqual([
+        { chatId: 1, event: { type: "edit", payload: { target: "cid-1", text: "neu" } } },
+      ]);
+    });
+
+    it("queues an edit event for a pending row that was already attempted", async () => {
+      await seed([chat(1, { name: strictName })]);
+      await enqueueRow(1, "cid-1", "cc1.abc");
+      await storage.outbox.markSending("cid-1");
+      await storage.outbox.markFailed("cid-1", "offline", 2000);
+      await storage.outbox.resetStuckSending();
+      await expect(writer.editPendingMessage(1, "cid-1", "neu")).resolves.toBe("queued");
+      expect(events).toHaveLength(1);
+    });
+
+    it("reports a sending row as busy", async () => {
+      await seed([chat(1, { name: strictName })]);
+      await enqueueRow(1, "cid-1", "cc1.abc");
+      await storage.outbox.markSending("cid-1");
+      await expect(writer.editPendingMessage(1, "cid-1", "neu")).resolves.toBe("busy");
+      expect(pendingUpdates).toEqual([]);
+      expect(events).toEqual([]);
+    });
+
+    it("reports a missing row as gone", async () => {
+      await seed([chat(1, { name: strictName })]);
+      await expect(writer.editPendingMessage(1, "cid-1", "neu")).resolves.toBe("gone");
+      expect(pendingUpdates).toEqual([]);
+      expect(events).toEqual([]);
+    });
+
+    it("rejects empty text when it has to queue an edit event", async () => {
+      await seed([chat(1, { name: strictName })]);
+      await enqueueRow(1, "cid-1", "cc1.abc");
+      await storage.outbox.markFailed("cid-1", "offline", 2000);
+      await expect(writer.editPendingMessage(1, "cid-1", "   ")).rejects.toThrow(
+        "Message text must not be empty",
+      );
+      expect(events).toEqual([]);
+    });
+
+    it("throws in a read-only strict chat", async () => {
+      await seed([chat(1, { name: strictName, joined: false })]);
+      await enqueueRow(1, "cid-1", "cc1.abc");
+      await expect(writer.editPendingMessage(1, "cid-1", "neu")).rejects.toThrow(
+        "Chat is read-only",
+      );
+      expect(pendingUpdates).toEqual([]);
     });
   });
 });

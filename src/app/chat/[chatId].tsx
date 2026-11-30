@@ -5,6 +5,7 @@ import { FlatList, KeyboardAvoidingView } from "react-native";
 import { Button, isWeb, Spinner, Text, TextArea, XStack, YStack } from "tamagui";
 
 import ConfirmDialog from "@/components/confirm-dialog";
+import EditMessageBanner from "@/components/edit-message-banner";
 import Header from "@/components/header";
 import {
   Check,
@@ -25,6 +26,8 @@ import { useChat } from "@/hooks/use-chat";
 import { useChatData } from "@/hooks/use-chat-data";
 import { useChatMembers } from "@/hooks/use-chat-members";
 import { useChatTimeline } from "@/hooks/use-chat-timeline";
+import { useMessageDelete } from "@/hooks/use-message-delete";
+import { useMessageEdit } from "@/hooks/use-message-edit";
 import { useMessageSearch } from "@/hooks/use-message-search";
 import { useMessageSwipe } from "@/hooks/use-message-swipe";
 import { useMessages, useTaggedMessages } from "@/hooks/use-messages";
@@ -42,7 +45,7 @@ import {
   tagsByMessageId,
   type ReactionSummary,
 } from "@/utils/chat-data-view";
-import { legacyReference } from "@/envelope";
+import { chatHeaderOf, legacyReference } from "@/envelope";
 import type { TimelineItem } from "@/envelope";
 import { formatClock } from "@/utils/format-date-times";
 import {
@@ -51,6 +54,14 @@ import {
   type MessageSelection,
 } from "@/utils/format-message-selection";
 import { replyPreview, replyText } from "@/utils/message-reply";
+import {
+  canDeleteStrictItem,
+  canEditStrictItem,
+  deleteTargetOf,
+  editTargetOf,
+  isEditChange,
+  type EditTarget,
+} from "@/utils/message-actions";
 import { displayMessageText } from "@/utils/message-text";
 import { chatAccess } from "@/utils/chat-access";
 import { describeOutboxError, describeSendError, failedNonMessageEvents } from "@/utils/strict-outbox";
@@ -221,12 +232,14 @@ function PendingRow({
   isNewest,
   isReadOnly,
   onDiscard,
+  onEdit,
 }: Readonly<{
   row: OutboxRow;
   isGroupStart: boolean;
   isNewest: boolean;
   isReadOnly: boolean;
   onDiscard: (row: OutboxRow) => void;
+  onEdit: (row: OutboxRow) => void;
 }>) {
   return (
     <Bubble
@@ -279,6 +292,18 @@ function PendingRow({
           onPress={() => onDiscard(row)}
         >
           Verwerfen
+        </Button>
+      )}
+      {/* A row that is being sent right now cannot be changed; the outbox reports "busy". */}
+      {!isReadOnly && (row.status === "pending" || row.status === "failed") && (
+        <Button
+          py={Spacing.one}
+          px={Spacing.two}
+          self="flex-end"
+          variant="quiet"
+          onPress={() => onEdit(row)}
+        >
+          Bearbeiten
         </Button>
       )}
     </Bubble>
@@ -382,6 +407,25 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   const [discardFailedVisible, setDiscardFailedVisible] = useState(false);
   const [leaveVisible, setLeaveVisible] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const {
+    target: editTarget,
+    saving: editSaving,
+    error: editError,
+    start: beginEdit,
+    cancel: cancelEditMode,
+    save: saveEdit,
+  } = useMessageEdit(chatId);
+  const {
+    target: deleteTarget,
+    deleting,
+    error: deleteError,
+    request: requestDelete,
+    cancel: cancelDelete,
+    confirm: confirmDelete,
+    retry: retryDelete,
+  } = useMessageDelete(chatId);
+  /** The draft that was in the composer before edit mode started; restored on cancel and save. */
+  const draftBeforeEdit = useRef("");
   const { profiles } = useProfiles();
   const { members } = useChatMembers(chatId);
   const insets = useSafeAreaInsets();
@@ -400,11 +444,56 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   );
   const taggedResult = useTaggedMessages(chatId, taggedIds);
 
+  /** Leaves edit mode and puts the draft back that was in the composer before it started. */
+  const cancelEdit = useCallback(() => {
+    // Called from reply and tag editing too, so it must not touch the composer outside edit mode.
+    if (editTarget === null) return;
+    cancelEditMode();
+    setText(draftBeforeEdit.current);
+    setSelection(undefined);
+    setRestoredSelection(undefined);
+  }, [cancelEditMode, editTarget]);
+
+  /** Opens edit mode for a sent message or an unsent outbox row (ADR-008). */
+  const startEdit = useCallback((next: EditTarget) => {
+    draftBeforeEdit.current = text;
+    beginEdit(next);
+    setEditingMessageId(null);
+    setEditingTarget(null);
+    setText(next.text);
+    setSelection(undefined);
+    setRestoredSelection(undefined);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, [beginEdit, text]);
+
+  const startStrictEdit = useCallback((item: TimelineItem) => {
+    startEdit(editTargetOf(item, timeline.pending[item.serverId]));
+  }, [startEdit, timeline.pending]);
+
+  const startPendingEdit = useCallback((row: OutboxRow) => {
+    startEdit({ kind: "pending", clientMessageId: row.clientMessageId, text: row.text ?? "" });
+  }, [startEdit]);
+
+  const startStrictDelete = useCallback((item: TimelineItem) => {
+    requestDelete(deleteTargetOf(item, timeline.pending[item.serverId], currentUserId));
+  }, [requestDelete, timeline.pending, currentUserId]);
+
+  /** Saves the edit instead of sending. The draft of the composer comes back afterwards. */
+  async function handleSaveEdit() {
+    if (editTarget === null) return;
+    const saved = await saveEdit(text);
+    if (!saved) return;
+    setText(draftBeforeEdit.current);
+    setSelection(undefined);
+    setRestoredSelection(undefined);
+  }
+
   const startReply = useCallback((message: RawMessage) => {
     setQuote({ ...replyPreview(message, currentUserId), target: null });
     setEditingMessageId(null);
+    cancelEdit();
     requestAnimationFrame(() => inputRef.current?.focus());
-  }, [currentUserId]);
+  }, [currentUserId, cancelEdit]);
 
   const reactToMessage = useCallback((id: number, emoji: string) => {
     setReactionError(undefined);
@@ -421,8 +510,9 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   const startStrictReply = useCallback((item: TimelineItem) => {
     setQuote(strictReplyPreview(item, profiles, currentUserId));
     setEditingTarget(null);
+    cancelEdit();
     requestAnimationFrame(() => inputRef.current?.focus());
-  }, [profiles, currentUserId]);
+  }, [profiles, currentUserId, cancelEdit]);
 
   const reactToStrictMessage = useCallback(
     (target: string, emoji: string, currentlyActive: boolean) => {
@@ -437,7 +527,15 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   const editStrictTags = useCallback((target: string, currentDisplays: string[]) => {
     setEditingMessageId(null);
     setEditingTarget({ target, currentDisplays });
-  }, []);
+    cancelEdit();
+  }, [cancelEdit]);
+
+  /** Opens the tag editor of a foreign message; edit mode ends and the draft comes back. */
+  const editForeignTags = useCallback((id: number) => {
+    setEditingTarget(null);
+    setEditingMessageId(id);
+    cancelEdit();
+  }, [cancelEdit]);
 
   const openStrictMenu = useCallback((item: TimelineItem) => {
     setMenu({ kind: "strict", item });
@@ -550,6 +648,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
             isNewest={isNewest}
             isReadOnly={isReadOnly}
             onDiscard={(row) => setDiscardClientMessageId(row.clientMessageId)}
+            onEdit={startPendingEdit}
           />
         );
 
@@ -561,7 +660,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           isNewest={isNewest}
           tags={tagsByMessage.get(item.message.id) ?? NO_TAGS}
           onOpenMenu={openForeignMenu}
-          onEditTags={chatData.loading ? undefined : setEditingMessageId}
+          onEditTags={chatData.loading ? undefined : editForeignTags}
           reactions={reactionsByMessage.get(item.message.id) ?? NO_REACTIONS}
           onReact={reactToMessage}
           onReply={startReply}
@@ -570,10 +669,12 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
       );
     },
     [entries, currentUserId, tagsByMessage, reactionsByMessage, chatData.loading, activeTargetId,
-      reactToMessage, startReply, isReadOnly, openForeignMenu],
+      reactToMessage, startReply, isReadOnly, openForeignMenu, startPendingEdit, editForeignTags],
   );
 
-  const canSend = !isReadOnly && text.trim().length > 0 && !sending;
+  const editing = editTarget !== null;
+  const canSaveEdit = editTarget !== null && isEditChange(editTarget.text, text) && !editSaving;
+  const canSend = !isReadOnly && !editing && text.trim().length > 0 && !sending;
   const selectedText = selection ? text.slice(selection.start, selection.end).trim() : "";
   const displayName =
     chat === null
@@ -611,13 +712,13 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
 
   function handleFormat(format: MessageFormat) {
     if (!selection) return;
-    const edit = formatMessageSelection(text, selection, format);
-    if (!edit) return;
+    const formatted = formatMessageSelection(text, selection, format);
+    if (!formatted) return;
 
     inputRef.current?.focus();
-    setText(edit.text);
-    setSelection(edit.selection);
-    setRestoredSelection(edit.selection);
+    setText(formatted.text);
+    setSelection(formatted.selection);
+    setRestoredSelection(formatted.selection);
   }
 
   function updateSelection(range: MessageSelection) {
@@ -670,6 +771,10 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
 
   const canLeave =
     chat !== null && access === "active" && chat.role !== "owner" && chat.id !== 0;
+  // Moderation is a client convention (ADR-008): the owner of a chat whose header says
+  // `moderation: true` may delete foreign messages. The projector checks the same rule.
+  const canModerate =
+    chat !== null && chat.role === "owner" && chatHeaderOf(chat)?.header.moderation === true;
   const canInvite =
     chat !== null &&
     access === "active" &&
@@ -755,11 +860,15 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           highlightedId={activeTargetId}
           pending={timeline.pending}
           readOnly={isReadOnly}
+          ownerUserid={chat?.ownerUserid ?? null}
+          canModerate={canModerate}
           onReact={reactToStrictMessage}
           onEditTags={editStrictTags}
           onReply={startStrictReply}
           onOpenMenu={openStrictMenu}
           onDiscard={discardStrictMessage}
+          onEdit={startStrictEdit}
+          onDelete={startStrictDelete}
         />
       ) : (taggedIds !== null ? !taggedResult : loading) ? (
         <YStack flex={1} items="center" justify="center">
@@ -868,6 +977,15 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
               <Button size="sm" variant="quiet" aria-label="Zitat entfernen" onPress={() => setQuote(null)}>×</Button>
             </XStack>
           )}
+          {editTarget !== null && (
+            <EditMessageBanner
+              originalText={editTarget.text}
+              error={editError}
+              saving={editSaving}
+              onRetry={() => void handleSaveEdit()}
+              onCancel={cancelEdit}
+            />
+          )}
           <XStack gap={Spacing.two} items="flex-end">
             <TextArea
               ref={inputRef}
@@ -903,7 +1021,9 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
                 if (isComposing) return;
                 if (isWeb && key === "Enter" && !shiftKey) {
                   if ("preventDefault" in e) e.preventDefault();
-                  if (canSend) void handleSend();
+                  if (editing) {
+                    if (canSaveEdit) void handleSaveEdit();
+                  } else if (canSend) void handleSend();
                 }
               }}
               onContentSizeChange={(e) =>
@@ -913,14 +1033,14 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
               }
             />
             <Button
-              disabled={!canSend}
-              onPress={() => void handleSend()}
+              disabled={editing ? !canSaveEdit : !canSend}
+              onPress={() => void (editing ? handleSaveEdit() : handleSend())}
               circular
               size="lg"
               mb={2}
-              backgroundColor={canSend ? "accent" : "backgroundSelected"}
+              backgroundColor={(editing ? canSaveEdit : canSend) ? "accent" : "backgroundSelected"}
             >
-              {sending ? (
+              {sending || editSaving ? (
                 <Spinner color="text" />
               ) : (
                 <SendHorizontal color="text" />
@@ -969,7 +1089,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
         cancelLabel="Schließen"
         destructive={false}
         onConfirm={() => {
-          if (menu?.kind === "foreign") setEditingMessageId(menu.message.id);
+          if (menu?.kind === "foreign") editForeignTags(menu.message.id);
           if (menu?.kind === "strict") {
             editStrictTags(
               strictTarget(menu.item),
@@ -996,7 +1116,48 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           if (menu?.kind === "strict") startStrictReply(menu.item);
           setMenu(null);
         }}>Antworten</Button>
+        {/* The native options menu has no own component, so the edit and delete entries live
+            here. The web popover renders the same two entries itself. */}
+        {menu?.kind === "strict" && canEditStrictItem(menu.item, currentUserId, timeline.pending[menu.item.serverId]) && (
+          <Button size="sm" variant="quiet" onPress={() => {
+            startStrictEdit(menu.item);
+            setMenu(null);
+          }}>Nachricht bearbeiten</Button>
+        )}
+        {menu?.kind === "strict" && canDeleteStrictItem(
+          menu.item,
+          { selfUserid: currentUserId, ownerUserid: chat?.ownerUserid ?? null, moderation: canModerate },
+          timeline.pending[menu.item.serverId],
+        ) && (
+          <Button size="sm" variant="quiet" color="error" onPress={() => {
+            startStrictDelete(menu.item);
+            setMenu(null);
+          }}>Nachricht löschen</Button>
+        )}
       </ConfirmDialog>
+      <ConfirmDialog
+        visible={deleteTarget !== null}
+        title="Nachricht löschen"
+        message={deleteTarget?.kind === "pending"
+          ? "Diese Nachricht wird aus der Warteschlange entfernt und nicht gesendet."
+          : deleteTarget?.moderation === true
+            ? "Du löschst die Nachricht eines anderen Mitglieds (Moderation). Die Nachricht wird in dieser App ausgeblendet. Das ist nicht abgesichert: Auf dem Server bleibt der Text lesbar, Fremd-Clients zeigen sie weiter."
+            : "Die Nachricht wird in dieser App ausgeblendet. Das ist nicht abgesichert: Auf dem Server bleibt der Text lesbar, Fremd-Clients zeigen sie weiter."}
+        confirmLabel="Löschen"
+        destructive
+        onConfirm={confirmDelete}
+        onCancel={cancelDelete}
+      />
+      {!!deleteError && (
+        <XStack gap={Spacing.two} items="center" px={Spacing.three} py={Spacing.two}
+          backgroundColor="errorBackground">
+          <Text color="errorText" flex={1} fontSize={12}>{deleteError}</Text>
+          <Button size="sm" backgroundColor="error" color="errorText" disabled={deleting}
+            onPress={retryDelete}>
+            Erneut versuchen
+          </Button>
+        </XStack>
+      )}
       <ConfirmDialog
         visible={discardClientMessageId !== null}
         title="Nachricht verwerfen"

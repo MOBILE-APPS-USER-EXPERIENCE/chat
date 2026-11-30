@@ -491,4 +491,153 @@ describe("OutboxService", () => {
       ]);
     });
   });
+
+  describe("updatePendingMessage", () => {
+    let eventCounter: number;
+
+    beforeEach(() => {
+      eventCounter = 0;
+    });
+
+    function createEventService(): OutboxService {
+      return createService(api, { newId: () => `event-id-${++eventCounter}` });
+    }
+
+    it("rewrites a plain row with the trimmed text in a foreign chat", async () => {
+      const service = createService();
+      await service.enqueue(1, "alt");
+
+      await expect(service.updatePendingMessage(1, "id-1", "  neu  ", false)).resolves.toBe(
+        "updated",
+      );
+
+      const [row] = await storage.outbox.listByChat(1);
+      expect(row?.text).toBe("neu");
+      expect(rowChanged).toEqual([1]);
+    });
+
+    it("rejects empty text in a foreign chat and changes nothing", async () => {
+      const service = createService();
+      await service.enqueue(1, "alt");
+
+      await expect(service.updatePendingMessage(1, "id-1", "   ", false)).rejects.toThrow(
+        "Message text must not be empty",
+      );
+      expect((await storage.outbox.listByChat(1))[0]?.text).toBe("alt");
+    });
+
+    it("rebuilds a strict message event with the same id and keeps replyTo", async () => {
+      const service = createEventService();
+      const id = await service.enqueueEvent(1, {
+        type: "message",
+        payload: { text: "alt", replyTo: { eventId: "evt-1234", quote: "Zitat" } },
+      });
+
+      await expect(service.updatePendingMessage(1, id, "  neu  ", true)).resolves.toBe(
+        "updated",
+      );
+
+      const [row] = await storage.outbox.listByChat(1);
+      expect(row?.clientMessageId).toBe(id);
+      const decoded = decodeText(row?.text ?? "");
+      expect(decoded).toMatchObject({
+        ok: true,
+        event: {
+          id,
+          type: "message",
+          payload: { text: "neu", replyTo: { eventId: "evt-1234", quote: "Zitat" } },
+        },
+      });
+    });
+
+    it("keeps the event id when the text is unchanged", async () => {
+      const service = createEventService();
+      const id = await service.enqueueEvent(1, { type: "message", payload: { text: "alt" } });
+      const [before] = await storage.outbox.listByChat(1);
+
+      await service.updatePendingMessage(1, id, "alt", true);
+
+      const [after] = await storage.outbox.listByChat(1);
+      expect(after?.text).toBe(before?.text);
+    });
+
+    it("rejects a strict row that is not a message event", async () => {
+      const service = createEventService();
+      const id = await service.enqueueEvent(1, {
+        type: "reaction",
+        payload: { target: "evt-1234", emoji: "👍", active: true },
+      });
+
+      await expect(service.updatePendingMessage(1, id, "neu", true)).rejects.toThrow(
+        "Stored outbox row is not the message event of this id",
+      );
+    });
+
+    it("rejects a strict row whose event id differs from the clientMessageId", async () => {
+      const service = createEventService();
+      await service.enqueueEvent(1, { type: "message", payload: { text: "alt" } });
+
+      await expect(
+        service.updatePendingMessage(1, "event-id-999", "neu", true),
+      ).resolves.toBe("gone");
+    });
+
+    it("rejects a strict row that does not decode", async () => {
+      const service = createService();
+      await service.enqueue(1, "kein Ereignis");
+
+      await expect(service.updatePendingMessage(1, "id-1", "neu", true)).rejects.toThrow(
+        "Stored outbox row is not an envelope event",
+      );
+    });
+
+    it("reports a sending row as busy and leaves it untouched", async () => {
+      const service = createService();
+      await service.enqueue(1, "alt");
+      await storage.outbox.markSending("id-1");
+
+      await expect(service.updatePendingMessage(1, "id-1", "neu", false)).resolves.toBe("busy");
+      expect((await storage.outbox.listByChat(1))[0]?.text).toBe("alt");
+      expect(rowChanged).toEqual([]);
+    });
+
+    it("reports an unknown row as gone", async () => {
+      const service = createService();
+      await expect(service.updatePendingMessage(1, "unknown", "neu", false)).resolves.toBe(
+        "gone",
+      );
+    });
+
+    it("reports busy when the row turns sending between the read and the write", async () => {
+      const service = createService();
+      await service.enqueue(1, "alt");
+      const originalListByChat = storage.outbox.listByChat.bind(storage.outbox);
+      let calls = 0;
+      storage.outbox.listByChat = async (chatId: number) => {
+        calls += 1;
+        const rows = await originalListByChat(chatId);
+        // The first read is the lookup; the row starts sending right after it.
+        if (calls === 1) await storage.outbox.markSending("id-1");
+        return rows;
+      };
+
+      await expect(service.updatePendingMessage(1, "id-1", "neu", false)).resolves.toBe("busy");
+      expect(rowChanged).toEqual([]);
+    });
+
+    it("reports gone when the row disappears between the read and the write", async () => {
+      const service = createService();
+      await service.enqueue(1, "alt");
+      const originalListByChat = storage.outbox.listByChat.bind(storage.outbox);
+      let calls = 0;
+      storage.outbox.listByChat = async (chatId: number) => {
+        calls += 1;
+        const rows = await originalListByChat(chatId);
+        if (calls === 1) await storage.outbox.remove("id-1");
+        return rows;
+      };
+
+      await expect(service.updatePendingMessage(1, "id-1", "neu", false)).resolves.toBe("gone");
+    });
+  });
 });
