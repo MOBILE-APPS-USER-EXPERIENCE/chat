@@ -80,6 +80,7 @@ describe("ChatWriter", () => {
   }[];
   let pendingResult: "updated" | "busy" | "gone";
   let writer: ChatWriter;
+  let upgrading: Set<number>;
 
   beforeEach(async () => {
     storage = await new MemoryAccountStorageFactory().open("acc");
@@ -89,6 +90,7 @@ describe("ChatWriter", () => {
     localTags = [];
     pendingUpdates = [];
     pendingResult = "updated";
+    upgrading = new Set<number>();
     writer = new ChatWriter({
       getStorage: () => storage,
       sendPlain: async (chatId, text) => {
@@ -110,6 +112,7 @@ describe("ChatWriter", () => {
           localTags.push({ chatId, target, tags });
         },
       },
+      isUpgrading: (chatId) => upgrading.has(chatId),
     });
   });
 
@@ -217,6 +220,51 @@ describe("ChatWriter", () => {
       await seed([chat(1, { joined: false })]);
       await writer.sendMessage(1, "hallo");
       expect(plain).toEqual([{ chatId: 1, text: "hallo" }]);
+    });
+  });
+
+  describe("upgrade guard", () => {
+    it("refuses every write path while the chat is upgrading", async () => {
+      await seed([chat(1), chat(2, { name: strictName })]);
+      upgrading.add(1);
+      upgrading.add(2);
+
+      await expect(writer.sendMessage(1, "hallo")).rejects.toThrow("Chat is upgrading");
+      await expect(writer.toggleReaction(1, "m1", "👍", false)).rejects.toThrow(
+        "Chat is upgrading",
+      );
+      await expect(writer.setTags(1, "m1", ["a"], [])).rejects.toThrow("Chat is upgrading");
+      await expect(writer.editMessage(2, "evt-1234", "neu")).rejects.toThrow(
+        "Chat is upgrading",
+      );
+      await expect(writer.deleteMessage(2, "evt-1234")).rejects.toThrow(
+        "Chat is upgrading",
+      );
+      await expect(
+        writer.editPendingMessage(1, "cid-1", "neu"),
+      ).rejects.toThrow("Chat is upgrading");
+
+      expect(plain).toEqual([]);
+      expect(events).toEqual([]);
+      expect(localReactions).toEqual([]);
+      expect(localTags).toEqual([]);
+      expect(pendingUpdates).toEqual([]);
+    });
+
+    it("writes again once the upgrade finished", async () => {
+      await seed([chat(1)]);
+      upgrading.add(1);
+      await expect(writer.sendMessage(1, "hallo")).rejects.toThrow("Chat is upgrading");
+      upgrading.delete(1);
+      await writer.sendMessage(1, "hallo");
+      expect(plain).toEqual([{ chatId: 1, text: "hallo" }]);
+    });
+
+    it("does not block a different chat", async () => {
+      await seed([chat(1), chat(2)]);
+      upgrading.add(1);
+      await writer.sendMessage(2, "hallo");
+      expect(plain).toEqual([{ chatId: 2, text: "hallo" }]);
     });
   });
 

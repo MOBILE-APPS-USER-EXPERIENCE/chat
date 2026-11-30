@@ -26,6 +26,7 @@ import { useChat } from "@/hooks/use-chat";
 import { useChatData } from "@/hooks/use-chat-data";
 import { useChatMembers } from "@/hooks/use-chat-members";
 import { useChatTimeline } from "@/hooks/use-chat-timeline";
+import { useChatUpgrade } from "@/hooks/use-chat-upgrade";
 import { useMessageDelete } from "@/hooks/use-message-delete";
 import { useMessageEdit } from "@/hooks/use-message-edit";
 import { useMessageSearch } from "@/hooks/use-message-search";
@@ -368,6 +369,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   initialTargetId: number | null;
 }>) {
   const { chat } = useChat(chatId);
+  const { upgrading } = useChatUpgrade(chatId);
   const access = chat === null ? null : chatAccess(chat);
   const isReadOnly = access !== null && access !== "active";
   const readOnlyNotice =
@@ -674,7 +676,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
 
   const editing = editTarget !== null;
   const canSaveEdit = editTarget !== null && isEditChange(editTarget.text, text) && !editSaving;
-  const canSend = !isReadOnly && !editing && text.trim().length > 0 && !sending;
+  const canSend = !isReadOnly && !upgrading && !editing && text.trim().length > 0 && !sending;
   const selectedText = selection ? text.slice(selection.start, selection.end).trim() : "";
   const displayName =
     chat === null
@@ -1002,6 +1004,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
               onClick={syncBrowserSelection}
               placeholder="Nachricht…"
               maxLength={strict ? STRICT_MAX_MESSAGE_LENGTH : undefined}
+              disabled={upgrading}
               borderColor="backgroundSelected"
               color="text"
               backgroundColor="backgroundElement"
@@ -1077,6 +1080,9 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           )}
 
           {!!error && <Text color="error">{error}</Text>}
+          {upgrading && (
+            <Text color="textSecondary">Wird umgewandelt…</Text>
+          )}
         </YStack>
       </KeyboardAvoidingView>}
       <ConfirmDialog

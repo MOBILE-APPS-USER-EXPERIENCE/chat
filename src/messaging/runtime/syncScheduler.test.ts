@@ -88,7 +88,7 @@ async function flush(loops = 50): Promise<void> {
   for (let i = 0; i < loops; i++) await Promise.resolve();
 }
 
-function setup(intervalMs = 5000) {
+function setup(intervalMs = 5000, options: { strictChatsEnabled?: boolean } = {}) {
   const session = new FakeSession();
   const foreground = new FakeForeground();
   const events = new StorageEvents();
@@ -97,6 +97,7 @@ function setup(intervalMs = 5000) {
   const openCalls: string[] = [];
   const closedIds: string[] = [];
   const invalidTokenCalls: number[] = [];
+  const postTextCalls: { chatId: number; text: string }[] = [];
   let openFailuresLeft = 0;
   let idCounter = 0;
 
@@ -108,6 +109,7 @@ function setup(intervalMs = 5000) {
     isNetworkError: isFakeNetworkError,
     // Padded so the generated id also satisfies the envelope id pattern (8..64 chars).
     newId: () => `cid-${String(++idCounter).padStart(4, "0")}`,
+    strictChatsEnabled: () => options.strictChatsEnabled === true,
     onInvalidToken: () => {
       invalidTokenCalls.push(Date.now());
     },
@@ -135,7 +137,14 @@ function setup(intervalMs = 5000) {
       rejectInvite: async () => undefined,
       deleteChat: async () => undefined,
       leaveChat: async () => undefined,
-      postText: async () => undefined,
+      postText: async (chatId: number, text: string) => {
+        postTextCalls.push({ chatId, text });
+        // The fake server echoes the posted text, so the follow-up poll can store it (e.g. the
+        // `chat.upgrade` row that makes the chat strict).
+        const list = api.messages.get(chatId) ?? [];
+        const nextId = list.reduce((max, message) => Math.max(max, message.id), 0) + 1;
+        api.messages.set(chatId, [...list, msg(nextId, text)]);
+      },
     }),
     intervalMs,
   });
@@ -150,6 +159,7 @@ function setup(intervalMs = 5000) {
     openCalls,
     closedIds,
     invalidTokenCalls,
+    postTextCalls,
     failNextOpens: (count: number) => {
       openFailuresLeft = count;
     },
@@ -570,6 +580,301 @@ describe("SyncScheduler", () => {
       moderation: false,
     });
     scheduler.stop();
+  });
+
+  describe("upgradeChat", () => {
+    /** Seeds one owned foreign chat (id 1) with three old plain messages. */
+    async function seedOwned(factory: MemoryAccountStorageFactory, api: FakeSyncApi) {
+      const storage = await factory.open("acc1");
+      await storage.chats.applySnapshot(
+        [snap(1, { role: "owner", ownerUserid: SELF_USERID })],
+        Date.now(),
+      );
+      api.chats = [snap(1, { role: "owner", ownerUserid: SELF_USERID })];
+      api.messages.set(1, [msg(1, "alt 1"), msg(2, "alt 2"), msg(3, "alt 3")]);
+      return storage;
+    }
+
+    test("polls before and after, posts exactly one event and emits chats", async () => {
+      const { session, scheduler, factory, api, events, postTextCalls } = setup(60_000);
+      const storage = await seedOwned(factory, api);
+      const chatsListener = jest.fn();
+      events.subscribeChats(chatsListener);
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(200);
+      chatsListener.mockClear();
+      const pollsBefore = api.messageCalls(1).length;
+
+      await scheduler.upgradeChat(1, { moderation: false });
+      await flush(200);
+
+      // One poll before the post and one after it.
+      expect(api.messageCalls(1).length).toBe(pollsBefore + 2);
+      expect(postTextCalls).toHaveLength(1);
+      expect(postTextCalls[0].chatId).toBe(1);
+      const decoded = decodeText(postTextCalls[0].text);
+      expect(decoded.ok && decoded.event.type).toBe("chat.upgrade");
+      expect(decoded.ok && decoded.event.payload).toEqual({
+        kind: "group",
+        moderation: false,
+      });
+      expect(chatsListener).toHaveBeenCalled();
+      expect((await storage.chats.get(1))?.strictUpgrade).toMatchObject({
+        kind: "group",
+        moderation: false,
+      });
+      // The upgrade is posted directly, so no outbox row is created for it.
+      expect(await storage.outbox.listByChat(1)).toEqual([]);
+      expect(scheduler.isUpgrading(1)).toBe(false);
+      scheduler.stop();
+    });
+
+    test("refuses a chat that is not owned and posts nothing", async () => {
+      const { session, scheduler, factory, api, postTextCalls } = setup(60_000);
+      const storage = await factory.open("acc1");
+      await storage.chats.applySnapshot([snap(1)], Date.now());
+      api.chats = [snap(1)];
+      api.messages.set(1, []);
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(200);
+
+      await expect(
+        scheduler.upgradeChat(1, { moderation: false }),
+      ).rejects.toThrow("not_owner");
+      expect(postTextCalls).toEqual([]);
+      expect((await storage.chats.get(1))?.strictUpgrade).toBeNull();
+      scheduler.stop();
+    });
+
+    test("refuses while the outbox still has rows", async () => {
+      const { session, scheduler, factory, api, postTextCalls } = setup(60_000);
+      const storage = await seedOwned(factory, api);
+      // The queued row must stay queued: a successful drain would empty the outbox before the
+      // upgrade is attempted.
+      api.failWith("postMessage", new FakeNetworkError());
+      await storage.outbox.enqueue(
+        {
+          chatId: 1,
+          text: "wartet",
+          important: false,
+          photoUri: null,
+          fileUri: null,
+          position: null,
+        },
+        "cid-waiting",
+        Date.now(),
+      );
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(200);
+
+      await expect(
+        scheduler.upgradeChat(1, { moderation: false }),
+      ).rejects.toThrow("Outbox still has rows");
+      expect(postTextCalls).toEqual([]);
+      scheduler.stop();
+    });
+
+    test("throws before sign-in", async () => {
+      const { scheduler } = setup();
+      await expect(
+        scheduler.upgradeChat(1, { moderation: false }),
+      ).rejects.toThrow("No active account");
+    });
+
+    test("reports the flag until the poll that stores the upgrade finished", async () => {
+      const { session, scheduler, factory, api, postTextCalls } = setup(60_000);
+      await seedOwned(factory, api);
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(200);
+
+      // Hold the poll that runs after the post, so the window between the posted event and the
+      // stored upgrade stays open.
+      let release: (() => void) | null = null;
+      api.onCall = (call) => {
+        if (call.method !== "getMessages" || call.chatId !== 1) return;
+        if (postTextCalls.length === 0) return;
+        release ??= api.holdMessages();
+      };
+
+      const pending = scheduler.upgradeChat(1, { moderation: false });
+      await flush(200);
+      expect(release).not.toBeNull();
+      expect(scheduler.isUpgrading(1)).toBe(true);
+
+      release!();
+      await pending;
+      expect(scheduler.isUpgrading(1)).toBe(false);
+      scheduler.stop();
+    });
+  });
+
+  describe("automatic upgrade of owned chats", () => {
+    /** The upgrade events among the recorded `postText` calls. */
+    function upgradesOf(postTextCalls: { chatId: number; text: string }[]) {
+      return postTextCalls.filter((call) => {
+        const decoded = decodeText(call.text);
+        return decoded.ok && decoded.event.type === "chat.upgrade";
+      });
+    }
+
+    test("upgrades an owned foreign chat once and leaves foreign chats alone", async () => {
+      const { session, scheduler, factory, api, postTextCalls } = setup(60_000, {
+        strictChatsEnabled: true,
+      });
+      const storage = await factory.open("acc1");
+      await storage.chats.applySnapshot(
+        [
+          snap(1, { role: "owner", ownerUserid: SELF_USERID }),
+          snap(2, { role: "member", ownerUserid: "owner" }),
+        ],
+        Date.now(),
+      );
+      api.chats = [
+        snap(1, { role: "owner", ownerUserid: SELF_USERID }),
+        snap(2, { role: "member", ownerUserid: "owner" }),
+      ];
+      api.messages.set(1, [msg(1, "alt")]);
+      api.messages.set(2, [msg(1, "alt")]);
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(300);
+
+      expect(upgradesOf(postTextCalls).map((call) => call.chatId)).toEqual([1]);
+      expect((await storage.chats.get(1))?.strictUpgrade).toMatchObject({
+        kind: "group",
+        moderation: false,
+      });
+      expect((await storage.chats.get(2))?.strictUpgrade).toBeNull();
+      // The upgrade is posted directly, so it never becomes an outbox row.
+      expect(await storage.outbox.listByChat(1)).toEqual([]);
+      scheduler.stop();
+    });
+
+    test("does nothing while strict chats are disabled", async () => {
+      const { session, scheduler, factory, api, postTextCalls } = setup(60_000);
+      const storage = await factory.open("acc1");
+      await storage.chats.applySnapshot(
+        [snap(1, { role: "owner", ownerUserid: SELF_USERID })],
+        Date.now(),
+      );
+      api.chats = [snap(1, { role: "owner", ownerUserid: SELF_USERID })];
+      api.messages.set(1, [msg(1, "alt")]);
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(300);
+
+      expect(upgradesOf(postTextCalls)).toEqual([]);
+      expect((await storage.chats.get(1))?.strictUpgrade).toBeNull();
+      scheduler.stop();
+    });
+
+    test("does not upgrade a chat that is already strict", async () => {
+      const { session, scheduler, factory, api, postTextCalls } = setup(60_000, {
+        strictChatsEnabled: true,
+      });
+      const strictName = buildChatName("Strict", { kind: "group", moderation: false });
+      const storage = await factory.open("acc1");
+      await storage.chats.applySnapshot(
+        [snap(1, { name: strictName, role: "owner", ownerUserid: SELF_USERID })],
+        Date.now(),
+      );
+      api.chats = [snap(1, { name: strictName, role: "owner", ownerUserid: SELF_USERID })];
+      api.messages.set(1, []);
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(300);
+
+      expect(upgradesOf(postTextCalls)).toEqual([]);
+      scheduler.stop();
+    });
+
+    test("does not upgrade a chat whose outbox still has rows", async () => {
+      const { session, scheduler, factory, api, postTextCalls } = setup(60_000, {
+        strictChatsEnabled: true,
+      });
+      const storage = await factory.open("acc1");
+      await storage.chats.applySnapshot(
+        [snap(1, { role: "owner", ownerUserid: SELF_USERID })],
+        Date.now(),
+      );
+      api.chats = [snap(1, { role: "owner", ownerUserid: SELF_USERID })];
+      api.messages.set(1, []);
+      // Keep the row queued: a successful drain would empty the outbox before the pass runs.
+      api.failWith("postMessage", new FakeNetworkError());
+      await storage.outbox.enqueue(
+        {
+          chatId: 1,
+          text: "wartet",
+          important: false,
+          photoUri: null,
+          fileUri: null,
+          position: null,
+        },
+        "cid-waiting",
+        Date.now(),
+      );
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(300);
+
+      expect(upgradesOf(postTextCalls)).toEqual([]);
+      scheduler.stop();
+    });
+
+    test("retries a chat that was skipped for a pending outbox on the next cycle", async () => {
+      jest.useFakeTimers();
+      const { session, scheduler, factory, api, postTextCalls } = setup(5000, {
+        strictChatsEnabled: true,
+      });
+      const storage = await factory.open("acc1");
+      await storage.chats.applySnapshot(
+        [snap(1, { role: "owner", ownerUserid: SELF_USERID })],
+        Date.now(),
+      );
+      api.chats = [snap(1, { role: "owner", ownerUserid: SELF_USERID })];
+      api.messages.set(1, []);
+      // The queued row cannot be sent, so it keeps the outbox non-empty for the first cycle.
+      api.failWith("postMessage", new FakeNetworkError());
+      await storage.outbox.enqueue(
+        {
+          chatId: 1,
+          text: "wartet",
+          important: false,
+          photoUri: null,
+          fileUri: null,
+          position: null,
+        },
+        "cid-waiting",
+        Date.now(),
+      );
+
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      // The open chat is polled every cycle; other chats wait for their own interval.
+      scheduler.setOpenChatId(1);
+      scheduler.start();
+      await flush(300);
+      expect(upgradesOf(postTextCalls)).toEqual([]);
+
+      // The row is discarded, so the next cycle finds an empty outbox and upgrades the chat.
+      await storage.outbox.discard("cid-waiting");
+      await jest.advanceTimersByTimeAsync(5000);
+      await flush(300);
+
+      expect(upgradesOf(postTextCalls).map((call) => call.chatId)).toEqual([1]);
+      scheduler.stop();
+    });
   });
 
   test("onInvalidToken is wired through to the deps callback", async () => {

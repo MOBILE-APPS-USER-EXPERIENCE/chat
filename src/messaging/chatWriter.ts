@@ -30,6 +30,8 @@ export type ChatWriterDeps = {
   ) => Promise<"updated" | "busy" | "gone">;
   /** The local (device-only) writes of ADR-006, used for foreign chats. */
   local: Pick<LocalDataService, "toggleReaction" | "setMessageTags">;
+  /** True while a `chat.upgrade` of this chat is in flight (ADR-007 section 3). */
+  isUpgrading: (chatId: number) => boolean;
 };
 
 /** Tags to deactivate and to activate, both already normalised and deduped by key. */
@@ -278,14 +280,18 @@ export class ChatWriter {
   }
 
   /**
-   * Reads the chat and decides which path a write takes. Throws for an unknown chat and for a
-   * strict chat that cannot be written to (not joined, missing or gone).
+   * Reads the chat and decides which path a write takes. Throws for an unknown chat, for a chat
+   * whose upgrade is in flight, and for a strict chat that cannot be written to (not joined,
+   * missing or gone).
    */
   private async mode(chatId: number): Promise<"foreign" | "strict"> {
     const storage = this.deps.getStorage();
     if (storage === null) throw new Error("No account storage available");
     const chat = await storage.chats.get(chatId);
     if (chat === null) throw new Error(`Unknown chat: ${chatId}`);
+    // A write during the upgrade would be routed by the old mode and would land on the wrong
+    // side of the strict start, so every path refuses until the poll stored the upgrade.
+    if (this.deps.isUpgrading(chatId)) throw new Error("Chat is upgrading");
     if (strictInfoOf(chat) === null) return "foreign";
     if (!chat.joined || chat.missingSince !== null || chat.goneAt !== null) {
       throw new Error("Chat is read-only");

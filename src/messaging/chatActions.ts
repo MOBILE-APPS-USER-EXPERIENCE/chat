@@ -5,8 +5,10 @@ import {
   InvalidTokenError,
   PendingOutboxError,
   StrictHeaderLostError,
+  UpgradeNotAllowedError,
 } from "./errors";
-import { strictChatName } from "./strictChat";
+import { strictChatName, upgradeBlocker } from "./strictChat";
+import type { ChatRow } from "../storage/types";
 
 export type ChatActionResult = {
   chatId: number;
@@ -37,12 +39,26 @@ export type ChatActionsDeps = {
   isStrict: (chatId: number) => Promise<boolean>;
   /** True when the outbox still holds rows for the chat. */
   hasOutboxRows: (chatId: number) => Promise<boolean>;
+  /** The stored chat, or null when it is unknown locally. */
+  readChat: (chatId: number) => Promise<ChatRow | null>;
   /** Generates the envelope event id of the `left` event. */
   newId: () => string;
 };
 
 export class ChatActions {
+  /**
+   * Chats whose upgrade is in flight. In memory on purpose: the flag only has to cover the
+   * window between posting the event and the poll that stores it, and a restart re-reads the
+   * log anyway.
+   */
+  private readonly upgrading = new Set<number>();
+
   constructor(private readonly deps: ChatActionsDeps) {}
+
+  /** True while an upgrade of this chat is in flight. */
+  isUpgrading(chatId: number): boolean {
+    return this.upgrading.has(chatId);
+  }
 
   async createGroup(input: {
     name: string;
@@ -180,6 +196,45 @@ export class ChatActions {
   private validateChatId(chatId: number): void {
     if (!Number.isSafeInteger(chatId) || chatId < 0)
       throw new Error("Ungültige Chat-ID.");
+  }
+
+  /**
+   * Turns an existing chat into a strict chat (ADR-007 section 3). The `chat.upgrade` event is
+   * posted directly, not through the outbox: it must reach the server before the next poll, and
+   * a queued row would be sent after any pending message and would then start the strict region
+   * too late. A queued row is therefore refused with `PendingOutboxError`, like leaving.
+   *
+   * The event is posted once and never retried here; a failure leaves the chat unchanged and the
+   * caller may try again. `isUpgrading` is true for the whole call, so the writer refuses writes
+   * that would otherwise land in the wrong mode.
+   */
+  async upgradeChat(
+    chatId: number,
+    input: { moderation: boolean },
+  ): Promise<void> {
+    this.validateChatId(chatId);
+    const chat = await this.deps.readChat(chatId);
+    if (chat === null) throw new UpgradeNotAllowedError("not_active");
+    const blocker = upgradeBlocker(chat);
+    if (blocker !== null) throw new UpgradeNotAllowedError(blocker);
+    if (await this.deps.hasOutboxRows(chatId)) throw new PendingOutboxError();
+
+    const text = buildEventText(this.deps.newId(), {
+      type: "chat.upgrade",
+      payload: {
+        kind: chat.directchat ? "direct" : "group",
+        moderation: chat.directchat ? false : input.moderation,
+      },
+    });
+
+    this.upgrading.add(chatId);
+    try {
+      await this.deps.api.postText(chatId, text);
+    } catch (error) {
+      return this.rethrowAfterInvalidToken(error);
+    } finally {
+      this.upgrading.delete(chatId);
+    }
   }
 
   private async refreshAfterCreate(): Promise<boolean> {

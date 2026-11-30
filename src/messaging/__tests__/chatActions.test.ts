@@ -11,8 +11,10 @@ import {
   InvalidTokenError,
   PendingOutboxError,
   StrictHeaderLostError,
+  UpgradeNotAllowedError,
 } from "../errors";
 import { buildChatName, decodeText } from "../../envelope";
+import type { ChatRow } from "../../storage/types";
 
 class FakeChatActionsApi implements ChatActionsApi {
   chatId = 42;
@@ -80,10 +82,30 @@ function deps(
     enqueueJoined: async () => undefined,
     isStrict: async () => false,
     hasOutboxRows: async () => false,
+    readChat: async () => null,
     newId: () => "event-left-0001",
     ...overrides,
   };
 }
+
+/** A stored chat that `upgradeBlocker` allows to be upgraded. */
+const upgradableChat = (overrides: Partial<ChatRow> = {}): ChatRow => ({
+  id: 42,
+  name: "Normal",
+  visibility: "private",
+  directchat: false,
+  role: "owner",
+  joined: true,
+  ownerUserid: "abcdit01",
+  firstSeenAt: 1,
+  missingSince: null,
+  goneAt: null,
+  strictUpgrade: null,
+  syncedAt: 1,
+  polledUpTo: 0,
+  lastPolledAt: null,
+  ...overrides,
+});
 
 describe("ChatActions", () => {
   it("creates a trimmed private or public group and refreshes chats", async () => {
@@ -517,6 +539,155 @@ describe("ChatActions with strict chats", () => {
 
       await expect(actions.leaveChat(42)).rejects.toBeInstanceOf(InvalidTokenError);
       expect(onInvalidToken).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("upgradeChat", () => {
+    it("posts exactly one chat.upgrade event and never touches the outbox", async () => {
+      const api = new FakeChatActionsApi();
+      const hasOutboxRows = jest.fn().mockResolvedValue(false);
+      const actions = new ChatActions(
+        deps(api, { readChat: async () => upgradableChat(), hasOutboxRows }),
+      );
+
+      await expect(
+        actions.upgradeChat(42, { moderation: true }),
+      ).resolves.toBeUndefined();
+
+      expect(api.postTextCalls).toHaveLength(1);
+      expect(api.postTextCalls[0].chatId).toBe(42);
+      const decoded = decodeText(api.postTextCalls[0].text);
+      expect(decoded.ok && decoded.event.type).toBe("chat.upgrade");
+      expect(decoded.ok && decoded.event.id).toBe("event-left-0001");
+      expect(decoded.ok && decoded.event.payload).toEqual({
+        kind: "group",
+        moderation: true,
+      });
+      expect(hasOutboxRows).toHaveBeenCalledWith(42);
+      expect(actions.isUpgrading(42)).toBe(false);
+    });
+
+    it("forces kind direct and moderation false in a direct chat", async () => {
+      const api = new FakeChatActionsApi();
+      const actions = new ChatActions(
+        deps(api, { readChat: async () => upgradableChat({ directchat: true }) }),
+      );
+
+      await actions.upgradeChat(42, { moderation: true });
+
+      const decoded = decodeText(api.postTextCalls[0].text);
+      expect(decoded.ok && decoded.event.payload).toEqual({
+        kind: "direct",
+        moderation: false,
+      });
+    });
+
+    it.each([
+      ["main_chat", upgradableChat({ id: 0 })],
+      ["not_owner", upgradableChat({ role: "member" })],
+      ["not_active", upgradableChat({ joined: false })],
+      ["already_strict", upgradableChat({ name: strictGroupName })],
+    ])("refuses with %s and posts nothing", async (reason, chat) => {
+      const api = new FakeChatActionsApi();
+      const actions = new ChatActions(deps(api, { readChat: async () => chat }));
+
+      const error = await actions.upgradeChat(42, { moderation: false }).catch(
+        (caught: unknown) => caught,
+      );
+      expect(error).toBeInstanceOf(UpgradeNotAllowedError);
+      expect((error as UpgradeNotAllowedError).reason).toBe(reason);
+      expect(api.postTextCalls).toEqual([]);
+      expect(actions.isUpgrading(42)).toBe(false);
+    });
+
+    it("refuses an unknown chat as not_active", async () => {
+      const api = new FakeChatActionsApi();
+      const actions = new ChatActions(deps(api, { readChat: async () => null }));
+
+      await expect(
+        actions.upgradeChat(42, { moderation: false }),
+      ).rejects.toBeInstanceOf(UpgradeNotAllowedError);
+      expect(api.postTextCalls).toEqual([]);
+    });
+
+    it("refuses while the outbox still has rows", async () => {
+      const api = new FakeChatActionsApi();
+      const actions = new ChatActions(
+        deps(api, {
+          readChat: async () => upgradableChat(),
+          hasOutboxRows: async () => true,
+        }),
+      );
+
+      await expect(
+        actions.upgradeChat(42, { moderation: false }),
+      ).rejects.toBeInstanceOf(PendingOutboxError);
+      expect(api.postTextCalls).toEqual([]);
+    });
+
+    it("leaves the chat unchanged and clears the flag when the post fails", async () => {
+      const api = new FakeChatActionsApi();
+      api.postTextError = new Error("offline");
+      const actions = new ChatActions(
+        deps(api, { readChat: async () => upgradableChat() }),
+      );
+
+      await expect(
+        actions.upgradeChat(42, { moderation: false }),
+      ).rejects.toThrow("offline");
+      expect(api.postTextCalls).toHaveLength(1);
+      expect(actions.isUpgrading(42)).toBe(false);
+    });
+
+    it("reports the flag while the post is in flight", async () => {
+      const api = new FakeChatActionsApi();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      api.postText = async (chatId, text) => {
+        api.postTextCalls.push({ chatId, text });
+        await gate;
+      };
+      const actions = new ChatActions(
+        deps(api, { readChat: async () => upgradableChat() }),
+      );
+
+      const pending = actions.upgradeChat(42, { moderation: false });
+      // The call awaits readChat and hasOutboxRows before it posts, so one microtask is not
+      // enough to reach the in-flight state.
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      expect(actions.isUpgrading(42)).toBe(true);
+      release();
+      await pending;
+      expect(actions.isUpgrading(42)).toBe(false);
+    });
+
+    it("reports an invalid token and still rethrows", async () => {
+      const api = new FakeChatActionsApi();
+      api.postTextError = new InvalidTokenError();
+      const onInvalidToken = jest.fn();
+      const actions = new ChatActions(
+        deps(api, { readChat: async () => upgradableChat(), onInvalidToken }),
+      );
+
+      await expect(
+        actions.upgradeChat(42, { moderation: false }),
+      ).rejects.toBeInstanceOf(InvalidTokenError);
+      expect(onInvalidToken).toHaveBeenCalledTimes(1);
+      expect(actions.isUpgrading(42)).toBe(false);
+    });
+
+    it("validates the chat id before reading anything", async () => {
+      const api = new FakeChatActionsApi();
+      const readChat = jest.fn();
+      const actions = new ChatActions(deps(api, { readChat }));
+
+      await expect(
+        actions.upgradeChat(-1, { moderation: false }),
+      ).rejects.toThrow();
+      expect(readChat).not.toHaveBeenCalled();
+      expect(api.postTextCalls).toEqual([]);
     });
   });
 });

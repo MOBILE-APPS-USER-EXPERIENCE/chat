@@ -9,6 +9,7 @@ import {
   needsJoinedEvent,
   strictChatName,
   toProjectionInput,
+  upgradeBlocker,
 } from "../strictChat";
 
 const owner = "abcdit01";
@@ -456,6 +457,56 @@ describe("needsJoinedEvent", () => {
     expect(
       needs([], [outboxRow(pendingId, event(pendingId, "message", { text: "Hallo" }))]),
     ).toBe(true);
+  });
+});
+
+describe("upgradeBlocker", () => {
+  test("allows an active, owned, foreign chat", () => {
+    expect(upgradeBlocker(chat({ name: "Normal" }))).toBeNull();
+  });
+
+  test("refuses chat 0 first", () => {
+    expect(upgradeBlocker(chat({ id: 0, name: "Normal" }))).toBe("main_chat");
+    expect(upgradeBlocker(chat({ id: 0, role: "member" }))).toBe("main_chat");
+  });
+
+  test("refuses a chat the user does not own", () => {
+    expect(upgradeBlocker(chat({ role: "member", name: "Normal" }))).toBe("not_owner");
+    expect(upgradeBlocker(chat({ role: "invited", name: "Normal" }))).toBe("not_owner");
+  });
+
+  test("refuses an owner role without a server owner userid", () => {
+    expect(upgradeBlocker(chat({ ownerUserid: null, name: "Normal" }))).toBe("not_owner");
+  });
+
+  test("refuses a chat that is not active", () => {
+    expect(upgradeBlocker(chat({ joined: false, name: "Normal" }))).toBe("not_active");
+    expect(upgradeBlocker(chat({ missingSince: 5, name: "Normal" }))).toBe("not_active");
+    expect(upgradeBlocker(chat({ goneAt: 5, name: "Normal" }))).toBe("not_active");
+  });
+
+  test("refuses a chat that is already strict by header or by upgrade", () => {
+    expect(upgradeBlocker(chat())).toBe("already_strict");
+    expect(
+      upgradeBlocker(
+        chat({
+          name: "Normal",
+          strictUpgrade: { fromId: 3, kind: "group", moderation: false },
+        }),
+      ),
+    ).toBe("already_strict");
+  });
+
+  test("reports the most specific reason when several apply", () => {
+    expect(
+      upgradeBlocker(chat({ id: 0, role: "member", joined: false })),
+    ).toBe("main_chat");
+    expect(
+      upgradeBlocker(chat({ role: "member", joined: false })),
+    ).toBe("not_owner");
+    expect(
+      upgradeBlocker(chat({ joined: false })),
+    ).toBe("not_active");
   });
 });
 

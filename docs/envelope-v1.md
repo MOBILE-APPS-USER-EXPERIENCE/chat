@@ -144,6 +144,22 @@ silently and is not counted as `rejected`. Drafts are never events.
   known, not-gone strict chat that was polled at least once in that cycle, at most once per chat and
   account session (the set of healed chats dies with the account session). A chat that was never
   polled is skipped, because its log may still be incomplete. Errors are swallowed per chat.
+- Upgrade of an existing chat (`STRICT_CHATS_ENABLED`, off by default): the owner posts one
+  `chat.upgrade` event with `kind` from the server's `directchat` flag and `moderation` (always
+  false in a direct chat). The event is posted directly, not through the outbox, so it never
+  becomes a pending row and there is exactly one post per success. Before the post the client
+  polls the chat once (best effort), so an upgrade another device already posted is stored first
+  and the attempt is refused as `already_strict`. After a successful post it polls again, which
+  stores the upgrade row and switches the chat to strict. The upgrade is refused for chat 0, for a
+  chat the user does not own, for a chat that is not active (not joined, missing or gone), for a
+  chat that is already strict, and while the outbox still holds rows for that chat
+  (`PendingOutboxError`). From the post until the poll that stores the upgrade, every write of
+  that chat is refused ("Chat is upgrading"), because it would otherwise be routed by the old
+  mode. As built, the
+  scheduler upgrades every owned chat automatically once per account session, without asking the
+  user. A chat is only marked as handled after a successful post, so a chat that was skipped
+  (pending outbox) or whose post failed (offline) is retried on the next cycle; the set of handled
+  chats dies with the account session, so a restart tries once more.
 - Personal chat: private chat, header kind `personal`, owner is the current user, name
   `[cc1...] Cloud-Sync`. If none exists after the first sync, create it. If several exist, the
   lowest id wins and the others are deleted by their owner. It is hidden from our chat list.
@@ -153,7 +169,7 @@ Implementation: pending events are appended to the projection input as virtual r
 (server id above all real ids); the `(author, id)` dedup hides them once the real row arrives.
 Strict detection covers both a name header and an upgrade event: the poll stores the first valid
 owner upgrade on the chat row (`strictUpgrade`) in the same transaction as the messages, and the
-sending code treats such a chat as strict. Sending an upgrade event is not implemented yet.
+sending code treats such a chat as strict.
 
 ## 6. Projection
 

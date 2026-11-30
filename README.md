@@ -62,8 +62,9 @@ vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
   [Offline-Verhalten](docs/offline-behaviour.md).
 - Reaktionen, Tags und Antworten. In normalen Chats bleiben sie auf dem Gerät; in
   strikten Chats werden sie als Ereignisse im Nachrichtentext geteilt (Format:
-  [docs/envelope-v1.md](docs/envelope-v1.md)). Strikte Chats entstehen bisher nur
-  über das Seed-Skript `docs/envelope/seed-strict-chat.mjs`.
+  [docs/envelope-v1.md](docs/envelope-v1.md)). Strikte Chats entstehen über das
+  Seed-Skript `docs/envelope/seed-strict-chat.mjs` oder dadurch, dass die App
+  einen eigenen Chat umwandelt (siehe unten).
 - Bearbeiten und Löschen eigener Nachrichten in strikten Chats sowie das
   Bearbeiten und Verwerfen noch nicht gesendeter Nachrichten in jedem Chat
   ([ADR-008](docs/adr/adr-008_edit-delete.md)). Löschen blendet die Nachricht nur
@@ -72,6 +73,12 @@ vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
   ausblenden.
 - Strikte Chats gibt es hinter einem Feature-Flag: Die App legt sie nur an, wenn
   `STRICT_CHATS_ENABLED` in `src/config/features.ts` wahr ist (Standard: falsch).
+- Ist das Flag an, wandelt die App jeden Chat, den der Nutzer besitzt, beim Sync
+  automatisch und ohne Nachfrage in einen strikten Chat um. Das ist nicht
+  rückgängig zu machen. Es ist nur eine Konvention dieser App: Der Server
+  erzwingt nichts, ältere Nachrichten bleiben normaler Text, und andere Apps
+  zeigen die Ereignisse als unlesbaren Text. Lokale Tags und Reaktionen des
+  Chats bleiben auf dem Gerät gespeichert, werden aber nicht mehr angezeigt.
 
 Nicht implementiert sind in diesem Branch Anhänge/Uploads, QR-Code-Scannen und
 Push-Nachrichten.

@@ -34,6 +34,9 @@ export function describeSendError(error: unknown): string {
   if (error instanceof Error && error.message === "Chat is read-only") {
     return "Dieser Chat ist schreibgeschützt.";
   }
+  if (error instanceof Error && error.message === "Chat is upgrading") {
+    return "Der Chat wird gerade in einen strikten Chat umgewandelt. Bitte kurz warten.";
+  }
   return "Senden fehlgeschlagen.";
 }
 

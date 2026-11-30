@@ -7,7 +7,7 @@ import { projectChat, strictInfoOf } from "../../envelope";
 import { STRICT_CHATS_ENABLED } from "../../config/features";
 import { OutboxService, type OutboxDeps } from "../outboxService";
 import { ChatActions, type ChatActionResult } from "../chatActions";
-import { needsJoinedEvent, toProjectionInput } from "../strictChat";
+import { needsJoinedEvent, toProjectionInput, upgradeBlocker } from "../strictChat";
 import type {
   CycleOptions,
   CycleResult,
@@ -45,6 +45,11 @@ export type SchedulerDeps = {
   onInvalidToken: () => void;
   /** Generates the local id for a newly enqueued outbox row. */
   newId: () => string;
+  /**
+   * True while strict chats are enabled (`STRICT_CHATS_ENABLED`). Injected so a test can turn
+   * the automatic upgrade on without touching the shipped flag.
+   */
+  strictChatsEnabled?: () => boolean;
   intervalMs?: number;
   syncConfig?: Partial<SyncConfig>;
 };
@@ -91,6 +96,17 @@ export class SyncScheduler {
    * generation, so a new account (or a restart) heals once more (ADR-007 section 5).
    */
   private healedJoinedChats = new Set<number>();
+  /**
+   * Chats the automatic upgrade already posted for in this account session. It dies with the
+   * generation, so a restart tries once more. A chat is only added after a successful post, so a
+   * chat that was skipped (pending outbox) or failed (offline) is retried on the next cycle.
+   */
+  private autoUpgradedChats = new Set<number>();
+  /**
+   * Chats whose upgrade is in flight, from the post until the poll that stores it. Kept here and
+   * not only in `ChatActions`, because the window also covers that second poll.
+   */
+  private upgradingChats = new Set<number>();
   private sessionUnsub: (() => void) | null = null;
   private foregroundUnsub: (() => void) | null = null;
   private statusSnapshot: SyncRuntimeStatus = {
@@ -98,9 +114,11 @@ export class SyncScheduler {
     lastAttemptAt: null,
   };
   private readonly statusListeners = new Set<() => void>();
+  private readonly strictChatsEnabled: () => boolean;
 
   constructor(private readonly deps: SchedulerDeps) {
     this.intervalMs = deps.intervalMs ?? DEFAULT_INTERVAL_MS;
+    this.strictChatsEnabled = deps.strictChatsEnabled ?? (() => STRICT_CHATS_ENABLED);
   }
 
   start(): void {
@@ -135,6 +153,8 @@ export class SyncScheduler {
     this.storage = null;
     this.currentAccountId = null;
     this.healedJoinedChats = new Set<number>();
+    this.autoUpgradedChats = new Set<number>();
+    this.upgradingChats = new Set<number>();
     this.resetStatus();
     if (service !== null) service.dispose();
     if (outboxService !== null) outboxService.dispose();
@@ -251,6 +271,61 @@ export class SyncScheduler {
     return result;
   }
 
+  /** True while a `chat.upgrade` of this chat is in flight (ADR-007 section 3). */
+  isUpgrading(chatId: number): boolean {
+    return (
+      this.upgradingChats.has(chatId) ||
+      (this.chatActions?.isUpgrading(chatId) ?? false)
+    );
+  }
+
+  /**
+   * Turns a chat into a strict chat (ADR-007 section 3). A best-effort poll runs first, so an
+   * upgrade that another device already posted is stored before this one is attempted (and the
+   * attempt is then refused as `already_strict`).
+   */
+  async upgradeChat(
+    chatId: number,
+    input: { moderation: boolean },
+  ): Promise<void> {
+    if (this.chatActions === null)
+      throw new Error("No active account to upgrade a chat");
+    try {
+      await this.pollNow(chatId);
+    } catch {
+      // Best effort: an offline poll must not block the attempt; the post below reports the
+      // real network failure.
+    }
+    await this.postUpgrade(chatId, input);
+  }
+
+  /**
+   * Posts the `chat.upgrade` event and polls the chat again, which stores the upgrade row and
+   * switches the chat to strict. The chat list is notified because the mode changed without a
+   * new message.
+   *
+   * The chat counts as upgrading until that poll finished, not only until the post returned: a
+   * write in between would still be routed by the old mode and would land after the upgrade row
+   * as plain text.
+   */
+  private async postUpgrade(
+    chatId: number,
+    input: { moderation: boolean },
+  ): Promise<void> {
+    const chatActions = this.chatActions;
+    if (chatActions === null)
+      throw new Error("No active account to upgrade a chat");
+    this.upgradingChats.add(chatId);
+    this.deps.events.emitChats();
+    try {
+      await chatActions.upgradeChat(chatId, input);
+      await this.pollNow(chatId);
+    } finally {
+      this.upgradingChats.delete(chatId);
+      this.deps.events.emitChats();
+    }
+  }
+
   /**
    * Enqueues one text message for the active account and immediately kicks off a send attempt.
    * Throws (plain `Error`) when there is no active account storage yet, or when `text` is empty
@@ -349,6 +424,8 @@ export class SyncScheduler {
     this.chatActions = null;
     this.storage = null;
     this.healedJoinedChats = new Set<number>();
+    this.autoUpgradedChats = new Set<number>();
+    this.upgradingChats = new Set<number>();
     this.currentAccountId = nextAccountId;
     this.resetStatus();
 
@@ -440,6 +517,52 @@ export class SyncScheduler {
       // The outbox is drained alongside an ok sync cycle, not alongside token/offline/aborted results.
       await this.runOutboxDrain(generation);
       await this.healJoinedEvents(generation, result);
+      await this.autoUpgradeOwnedChats(generation, result);
+    }
+  }
+
+  /**
+   * Turns every owned chat into a strict chat once per account session (ADR-007 section 3).
+   * Only chats that were polled in this cycle are considered, so the log is complete and the
+   * upgrade row starts at a known point. A chat is skipped when it is chat 0, not owned, not
+   * active, or already strict. A chat is only marked as handled after a successful post: a chat
+   * that still has outbox rows, or whose post failed (offline), is retried on the next cycle
+   * instead of being given up for the session. Errors are swallowed per chat: the upgrade is a
+   * convention, never a reason to fail a cycle.
+   */
+  private async autoUpgradeOwnedChats(
+    generation: number,
+    result: Extract<CycleResult, { status: "ok" }>,
+  ): Promise<void> {
+    if (!this.strictChatsEnabled()) return;
+    const storage = this.storage;
+    const chatActions = this.chatActions;
+    if (storage === null || chatActions === null) return;
+    const polled = new Set(result.polled.map((entry) => entry.chatId));
+    const gone = new Set(result.gone);
+    let chats: ChatRow[];
+    try {
+      chats = await storage.chats.list({ joined: true });
+    } catch {
+      return;
+    }
+    for (const chat of chats) {
+      if (this.stopped || generation !== this.generation) return;
+      if (this.storage !== storage || this.chatActions !== chatActions) return;
+      if (!polled.has(chat.id)) continue;
+      if (gone.has(chat.id)) continue;
+      if (this.autoUpgradedChats.has(chat.id)) continue;
+      if (upgradeBlocker(chat) !== null) continue;
+      try {
+        // The upgrade is refused while the outbox still holds rows for the chat; those rows
+        // would otherwise land on the wrong side of the strict start.
+        if (await storage.outbox.listByChat(chat.id).then((rows) => rows.length > 0))
+          continue;
+        await this.postUpgrade(chat.id, { moderation: false });
+        this.autoUpgradedChats.add(chat.id);
+      } catch {
+        // A single chat must not break the pass; the next cycle retries it.
+      }
     }
   }
 
@@ -622,7 +745,7 @@ export class SyncScheduler {
           return result;
         },
         onInvalidToken: this.deps.onInvalidToken,
-        strictCreation: () => STRICT_CHATS_ENABLED,
+        strictCreation: () => this.strictChatsEnabled(),
         readChatName: async (chatId) => {
           const chat = await accountStorage.chats.get(chatId);
           return chat === null ? null : chat.name;
@@ -643,6 +766,7 @@ export class SyncScheduler {
           const rows = await accountStorage.outbox.listByChat(chatId);
           return rows.length > 0;
         },
+        readChat: async (chatId) => accountStorage.chats.get(chatId),
         newId: this.deps.newId,
       });
       // Recovers rows left 'sending' by a crash mid-send. Treated the same as a failed storage

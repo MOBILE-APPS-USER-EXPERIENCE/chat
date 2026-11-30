@@ -77,4 +77,5 @@ export const chatWriter = new ChatWriter({
   updatePending: (chatId, clientMessageId, text, strict) =>
     syncRuntime.updatePendingMessage(chatId, clientMessageId, text, strict),
   local: localData,
+  isUpgrading: (chatId) => syncRuntime.isUpgrading(chatId),
 });

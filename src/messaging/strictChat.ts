@@ -1,4 +1,4 @@
-import { buildChatName, decodeText } from "../envelope";
+import { buildChatName, decodeText, strictInfoOf } from "../envelope";
 import type {
   ChatHeader,
   ProjectChatInput,
@@ -146,4 +146,39 @@ export function needsJoinedEvent(args: {
     const decoded = decodeText(row.text);
     return decoded.ok && decoded.event.type === "joined";
   });
+}
+
+/** Why a chat cannot be turned into a strict chat (ADR-007 section 3). */
+export type UpgradeBlocker =
+  | "main_chat"
+  | "not_owner"
+  | "not_active"
+  | "already_strict";
+
+/**
+ * The reason an upgrade is refused, or null when it is allowed. The checks run in a fixed order,
+ * so the caller always gets the most specific reason: chat 0 first, then ownership, then the
+ * membership state, then the current mode. "Owner" means the stored role is `owner` and the
+ * server reported an owner userid; "active" means joined, not missing and not gone.
+ */
+export function upgradeBlocker(
+  chat: Pick<
+    ChatRow,
+    | "id"
+    | "role"
+    | "ownerUserid"
+    | "joined"
+    | "missingSince"
+    | "goneAt"
+    | "name"
+    | "directchat"
+    | "strictUpgrade"
+  >,
+): UpgradeBlocker | null {
+  if (chat.id === 0) return "main_chat";
+  if (chat.role !== "owner" || chat.ownerUserid === null) return "not_owner";
+  if (!chat.joined || chat.missingSince !== null || chat.goneAt !== null)
+    return "not_active";
+  if (strictInfoOf(chat) !== null) return "already_strict";
+  return null;
 }

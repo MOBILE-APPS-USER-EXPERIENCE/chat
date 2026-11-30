@@ -59,15 +59,19 @@ Done:
 - Edit and delete UI (ADR-008): `ChatWriter.editMessage`/`deleteMessage` send the events,
   `editPendingMessage` rewrites an unsent row in place, and the chat screen offers both actions
   through the options menu, the composer edit mode and the delete confirmation.
+- Upgrade of an existing chat: `upgradeBlocker` (`src/messaging/strictChat.ts`) decides whether a
+  chat may be upgraded, `ChatActions.upgradeChat` posts the `chat.upgrade` event directly (not
+  through the outbox, like `left`), and `SyncScheduler.upgradeChat` polls before and after the
+  post. From the post until the poll that stores the upgrade, `ChatWriter` refuses every write of
+  that chat ("Chat is upgrading"), so no write lands on the wrong side of the strict start. Behind
+  `STRICT_CHATS_ENABLED`, `SyncScheduler` upgrades every owned chat automatically once per account
+  session, without asking the user; a chat is only marked as handled after a successful post, so a
+  skipped or failed chat is retried on the next cycle.
 
 Not done:
 
 - The personal chat is specified but not implemented: nothing creates it and nothing sends
   `preference.set`.
-- Upgrade-by-event detection in the sending code: a chat made strict by a `chat.upgrade` event is
-  not detected, because `ChatWriter` and `LocalDataService` decide by the name header only.
-  Detection at poll time exists (`findUpgrade` + `chats.strictUpgrade`), but sending an upgrade
-  event is not implemented.
 - Writing the projection tables: `replaceProjected` exists on the tag and reaction repositories
   (with contract tests) but no production code calls it, so the tables are not filled from the
   projection.
