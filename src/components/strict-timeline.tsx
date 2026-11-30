@@ -66,6 +66,7 @@ export default function StrictTimeline({
   onEdit,
   onDelete,
   questions,
+  onForward,
 }: Readonly<{
   projection: ProjectChatResult | null;
   times: Readonly<Record<number, number>>;
@@ -99,6 +100,8 @@ export default function StrictTimeline({
     /** True for own, live messages that may be marked as a question. */
     canMark: (item: TimelineItem) => boolean;
   };
+  /** ADR-010: forwards an item; the row offers it only for messages with text. */
+  onForward?: (item: TimelineItem) => void;
 }>) {
   const [expandedGroups, setExpandedGroups] = useState<readonly number[]>([]);
   const entries = useMemo(
@@ -154,6 +157,7 @@ export default function StrictTimeline({
     onToggleVote: questions.onToggleVote,
     onToggleQuestion: !readOnly && questions.canMark(timelineItem) ? questions.onToggleQuestion : undefined,
   };
+  const forwardProps = onForward === undefined || readOnly ? {} : { onForward };
 
   const renderItem = ({ item, index }: { item: StrictEntry; index: number }) => {
     if (item.kind === "day") return <SystemLine text={item.text} />;
@@ -199,6 +203,7 @@ export default function StrictTimeline({
               onEdit={onEdit}
               onDelete={onDelete}
               {...questionProps(outsiderItem)}
+              {...forwardProps}
             />
           ))}
         </YStack>
@@ -246,6 +251,7 @@ export default function StrictTimeline({
         onEdit={onEdit}
         onDelete={onDelete}
         {...questionProps(timelineItem)}
+        {...forwardProps}
       />
     );
   };

@@ -93,6 +93,10 @@ export default function RootLayout() {
                   options={{ headerShown: false }}
                 />
                 <Stack.Screen
+                  name="forward"
+                  options={{ headerShown: false }}
+                />
+                <Stack.Screen
                   name="exam-phase"
                   options={{ headerShown: false }}
                 />

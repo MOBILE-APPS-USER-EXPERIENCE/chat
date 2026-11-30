@@ -40,6 +40,10 @@ describe("canEditStrictItem", () => {
     expect(canEditStrictItem(item(), self)).toBe(true);
   });
 
+  test("refuses a forwarded message (ADR-010)", () => {
+    expect(canEditStrictItem(item({ text: "[fwd:Anna] Hallo" }), self)).toBe(false);
+  });
+
   test("compares userids case-insensitively and trimmed", () => {
     expect(canEditStrictItem(item({ author: " ABCDIT01 " }), self)).toBe(true);
   });

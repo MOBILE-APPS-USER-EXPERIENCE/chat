@@ -12,6 +12,7 @@ import { useMessageSwipe } from "@/hooks/use-message-swipe";
 import type { PendingEvent } from "@/messaging/strictChat";
 import type { ProfileRow } from "@/storage/types";
 import { formatClock } from "@/utils/format-date-times";
+import { canForwardText, forwardDisplayText, parseForwardText } from "@/utils/forward-text";
 import { describeOutboxError } from "@/utils/strict-outbox";
 import type { QuestionSummary } from "@/utils/study-room-questions";
 import {
@@ -34,6 +35,8 @@ function StrictBubble({
   gestureSurface,
   offset,
   onLongPress,
+  above,
+  forwarded = false,
   children,
 }: Readonly<{
   isOwn: boolean;
@@ -43,6 +46,10 @@ function StrictBubble({
   gestureSurface?: React.ComponentProps<typeof YStack>;
   offset?: number;
   onLongPress?: () => void;
+  /** Shown above the bubble, e.g. "↪ Weitergeleitet von …" (ADR-010). */
+  above?: React.ReactNode;
+  /** ADR-010: forwarded messages use a slightly darker bubble. */
+  forwarded?: boolean;
   children: React.ReactNode;
 }>) {
   const topLeftRadius = !isGroupStart || isOwn ? 8 : 0;
@@ -55,6 +62,7 @@ function StrictBubble({
       mt={isGroupStart ? Spacing.two : Spacing.one}
       items={isOwn ? "flex-end" : "flex-start"}
     >
+      {above}
       <YStack maxW="90%" {...gestureSurface}>
         <YStack
           className="message-with-options"
@@ -67,7 +75,9 @@ function StrictBubble({
           borderTopRightRadius={topRightRadius}
           borderBottomLeftRadius={8}
           borderBottomRightRadius={8}
-          backgroundColor={isOwn ? "backgroundSelected" : "backgroundElement"}
+          backgroundColor={forwarded
+            ? (isOwn ? "forwardedBubbleOwn" : "forwardedBubble")
+            : (isOwn ? "backgroundSelected" : "backgroundElement")}
           borderWidth={highlighted ? 2 : 0}
           borderColor="accent"
         >
@@ -136,6 +146,7 @@ const StrictMessageRow = memo(function StrictMessageRow({
   question,
   onToggleVote,
   onToggleQuestion,
+  onForward,
 }: Readonly<{
   item: TimelineItem;
   time: number;
@@ -165,8 +176,11 @@ const StrictMessageRow = memo(function StrictMessageRow({
   onToggleVote?: (question: QuestionSummary) => void;
   /** Study rooms only: set for own messages that may be marked as a question. */
   onToggleQuestion?: (item: TimelineItem) => void;
+  /** ADR-010: set when the item can be forwarded. */
+  onForward?: (item: TimelineItem) => void;
 }>) {
   const target = strictTarget(item);
+  const forward = item.deleted === true ? null : parseForwardText(item.text);
   const reactions = reactionSummaries(projection, target, selfUserid);
   const tags = tagDisplays(projection, target);
   const author = profileName(item.author, profiles);
@@ -194,6 +208,10 @@ const StrictMessageRow = memo(function StrictMessageRow({
       gestureSurface={gesture.surface}
       offset={gesture.offset}
       onLongPress={gesture.onLongPress}
+      forwarded={forward !== null}
+      above={forward === null ? undefined : (
+        <Text fontSize={11} color="textSecondary">{`↪ Weitergeleitet von ${forward.author}`}</Text>
+      )}
     >
       {isGroupStart && !isOwn && (
         <Text fontWeight="600" color="text">{author}{unverified}</Text>
@@ -218,7 +236,7 @@ const StrictMessageRow = memo(function StrictMessageRow({
       {item.deleted === true ? (
         <Text color="textSecondary">Nachricht gelöscht</Text>
       ) : (
-        <MessageMarkdown text={item.text ?? ""} />
+        <MessageMarkdown text={forwardDisplayText(item.text)} />
       )}
       {item.edited === true && (
         <Text fontSize={11} color="textSecondary">bearbeitet</Text>
@@ -276,6 +294,8 @@ const StrictMessageRow = memo(function StrictMessageRow({
             onDelete={canDelete ? remove : undefined}
             onToggleQuestion={onToggleQuestion ? () => onToggleQuestion(item) : undefined}
             isQuestion={question !== undefined}
+            onForward={onForward && canForwardText(item.text, item.deleted === true)
+              ? () => onForward(item) : undefined}
           />
         )}
         {outbox === undefined ? (
