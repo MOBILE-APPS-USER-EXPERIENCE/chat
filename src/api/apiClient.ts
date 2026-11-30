@@ -44,9 +44,18 @@ type Params = Record<string, string | number | boolean | undefined>;
 type StatusResponse = { status: 'ok' | 'error'; message?: string; code: number; };
 type BodyOptions = Pick<RequestOptions, 'context' | 'timeoutMs'>;
 
-const INVALID_RESPONSE = 'Invalid server response';
+export const INVALID_RESPONSE_MESSAGE = 'Invalid server response';
 export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 export const DEFAULT_BINARY_TIMEOUT_MS = 60_000;
+
+/**
+ * The Apache gate in front of the HS server answers an HTML page with HTTP 403 both when the
+ * access token is missing or wrong and when the client is rate limited. The body is not JSON,
+ * so the client sees exactly this error and cannot tell the two causes apart.
+ */
+export function isAccessDeniedError(error: unknown): boolean {
+    return error instanceof ApiError && error.code === 403 && error.message === INVALID_RESPONSE_MESSAGE;
+}
 
 // Plain module state, no storage: the session layer decides what is active.
 let activeContext: ApiContext | null = null;
@@ -128,10 +137,10 @@ async function readJson(response: Response): Promise<StatusResponse> {
     try {
         parsed = JSON.parse(text);
     } catch {
-        throw new ApiError(response.status, INVALID_RESPONSE);
+        throw new ApiError(response.status, INVALID_RESPONSE_MESSAGE);
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        throw new ApiError(response.status, INVALID_RESPONSE);
+        throw new ApiError(response.status, INVALID_RESPONSE_MESSAGE);
     }
     return parsed as StatusResponse;
 }

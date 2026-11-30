@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { storageEvents, syncRuntime } from "../messaging/runtime";
+import { chatWriter, storageEvents, syncRuntime } from "../messaging/runtime";
 import type { OutboxRow } from "../storage/types";
 
 const STORAGE_RETRY_MS = 200;
@@ -8,7 +8,10 @@ const STORAGE_RETRY_MS = 200;
 export function useOutbox(chatId: number): {
   pending: OutboxRow[];
   sending: boolean;
-  send: (text: string) => Promise<void>;
+  send: (
+    text: string,
+    replyTo?: { target: string; quote: string },
+  ) => Promise<void>;
   discard: (clientMessageId: string) => Promise<boolean>;
 } {
   const [pending, setPending] = useState<OutboxRow[]>([]);
@@ -51,10 +54,15 @@ export function useOutbox(chatId: number): {
 
   // `sending` wraps only the local enqueue call (validation + the outbox write), not the
   // network round trip: the row's own status ('sending'/'failed') already reflects that.
-  const send = async (text: string): Promise<void> => {
+  // `chatWriter` routes the write: a strict chat gets a `message` event, a foreign chat keeps
+  // the plain-text path unchanged.
+  const send = async (
+    text: string,
+    replyTo?: { target: string; quote: string },
+  ): Promise<void> => {
     setSending(true);
     try {
-      await syncRuntime.enqueueMessage(chatId, text);
+      await chatWriter.sendMessage(chatId, text, replyTo);
     } finally {
       setSending(false);
     }

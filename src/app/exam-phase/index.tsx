@@ -3,6 +3,7 @@ import { Spinner, Text, XStack, YStack } from "tamagui";
 import { Button } from "@/components/controls";
 
 import Header from "@/components/header";
+import StudyRoomSection from "@/components/study-room-list";
 import { FontSize, Spacing } from "@/config/layout";
 import { useLearningStatus } from "@/hooks/use-learning-status";
 import { useAppearance } from "@/hooks/use-appearance";
@@ -85,7 +86,10 @@ export default function ExamPhaseScreen() {
           {status === null ? (
             <MissingStatusCard />
           ) : (
-            <StatusCard status={status} />
+            <>
+              <StatusCard status={status} />
+              <StudyRoomSection status={status} />
+            </>
           )}
         </YStack>
       )}

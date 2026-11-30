@@ -1,0 +1,195 @@
+import { decodeBase64Url, encodeBase64Url } from "./base64url";
+import { decodeUtf8, encodeUtf8 } from "./utf8";
+import type {
+  ChatKind,
+  DecodeResult,
+  DecodedEnvelopeEvent,
+  EnvelopeEvent,
+  KnownEventType,
+  KnownEnvelopeEvent,
+  ValidationResult,
+} from "./types";
+
+const maximumTextLength = 48_000;
+const maximumPayloadDepth = 8;
+const idPattern = /^[A-Za-z0-9-]{8,64}$/;
+const reservedIdPattern = /^m\d+$/;
+const typePattern = /^[a-z][a-z0-9.]{0,31}$/;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasForbiddenKey(value: unknown, depth = 0): boolean {
+  if (depth > maximumPayloadDepth) return true;
+  if (Array.isArray(value)) return value.some((entry) => hasForbiddenKey(entry, depth + 1));
+  if (!isRecord(value)) return false;
+  return Object.keys(value).some((key) => key === "__proto__" || hasForbiddenKey(value[key], depth + 1));
+}
+
+function validId(value: unknown): value is string {
+  return typeof value === "string" && idPattern.test(value) && !reservedIdPattern.test(value);
+}
+
+function validReference(value: unknown): value is string {
+  return typeof value === "string" && (validId(value) || /^m\d+$/.test(value));
+}
+
+function validText(value: unknown, allowBlank: boolean): value is string {
+  return typeof value === "string" &&
+    value.length >= 1 &&
+    value.length <= 8000 &&
+    (allowBlank || value.trim().length > 0);
+}
+
+function validKind(value: unknown): value is ChatKind {
+  return value === "group" || value === "direct" || value === "personal" || value === "system";
+}
+
+function isKnownType(type: string): type is KnownEventType {
+  return type === "message" || type === "edit" || type === "delete" || type === "reaction" ||
+    type === "tag" || type === "question" || type === "vote" || type === "joined" || type === "left" || type === "chat.rename" ||
+    type === "chat.upgrade" || type === "preference.set";
+}
+
+function validPayload(type: KnownEventType, payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  const id = "";
+  switch (type) {
+    case "message": {
+      if (!validText(payload.text, false)) return null;
+      let replyTo: { eventId: string; quote: string } | undefined;
+      if (payload.replyTo !== undefined) {
+        if (!isRecord(payload.replyTo) || !validReference(payload.replyTo.eventId)) return null;
+        if (typeof payload.replyTo.quote !== "string" || payload.replyTo.quote.length > 200) return null;
+        replyTo = { eventId: payload.replyTo.eventId, quote: payload.replyTo.quote };
+      }
+      return {
+        id,
+        type,
+        payload: replyTo === undefined ? { text: payload.text } : { text: payload.text, replyTo },
+      };
+    }
+    case "edit":
+      return validReference(payload.target) && validText(payload.text, true)
+        ? { id, type, payload: { target: payload.target, text: payload.text } }
+        : null;
+    case "delete":
+      return validReference(payload.target) ? { id, type, payload: { target: payload.target } } : null;
+    case "reaction":
+      return validReference(payload.target) &&
+        typeof payload.emoji === "string" &&
+        payload.emoji.length >= 1 &&
+        payload.emoji.length <= 16 &&
+        typeof payload.active === "boolean"
+        ? { id, type, payload: { target: payload.target, emoji: payload.emoji, active: payload.active } }
+        : null;
+    case "question":
+      return validReference(payload.target) && typeof payload.active === "boolean"
+        ? { id, type, payload: { target: payload.target, active: payload.active } }
+        : null;
+    case "vote":
+      return validReference(payload.target) && typeof payload.active === "boolean"
+        ? { id, type, payload: { target: payload.target, active: payload.active } }
+        : null;
+    case "tag": {
+      if (!validReference(payload.target) || typeof payload.tag !== "string" || typeof payload.active !== "boolean") {
+        return null;
+      }
+      const display = payload.tag.trim().normalize("NFC").replace(/\s+/g, " ");
+      return display.length >= 1 && display.length <= 40
+        ? { id, type, payload: { target: payload.target, tag: display, active: payload.active } }
+        : null;
+    }
+    case "joined":
+    case "left":
+      return { id, type, payload: {} };
+    case "chat.rename": {
+      if (typeof payload.name !== "string") return null;
+      const name = payload.name.trim();
+      return name.length >= 2 && name.length <= 100
+        ? { id, type, payload: { name } }
+        : null;
+    }
+    case "chat.upgrade":
+      return validKind(payload.kind) && (payload.moderation === undefined || typeof payload.moderation === "boolean")
+        ? {
+            id,
+            type,
+            payload: payload.moderation === undefined
+              ? { kind: payload.kind }
+              : { kind: payload.kind, moderation: payload.moderation },
+          }
+        : null;
+    case "preference.set": {
+      const key = payload.key;
+      if (
+        (key !== "learning_status" && key !== "mute" && key !== "read_marker") ||
+        (payload.chatId !== undefined && (!Number.isInteger(payload.chatId) || typeof payload.chatId !== "number")) ||
+        !Object.prototype.hasOwnProperty.call(payload, "value")
+      ) {
+        return null;
+      }
+      let serialized: string | undefined;
+      try {
+        serialized = JSON.stringify(payload.value);
+      } catch {
+        return null;
+      }
+      if (serialized === undefined || serialized.length > 2000) return null;
+      return {
+        id,
+        type,
+        payload: payload.chatId === undefined
+          ? { key, value: payload.value }
+          : { key, chatId: payload.chatId, value: payload.value },
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+export function encodeEvent(event: EnvelopeEvent): string {
+  const output: { id: string; type: string; payload?: Record<string, unknown> } = {
+    id: event.id,
+    type: event.type,
+  };
+  if (Object.keys(event.payload).length > 0) output.payload = event.payload;
+  return `cc1.${encodeBase64Url(encodeUtf8(JSON.stringify(output)))}`;
+}
+
+export function decodeText(text: string): DecodeResult {
+  const version = /^cc(\d+)\./.exec(text);
+  if (version && version[1] !== "1") return { ok: false, reason: "newer_version" };
+  if (!text.startsWith("cc1.")) return { ok: false, reason: "not_cc1" };
+  if (text.length > maximumTextLength) return { ok: false, reason: "too_long" };
+
+  const bytes = decodeBase64Url(text.slice(4));
+  if (bytes === null || bytes.length === 0) return { ok: false, reason: "bad_base64" };
+  const json = decodeUtf8(bytes);
+  if (json === null) return { ok: false, reason: "bad_utf8" };
+
+  let value: unknown;
+  try {
+    value = JSON.parse(json) as unknown;
+  } catch {
+    return { ok: false, reason: "bad_json" };
+  }
+  if (!isRecord(value)) return { ok: false, reason: "not_object" };
+  if (!validId(value.id)) return { ok: false, reason: "bad_id" };
+  if (typeof value.type !== "string" || !typePattern.test(value.type)) return { ok: false, reason: "bad_type" };
+  const payload = value.payload === undefined ? {} : value.payload;
+  if (!isRecord(payload) || hasForbiddenKey(payload)) return { ok: false, reason: "bad_payload" };
+
+  return { ok: true, event: { id: value.id, type: value.type, payload } };
+}
+
+export function validateEvent(decoded: DecodedEnvelopeEvent): ValidationResult {
+  if (!isKnownType(decoded.type)) return { ok: true, event: decoded, known: false };
+  const validated = validPayload(decoded.type, decoded.payload);
+  if (validated === null) return { ok: false, reason: "bad_payload" };
+  return {
+    ok: true,
+    event: { ...validated, id: decoded.id },
+    known: true,
+  };
+}

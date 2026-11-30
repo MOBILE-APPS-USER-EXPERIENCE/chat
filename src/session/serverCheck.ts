@@ -1,8 +1,10 @@
+import type { AccessCheckResult } from '../api/connectivityService';
 import { parseServerUrl, type ServerUrlFailure } from './serverUrl';
 
 export type CheckServerResult =
     | { status: 'invalid'; reason: ServerUrlFailure }
     | { status: 'ok'; url: string }
+    | { status: 'access_denied'; url: string }
     | { status: 'unreachable'; url: string };
 
 export type AddServerResult =
@@ -15,17 +17,15 @@ export type AddServerDeps = {
     changeServer: (url: string) => Promise<void>;
 };
 
-/** Parses the input; pings only a valid URL. Errors thrown by `ping` propagate. */
+/** Parses the input; checks only a valid URL. Errors thrown by `check` propagate. */
 export async function checkServerUrl(
     input: string,
-    ping: (url: string) => Promise<boolean>,
+    check: (url: string) => Promise<AccessCheckResult>,
 ): Promise<CheckServerResult> {
     const parsed = parseServerUrl(input);
     if (!parsed.ok) return { status: 'invalid', reason: parsed.reason };
-    const reachable = await ping(parsed.url);
-    return reachable
-        ? { status: 'ok', url: parsed.url }
-        : { status: 'unreachable', url: parsed.url };
+    const result = await check(parsed.url);
+    return { status: result, url: parsed.url };
 }
 
 /** Adds (if new) and selects the server. Reports whether the URL was already registered. */

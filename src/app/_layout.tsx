@@ -108,11 +108,23 @@ function RootNavigation() {
                     options={{ headerShown: false }}
                   />
                   <Stack.Screen
+                    name="chat-info/[chatId]"
+                    options={{ headerShown: false }}
+                  />
+                  <Stack.Screen
+                    name="forward"
+                    options={{ headerShown: false }}
+                  />
+                  <Stack.Screen
                     name="exam-phase"
                     options={{ headerShown: false }}
                   />
                   <Stack.Screen
                     name="exam-phase/learning-status"
+                    options={{ headerShown: false }}
+                  />
+                  <Stack.Screen
+                    name="exam-phase/create-room"
                     options={{ headerShown: false }}
                   />
                 </Stack.Protected>

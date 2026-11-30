@@ -3,11 +3,13 @@ import type { KeyValueStore, RegistryRepository, SecretStore } from '../storage/
 import { SecretKeys } from '../storage/ports';
 import { DEFAULT_SERVERS, ensureServers } from '../storage/registry/defaultServers';
 import type { AccountEntry, ServerEntry } from '../storage/types';
-import type { AuthApi, SessionState } from './ports';
+import type { AccessTokenState, AuthApi, SessionState } from './ports';
 import { NoServerSelectedError, NotSignedInError, StaleAccountError } from './ports';
+import { serverRequiresAccessToken } from './serverHeaders';
 
 export const SELECTED_SERVER_KEY = 'session.selectedServerId';
 const DEFAULT_REMOTE_TIMEOUT_MS = 5000;
+export const MAX_ACCESS_TOKEN_LENGTH = 200;
 
 export type SessionDeps = {
     registry: RegistryRepository;
@@ -15,7 +17,9 @@ export type SessionDeps = {
     kv: KeyValueStore;
     authApi: AuthApi;
     setActiveContext: (ctx: ApiContext | null) => void;
-    headersForServer: (url: string) => Record<string, string>;
+    buildAccessHeaders: (token: string | null) => Record<string, string>;
+    /** Development prefill, used only when no token is stored for the server. */
+    defaultAccessToken?: (serverUrl: string) => string | null;
     now: () => number;
     onAccountRemoved?: (accountId: string) => Promise<void>;   // later: destroy the account DB and files
     legacyCleanup?: () => Promise<void>;                       // removes the old AsyncStorage keys
@@ -23,13 +27,6 @@ export type SessionDeps = {
 };
 
 type AuthResult = { token: string; hash: string };
-
-function withAdminKey(ctx: ApiContext, adminKey: string | undefined): ApiContext {
-    const next: ApiContext = { ...ctx };
-    if (adminKey === undefined) delete next.adminKey;
-    else next.adminKey = adminKey;
-    return next;
-}
 
 /**
  * Servers, accounts and the signed-in session. No Expo/React/AsyncStorage imports: every
@@ -39,6 +36,7 @@ export class SessionService {
     private state: SessionState = { status: 'initializing' };
     private context: ApiContext | null = null;
     private readonly listeners = new Set<() => void>();
+    private readonly accessTokenListeners = new Set<() => void>();
     /** Tail of the operation queue. Never rejects, so a failed operation cannot poison it. */
     private queue: Promise<void> = Promise.resolve();
     private initPromise: Promise<void> | undefined;
@@ -51,6 +49,12 @@ export class SessionService {
     readonly subscribe = (listener: () => void): (() => void) => {
         this.listeners.add(listener);
         return () => { this.listeners.delete(listener); };
+    };
+
+    /** Fires when a server gate token is stored or removed, so the UI can refresh its status. */
+    readonly subscribeAccessTokens = (listener: () => void): (() => void) => {
+        this.accessTokenListeners.add(listener);
+        return () => { this.accessTokenListeners.delete(listener); };
     };
 
     /** Idempotent. Concurrent calls share one run; a failed run can be retried. */
@@ -149,7 +153,7 @@ export class SessionService {
             if (state.status !== 'signed_in' || !ctx) throw new NotSignedInError();
             if (!key) throw new Error('Admin key must not be empty');
             await this.deps.secrets.set(SecretKeys.adminKey(state.account.id), key);
-            this.publishContext(withAdminKey(ctx, key));
+            this.publishContext(await this.withAdminKey(ctx, state.server, key));
             this.setState({ ...state, adminUnlocked: true });
         });
     }
@@ -160,9 +164,46 @@ export class SessionService {
             const ctx = this.context;
             if (state.status !== 'signed_in' || !ctx) throw new NotSignedInError();
             await this.deps.secrets.delete(SecretKeys.adminKey(state.account.id));
-            this.publishContext(withAdminKey(ctx, undefined));
+            this.publishContext(await this.withAdminKey(ctx, state.server, undefined));
             if (state.adminUnlocked) this.setState({ ...state, adminUnlocked: false });
         });
+    }
+
+    /**
+     * Stores the gate token of a server. It belongs to the server, so it survives logout and
+     * deregister. The value is never returned to the caller and never appears in an error message.
+     */
+    setAccessToken(serverId: string, token: string): Promise<void> {
+        return this.enqueue(async () => {
+            const value = token.trim();
+            if (value === '') throw new Error('Access token must not be empty');
+            if (/\s/.test(value)) throw new Error('Access token must not contain whitespace');
+            if (value.length > MAX_ACCESS_TOKEN_LENGTH) {
+                throw new Error(`Access token must not be longer than ${MAX_ACCESS_TOKEN_LENGTH} characters`);
+            }
+            const server = await this.requireServer(serverId);
+            await this.deps.secrets.set(SecretKeys.accessToken(serverId), value);
+            await this.republishForServer(server);
+            this.notifyAccessTokens();
+        });
+    }
+
+    clearAccessToken(serverId: string): Promise<void> {
+        return this.enqueue(async () => {
+            const server = await this.requireServer(serverId);
+            await this.deps.secrets.delete(SecretKeys.accessToken(serverId));
+            await this.republishForServer(server);
+            this.notifyAccessTokens();
+        });
+    }
+
+    /** Reports whether a token is available, never the token itself. */
+    async getAccessTokenState(serverId: string): Promise<AccessTokenState> {
+        const server = await this.requireServer(serverId);
+        const stored = await this.deps.secrets.get(SecretKeys.accessToken(serverId));
+        if (stored !== null && stored !== '') return 'stored';
+        if (!serverRequiresAccessToken(server.url)) return 'not_required';
+        return this.defaultAccessToken(server) === null ? 'missing' : 'dev_default';
     }
 
     // ---- internals -------------------------------------------------------------------------
@@ -182,19 +223,52 @@ export class SessionService {
         for (const listener of this.listeners) listener();
     }
 
+    private notifyAccessTokens(): void {
+        for (const listener of this.accessTokenListeners) listener();
+    }
+
     private publishContext(ctx: ApiContext | null): void {
         this.context = ctx;
         this.deps.setActiveContext(ctx);
     }
 
-    private buildContext(server: ServerEntry, token: string, adminKey?: string): ApiContext {
-        const ctx: ApiContext = {
-            baseUrl: server.url,
-            token,
-            headers: this.deps.headersForServer(server.url),
-        };
+    private async buildContext(server: ServerEntry, token: string, adminKey?: string): Promise<ApiContext> {
+        const ctx: ApiContext = { baseUrl: server.url, token, headers: await this.accessHeaders(server) };
         if (adminKey !== undefined) ctx.adminKey = adminKey;
         return ctx;
+    }
+
+    /** Stored token first, development prefill second, no header at all when neither exists. */
+    private async accessHeaders(server: ServerEntry): Promise<Record<string, string>> {
+        const stored = await this.deps.secrets.get(SecretKeys.accessToken(server.id));
+        const token = stored !== null && stored !== '' ? stored : this.defaultAccessToken(server);
+        return this.deps.buildAccessHeaders(token);
+    }
+
+    private defaultAccessToken(server: ServerEntry): string | null {
+        if (!serverRequiresAccessToken(server.url)) return null;
+        return this.deps.defaultAccessToken?.(server.url) ?? null;
+    }
+
+    private async withAdminKey(ctx: ApiContext, server: ServerEntry, adminKey: string | undefined): Promise<ApiContext> {
+        const next: ApiContext = { ...ctx, headers: await this.accessHeaders(server) };
+        if (adminKey === undefined) delete next.adminKey;
+        else next.adminKey = adminKey;
+        return next;
+    }
+
+    private async requireServer(serverId: string): Promise<ServerEntry> {
+        const server = (await this.deps.registry.listServers()).find((s) => s.id === serverId);
+        if (!server) throw new Error('Unknown server');
+        return server;
+    }
+
+    /** Keeps the live context in sync when the token of the signed-in server changes. */
+    private async republishForServer(server: ServerEntry): Promise<void> {
+        const state = this.state;
+        const ctx = this.context;
+        if (state.status !== 'signed_in' || !ctx || state.server.id !== server.id) return;
+        this.publishContext({ ...ctx, headers: await this.accessHeaders(server) });
     }
 
     /** Best-effort cleanup step: failures must not mask the error the caller is about to rethrow. */
@@ -206,6 +280,7 @@ export class SessionService {
         }
     }
 
+    /** Account-scoped secrets only: the access token belongs to the server and stays. */
     private async deleteSecrets(accountId: string): Promise<void> {
         await this.deps.secrets.delete(SecretKeys.token(accountId));
         await this.deps.secrets.delete(SecretKeys.adminKey(accountId));
@@ -250,7 +325,7 @@ export class SessionService {
         if (!token) return false;
 
         const adminKey = (await secrets.get(SecretKeys.adminKey(account.id))) ?? undefined;
-        this.publishContext(this.buildContext(server, token, adminKey));
+        this.publishContext(await this.buildContext(server, token, adminKey));
         this.setState({ status: 'signed_in', account, server, adminUnlocked: adminKey !== undefined });
         return true;
     }
@@ -271,10 +346,10 @@ export class SessionService {
 
         const trimmed = userid.trim();
         // No token, and not the active context until everything succeeded.
-        const authCtx: ApiContext = { baseUrl: server.url, headers: this.deps.headersForServer(server.url) };
+        const authCtx: ApiContext = { baseUrl: server.url, headers: await this.accessHeaders(server) };
         const result = await authenticate(authCtx);   // API errors propagate, nothing is written
 
-        const sessionCtx = this.buildContext(server, result.token);
+        const sessionCtx = await this.buildContext(server, result.token);
         let tokenKey: string | undefined;
         let activated = false;
 

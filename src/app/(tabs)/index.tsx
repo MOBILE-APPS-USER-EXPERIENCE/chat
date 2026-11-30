@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { FlatList } from "react-native";
 import { isWeb, Spinner, Text, XStack, YStack } from "tamagui";
 import { Button } from "@/components/controls";
@@ -11,18 +11,33 @@ import { MessageSearchInput, MessageSearchResults } from "@/components/message-s
 import { Plus } from "@/components/icons";
 import { config } from "@/config/config";
 import { Spacing } from "@/config/layout";
+import { strictInfoOf } from "@/envelope";
 import { useAppearance } from "@/hooks/use-appearance";
 import { useChatMembers } from "@/hooks/use-chat-members";
+import { useAccessTokenState } from "@/hooks/use-access-token-state";
 import { useChatPreviews } from "@/hooks/use-chat-previews";
 import { useChats } from "@/hooks/use-chats";
+import { useNow } from "@/hooks/use-now";
 import { useProfiles } from "@/hooks/use-profiles";
+import { useSyncStatus } from "@/hooks/use-sync-status";
 import { useSession } from "@/session";
 import type { ChatRow, RawMessage } from "@/storage/types";
+import { ChatMembershipConfirm, ChatMembershipStatus } from "@/components/chat-membership-dialogs";
+import ChatRowActions from "@/components/chat-row-actions";
+import { useChatMembership, type ChatMembership } from "@/hooks/use-chat-membership";
+import { useChatMarks } from "@/hooks/use-chat-marks";
+import { useNotice } from "@/hooks/use-notice";
 import { chatDisplayName } from "@/utils/chat-actions";
+import { showInChatList } from "@/utils/chat-permissions";
+import { chatAccess } from "@/utils/chat-access";
 import {
+  chatActivityTime,
+  chatListName,
   formatChatListTime,
   previewText,
   sortChatsByActivity,
+  strictPreview,
+  type StrictChatPreview,
 } from "@/utils/chat-list-view";
 
 function ChatListItem({
@@ -30,23 +45,53 @@ function ChatListItem({
   profiles,
   selfUserid,
   latest,
+  strictChatPreview,
   nowMs,
+  open,
+  onOpenChange,
+  membership,
 }: Readonly<{
   chat: ChatRow;
   profiles: import("@/storage/types").ProfileRow[];
   selfUserid: string;
   latest: RawMessage | undefined;
+  strictChatPreview: StrictChatPreview | null | undefined;
   nowMs: number;
+  open: boolean;
+  onOpenChange: (chatId: number | null) => void;
+  membership: ChatMembership;
 }>) {
   const { members } = useChatMembers(chat.id, chat.directchat);
   const { font } = useAppearance();
-  const displayName = chatDisplayName({
-    chat,
-    members,
-    profiles,
-    selfUserid,
-  });
+  const strict = strictInfoOf(chat) !== null;
+  const displayName = chatListName(
+    strict,
+    strictChatPreview,
+    chatDisplayName({
+      chat,
+      members,
+      profiles,
+      selfUserid,
+    }),
+  );
+  const access = chatAccess(chat);
+  const accessLabel =
+    access === "removed"
+      ? "Nicht mehr Mitglied"
+      : access === "deleted"
+        ? "Gelöscht"
+        : null;
+  const time = strict
+    ? chatActivityTime(chat, latest, strictChatPreview ?? null)
+    : chatActivityTime(chat, latest);
+  const preview = strict
+    ? strictPreview(strictChatPreview ?? null, selfUserid, chat.directchat, profiles)
+    : latest
+      ? previewText(latest, selfUserid, chat.directchat) || "Noch keine Nachrichten"
+      : "Noch keine Nachrichten";
   return (
+    <ChatRowActions chat={chat} name={displayName} open={open} onOpenChange={onOpenChange}
+      membership={membership}>
     <Button
       variant={"quiet"}
       justify="flex-start"
@@ -77,14 +122,15 @@ function ChatListItem({
             </Text>
 
             <Text color="textSecondary" fontSize={font(12)}>
-              {formatChatListTime(
-                latest
-                  ? latest.sentAt ?? latest.receivedAt
-                  : chat.firstSeenAt,
-                nowMs,
-              )}
+              {formatChatListTime(time, nowMs)}
             </Text>
           </XStack>
+
+          {accessLabel !== null && (
+            <Text color="textSecondary" fontSize={12}>
+              {accessLabel}
+            </Text>
+          )}
 
           <Text
             fontWeight="400"
@@ -92,13 +138,12 @@ function ChatListItem({
             fontSize={font(14)}
             numberOfLines={1}
           >
-            {latest
-              ? previewText(latest, selfUserid, chat.directchat) || "Noch keine Nachrichten"
-              : "Noch keine Nachrichten"}
+            {preview}
           </Text>
         </YStack>
       </XStack>
     </Button>
+    </ChatRowActions>
   );
 }
 
@@ -108,6 +153,7 @@ function ChatListBody({
   profiles,
   selfUserid,
   latestByChat,
+  strictPreviewByChat,
   nowMs,
 }: Readonly<{
   loading: boolean;
@@ -115,8 +161,11 @@ function ChatListBody({
   profiles: import("@/storage/types").ProfileRow[];
   selfUserid: string;
   latestByChat: Record<number, RawMessage>;
+  strictPreviewByChat: Record<number, StrictChatPreview | null>;
   nowMs: number;
 }>) {
+  const [openRowId, setOpenRowId] = useState<number | null>(null);
+  const membership = useChatMembership();
   if (loading) {
     return (
       <YStack flex={1} items="center" justify="center">
@@ -132,6 +181,8 @@ function ChatListBody({
     );
   }
   return (
+    <>
+    <ChatMembershipStatus membership={membership} showOffline={false} />
     <FlatList
       data={chats}
       keyExtractor={(chat) => String(chat.id)}
@@ -141,10 +192,16 @@ function ChatListBody({
           profiles={profiles}
           selfUserid={selfUserid}
           latest={latestByChat[item.id]}
+          strictChatPreview={strictPreviewByChat[item.id]}
           nowMs={nowMs}
+          open={openRowId === item.id}
+          onOpenChange={setOpenRowId}
+          membership={membership}
         />
       )}
     />
+    <ChatMembershipConfirm membership={membership} />
+    </>
   );
 }
 
@@ -162,22 +219,41 @@ function NewChatButton() {
 }
 
 export default function Index() {
-  const { chats, loading } = useChats({ joined: true });
+  // All stored chats: besides joined ones the list keeps chats the user left until deleted.
+  const { chats: allChats, loading } = useChats();
   const previews = useChatPreviews();
   const { profiles } = useProfiles();
-  const [nowMs, setNowMs] = useState(0);
+  const syncStatus = useSyncStatus();
   const [searchQuery, setSearchQuery] = useState("");
   const session = useSession();
+  const notice = useNotice();
   const selfUserid =
     session.status === "signed_in" ? session.account.userid : "";
-  const sortedChats = useMemo(
-    () => sortChatsByActivity(chats, previews.latestByChat),
-    [chats, previews.latestByChat],
+  const accessTokenState = useAccessTokenState(
+    session.status === "signed_in" ? session.server.id : null,
   );
-  useEffect(() => {
-    const timer = setTimeout(() => setNowMs(Date.now()), 0);
-    return () => clearTimeout(timer);
-  }, []);
+  const leftChats = useChatMarks(
+    useMemo(() => allChats.filter((chat) => !chat.joined).map((chat) => chat.id), [allChats]),
+    "left",
+  );
+  const chats = useMemo(
+    () => allChats.filter((chat) => chat.joined || leftChats.has(chat.id)),
+    [allChats, leftChats],
+  );
+  const hiddenChats = useChatMarks(useMemo(() => chats.map((chat) => chat.id), [chats]), "hidden");
+  const sortedChats = useMemo(
+    // "Chat löschen" hides a chat on this device until a newer message arrives.
+    () => sortChatsByActivity(chats, previews.latestByChat, previews.strictPreviewByChat)
+      .filter((chat) => showInChatList(
+        chat,
+        { left: leftChats.get(chat.id) ?? null, hidden: hiddenChats.get(chat.id) ?? null },
+        strictInfoOf(chat) !== null
+          ? chatActivityTime(chat, previews.latestByChat[chat.id], previews.strictPreviewByChat[chat.id] ?? null)
+          : chatActivityTime(chat, previews.latestByChat[chat.id]),
+      )),
+    [chats, previews.latestByChat, previews.strictPreviewByChat, leftChats, hiddenChats],
+  );
+  const nowMs = useNow(60_000);
 
   return (
     <YStack flex={1} backgroundColor="background" pb={Spacing.four}>
@@ -192,6 +268,14 @@ export default function Index() {
       />
 
       <YStack flex={1} gap={Spacing.two} pt={Spacing.two}>
+        {syncStatus.status === "access_denied" && (
+          <Text color="error">
+            {accessTokenState === "missing"
+              ? "Zugangstoken fehlt. Bitte im Profil eintragen."
+              : "Zugriff verweigert (Zugangstoken oder Anfragelimit). Die App versucht es später erneut."}
+          </Text>
+        )}
+        {notice && <Text color="textSecondary" px={Spacing.four} aria-live="polite">{notice}</Text>}
         <MessageSearchInput value={searchQuery} onChange={setSearchQuery} />
         {searchQuery.trim() ? (
           <MessageSearchResults accountId={session.status === "signed_in" ? session.account.id : undefined}
@@ -209,6 +293,7 @@ export default function Index() {
               profiles={profiles}
               selfUserid={selfUserid}
               latestByChat={previews.latestByChat}
+              strictPreviewByChat={previews.strictPreviewByChat}
               nowMs={nowMs}
             />
           </>

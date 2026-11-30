@@ -6,6 +6,7 @@ import {
   checkServerUrl,
   type CheckServerResult,
 } from "@/session/serverCheck";
+import { serverRequiresAccessToken } from "@/session/serverHeaders";
 import { changeServer, testServer } from "@/session/serverSettings";
 import { parseServerUrl, type ServerUrlFailure } from "@/session/serverUrl";
 import type { ServerEntry } from "@/storage/types";
@@ -22,6 +23,7 @@ import {
   YStack,
 } from "tamagui";
 import { Button } from "@/components/controls";
+import { AccessTokenField } from "./access-token-field";
 import { AuthField } from "./auth-field";
 type Props = {
   disabled?: boolean;
@@ -51,6 +53,7 @@ export function ServerField({ disabled }: Readonly<Props>) {
   const [error, setError] = useState<string>();
   const [panelOpen, setPanelOpen] = useState(false);
   const [urlInput, setUrlInput] = useState("");
+  const [tokenInput, setTokenInput] = useState("");
   const [check, setCheck] = useState<CheckState>(IDLE);
   const [adding, setAdding] = useState(false);
   const [panelError, setPanelError] = useState<string>();
@@ -84,6 +87,7 @@ export function ServerField({ disabled }: Readonly<Props>) {
     sessionState.status === "signed_out"
       ? sessionState.selectedServer?.id
       : undefined;
+  const selectedServer = servers.find((server) => server.id === selectedId);
 
   const testing = check.status === "testing";
   const blocked = !!disabled || adding || testing;
@@ -108,6 +112,14 @@ export function ServerField({ disabled }: Readonly<Props>) {
     setNotice(undefined);
   }
 
+  function handleTokenChange(text: string) {
+    generation.current += 1;
+    setTokenInput(text);
+    setCheck(IDLE);
+    setPanelError(undefined);
+    setNotice(undefined);
+  }
+
   function handleToggle() {
     setPanelOpen((open) => !open);
     setNotice(undefined);
@@ -127,7 +139,7 @@ export function ServerField({ disabled }: Readonly<Props>) {
     setCheck({ status: "testing", url: parsed.url });
     let result: CheckServerResult;
     try {
-      result = await checkServerUrl(parsed.url, testServer);
+      result = await checkServerUrl(parsed.url, (url) => testServer(url, tokenInput.trim() || undefined));
     } catch {
       // Unexpected (non-network) error from the ping: shown like an unreachable server.
       result = { status: "unreachable", url: parsed.url };
@@ -165,12 +177,27 @@ export function ServerField({ disabled }: Readonly<Props>) {
       return;
     }
 
+    const typedToken = tokenInput.trim();
     setUrlInput("");
+    setTokenInput("");
     setCheck(IDLE);
     setPanelOpen(false);
     if (result.status === "existing") {
       setNotice("Server war bereits vorhanden und wurde ausgewählt.");
     }
+
+    if (typedToken !== "") {
+      try {
+        const added = (await session.listServers()).find(
+          (server) => server.url === result.url,
+        );
+        if (added) await session.setAccessToken(added.id, typedToken);
+      } catch {
+        if (run !== generation.current) return;
+        setError("Zugangstoken konnte nicht gespeichert werden.");
+      }
+    }
+    if (run !== generation.current) return;
 
     try {
       const list = await session.listServers();
@@ -233,6 +260,14 @@ export function ServerField({ disabled }: Readonly<Props>) {
       {!!error && <Text color="error">{error}</Text>}
       {!!notice && <Text color="text">{notice}</Text>}
 
+      {selectedServer && serverRequiresAccessToken(selectedServer.url) && (
+        <AccessTokenField
+          serverId={selectedServer.id}
+          serverUrl={selectedServer.url}
+          disabled={blocked}
+        />
+      )}
+
       <Button
         variant="quiet"
         color="accent"
@@ -267,11 +302,28 @@ export function ServerField({ disabled }: Readonly<Props>) {
             onSubmitEditing={() => void handleTest()}
           />
 
+          <AuthField
+            id="server-access-token"
+            label="Zugangstoken (optional)"
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="Nur falls der Server eines verlangt"
+            disabled={!!disabled || adding}
+            value={tokenInput}
+            onChangeText={handleTokenChange}
+          />
+
           {check.status === "invalid" && (
             <Text color="error">{INVALID_MESSAGES[check.reason]}</Text>
           )}
           {check.status === "ok" && (
             <Text color="text">✓ Server erreichbar.</Text>
+          )}
+          {check.status === "access_denied" && (
+            <Text color="error">
+              Zugriff verweigert: Zugangstoken fehlt oder ist ungültig.
+            </Text>
           )}
           {check.status === "unreachable" && (
             <YStack gap={Spacing.one}>

@@ -1,5 +1,7 @@
 import type { ChatRepository, MessageRepository } from '../storage/ports';
-import type { RawMessage, RawMessageInput } from '../storage/types';
+import type { ChatRow, RawMessage, RawMessageInput } from '../storage/types';
+import { findUpgrade, strictInfoOf } from '../envelope';
+import type { ProjectionRow, StrictUpgrade } from '../envelope';
 import { ChatNotFoundError } from './errors';
 import type { PollResult, SyncApi } from './ports';
 
@@ -35,6 +37,21 @@ async function fetchMessages(deps: PollDeps, chatId: number, fromId: number): Pr
     }
 }
 
+function toProjectionRows(messages: readonly RawMessageInput[]): ProjectionRow[] {
+    return messages.map(message => ({ serverId: message.id, author: message.userid, text: message.text }));
+}
+
+/**
+ * The upgrade to store with this batch, or undefined. Only a chat that is not strict yet is
+ * scanned: a chat with a name header ignores upgrades, and a chat that already has a stored
+ * upgrade keeps it (first wins, enforced by the repository as well).
+ */
+function upgradeFor(chat: ChatRow, messages: readonly RawMessageInput[]): StrictUpgrade | undefined {
+    if (strictInfoOf(chat) !== null) return undefined;
+    const found = findUpgrade(toProjectionRows(messages), chat);
+    return found === null ? undefined : { fromId: found.serverId, ...found.header };
+}
+
 /**
  * Polls one chat with `fromid = max(cursor - 1, 0)`. The message returned with `id == cursor`
  * is an overlap check: if its content differs from the stored one, the chat was recreated and
@@ -58,8 +75,14 @@ export async function pollChat(chatId: number, deps: PollDeps): Promise<PollResu
         if (stored !== null && !sameMessage(stored, overlap)) return rebuildChat(chatId, deps);
     }
 
-    const appended = await deps.messages.appendBatch(chatId, incoming, deps.now());
-    return { status: 'ok', inserted: appended.inserted };
+    const appended = await deps.messages.appendBatch(
+        chatId, incoming, deps.now(), { upgrade: upgradeFor(chat, incoming) },
+    );
+    return {
+        status: 'ok',
+        inserted: appended.inserted,
+        ...(appended.upgraded ? { upgraded: true as const } : {}),
+    };
 }
 
 /** Fetches everything first, so a failing request changes nothing. */
@@ -70,6 +93,15 @@ async function rebuildChat(chatId: number, deps: PollDeps): Promise<PollResult> 
 
     await deps.messages.resetChat(chatId);
     if (!deps.isCurrent()) return ABORTED;
-    const appended = await deps.messages.appendBatch(chatId, all, deps.now());
-    return { status: 'reset', inserted: appended.inserted };
+    // resetChat cleared the stored upgrade, so the rebuilt log is scanned again.
+    const chat = await deps.chats.get(chatId);
+    if (!deps.isCurrent()) return ABORTED;
+    const appended = await deps.messages.appendBatch(
+        chatId, all, deps.now(), { upgrade: chat === null ? undefined : upgradeFor(chat, all) },
+    );
+    return {
+        status: 'reset',
+        inserted: appended.inserted,
+        ...(appended.upgraded ? { upgraded: true as const } : {}),
+    };
 }

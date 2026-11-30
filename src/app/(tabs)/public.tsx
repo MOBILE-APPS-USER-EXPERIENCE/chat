@@ -10,7 +10,7 @@ import { usePublicChats } from "@/hooks/use-chat-lists";
 import { useProfiles } from "@/hooks/use-profiles";
 import { syncRuntime } from "@/messaging/runtime";
 import type { ChatRow, ProfileRow } from "@/storage/types";
-import { describeChatActionError } from "@/utils/chat-actions";
+import { chatTitle, describeChatActionError } from "@/utils/chat-actions";
 
 function ownerName(chat: ChatRow, profiles: ProfileRow[]): string {
   if (!chat.ownerUserid) return "unbekannt";
@@ -47,7 +47,7 @@ function PublicRow({
     <YStack gap={Spacing.one}>
       <XStack gap={Spacing.two} py={Spacing.four} justify="space-between">
         <YStack gap={Spacing.one}>
-          <Text fontWeight="600" color="text">{chat.name}</Text>
+          <Text fontWeight="600" color="text">{chatTitle(chat)}</Text>
           <Text color="textSecondary">Besitzer: {ownerName(chat, profiles)}</Text>
         </YStack>
         <Button disabled={busy} onPress={() => void join()} h={Spacing.inputHeight}>Beitreten</Button>

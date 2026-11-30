@@ -13,15 +13,15 @@ export function reactionLabel(emoji: string) {
 }
 
 export default function MessageReactionPicker({ selected, onSelect }: Readonly<{
-  selected?: string;
+  selected: readonly string[];
   onSelect: (emoji: string) => void;
 }>) {
   return (
     <YStack gap={Spacing.one}>
       <XStack role="group" aria-label="Emoji-Reaktion auswählen" gap={Spacing.one} flexWrap="wrap">
         {REACTIONS.map(([emoji, label]) => (
-          <Button key={emoji} size="sm" px={Spacing.two} aria-label={label} aria-pressed={selected === emoji}
-            backgroundColor={selected === emoji ? "backgroundSelected" : "backgroundElement"}
+          <Button key={emoji} size="sm" px={Spacing.two} aria-label={label} aria-pressed={selected.includes(emoji)}
+            backgroundColor={selected.includes(emoji) ? "backgroundSelected" : "backgroundElement"}
             onPress={() => onSelect(emoji)}>
             <Text fontSize={18}>{emoji}</Text>
           </Button>

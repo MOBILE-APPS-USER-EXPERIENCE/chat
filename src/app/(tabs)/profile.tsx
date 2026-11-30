@@ -1,6 +1,8 @@
 import ConfirmDialog from "@/components/confirm-dialog";
 import AppearanceTestChat from "@/components/appearance-test-chat";
+import { AccessTokenField } from "@/components/auth/access-token-field";
 import { session, useSession } from "@/session";
+import { serverRequiresAccessToken } from "@/session/serverHeaders";
 import { describeAuthError } from "@/utils/auth-error";
 import { router } from "expo-router";
 import { useState } from "react";
@@ -106,6 +108,19 @@ export default function ProfileScreen() {
               <Text fontSize={font(16)} color="text">
                 Dein Einladungshash: {sessionState?.account?.userHash}
               </Text>
+
+              {serverRequiresAccessToken(sessionState.server.url) && (
+                <YStack gap={Spacing.two} self="stretch" mt={Spacing.three}>
+                  <Text fontSize={font(16)} color="text">
+                    Zugangstoken
+                  </Text>
+                  <AccessTokenField
+                    serverId={sessionState.server.id}
+                    serverUrl={sessionState.server.url}
+                    confirmRemoval
+                  />
+                </YStack>
+              )}
             </>
           )}
 

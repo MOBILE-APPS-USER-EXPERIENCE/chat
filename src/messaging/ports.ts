@@ -25,7 +25,7 @@ export type SyncConfig = {
 
 export const DEFAULT_SYNC_CONFIG: SyncConfig = {
   profilesIntervalMs: 10 * 60_000,
-  missingCheckIntervalMs: 60_000,
+  missingCheckIntervalMs: 10 * 60_000,
   otherChatsIntervalMs: 30_000,
 };
 
@@ -43,9 +43,9 @@ export type SyncDeps = {
 
 export type PollResult =
   | { status: "skipped" } // unknown chat or not joined
-  | { status: "ok"; inserted: number }
-  | { status: "reset"; inserted: number } // content mismatch, local copy rebuilt
-  | { status: "chat_not_found" } // 458: the caller decides about purge
+  | { status: "ok"; inserted: number; upgraded?: true } // upgraded: a new owner upgrade was stored
+  | { status: "reset"; inserted: number; upgraded?: true } // content mismatch, local copy rebuilt
+  | { status: "chat_not_found" } // 458: the local chat remains readable
   | { status: "aborted" }; // isCurrent() turned false, nothing was written
 
 export type SyncErrorInfo = { chatId: number | null; message: string };
@@ -54,13 +54,14 @@ export type CycleDetails = {
   chats: "updated" | "unchanged" | "failed";
   profiles: "skipped" | "updated" | "conflict" | "failed";
   polled: { chatId: number; result: PollResult }[];
-  purged: number[];
+  gone: number[];
   errors: SyncErrorInfo[];
 };
 
 export type CycleResult =
   | ({ status: "ok" } & CycleDetails)
   | { status: "offline" }
+  | { status: "access_denied" }
   | { status: "invalid_token" }
   | { status: "aborted" };
 
@@ -71,6 +72,7 @@ export type ChatRefreshResult =
   | "unchanged"
   | "failed"
   | "offline"
+  | "access_denied"
   | "invalid_token"
   | "aborted";
 
@@ -83,4 +85,13 @@ export interface ChatActionsApi {
   invite(chatId: number, hash: string): Promise<void>;
   joinChat(chatId: number): Promise<void>;
   rejectInvite(chatId: number): Promise<void>;
+  /** Deletes a chat the current user owns. Used to undo a creation whose header was lost. */
+  deleteChat(chatId: number): Promise<void>;
+  /**
+   * Leaves a chat. The owner cannot leave (461) and chat 0 cannot be left (464); both pass
+   * through unchanged so the caller can explain them.
+   */
+  leaveChat(chatId: number): Promise<void>;
+  /** Posts one already-built text (a strict chat's `left` event) into a chat. */
+  postText(chatId: number, text: string): Promise<void>;
 }

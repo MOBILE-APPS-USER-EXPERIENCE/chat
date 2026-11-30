@@ -65,6 +65,152 @@ describe('account database migrations', () => {
         sqlite.close();
     });
 
+    it('creates the client-data tables', () => {
+        const { sqlite } = openMigrated();
+        expect(tableNames(sqlite)).toEqual(
+            expect.arrayContaining([
+                'account_settings',
+                'chat_settings',
+                'message_tags',
+                'message_reactions',
+            ]),
+        );
+        sqlite.close();
+    });
+
+    it('declares the client-data columns and primary keys', () => {
+        const { sqlite } = openMigrated();
+
+        const pkColumns = (table: string) =>
+            columnsOf(sqlite, table)
+                .filter((column) => column.pk > 0)
+                .sort((a, b) => a.pk - b.pk)
+                .map((column) => column.name);
+
+        expect(columnsOf(sqlite, 'account_settings').map((column) => column.name)).toEqual([
+            'key', 'value', 'updated_at',
+        ]);
+        expect(columnsOf(sqlite, 'chat_settings').map((column) => column.name)).toEqual([
+            'chat_id', 'key', 'value', 'updated_at',
+        ]);
+        expect(columnsOf(sqlite, 'message_tags').map((column) => column.name)).toEqual([
+            'chat_id', 'target', 'tag_key', 'display', 'origin', 'updated_at',
+        ]);
+        expect(columnsOf(sqlite, 'message_reactions').map((column) => column.name)).toEqual([
+            'chat_id', 'target', 'userid', 'emoji', 'origin', 'updated_at',
+        ]);
+
+        expect(pkColumns('account_settings')).toEqual(['key']);
+        expect(pkColumns('chat_settings')).toEqual(['chat_id', 'key']);
+        expect(pkColumns('message_tags')).toEqual(['chat_id', 'target', 'tag_key']);
+        expect(pkColumns('message_reactions')).toEqual([
+            'chat_id', 'target', 'userid', 'emoji',
+        ]);
+
+        sqlite.close();
+    });
+
+    it('has the (chat_id, tag_key) index on message_tags', () => {
+        const { sqlite } = openMigrated();
+        const indexes = sqlite.prepare('PRAGMA index_list(message_tags)').all() as {
+            name: string;
+            unique: number;
+        }[];
+        const indexed = indexes.map((index) => ({
+            unique: index.unique,
+            columns: (
+                sqlite.prepare(`PRAGMA index_info(${index.name})`).all() as { name: string }[]
+            ).map((column) => column.name),
+        }));
+        expect(indexed).toContainEqual({ unique: 0, columns: ['chat_id', 'tag_key'] });
+        sqlite.close();
+    });
+
+    it('cascades a chat delete to the client-data tables', () => {
+        const { sqlite } = openMigrated();
+        insertChat(sqlite, 1);
+        sqlite
+            .prepare("INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (1, 'draft', 'x', 1)")
+            .run();
+        sqlite
+            .prepare(
+                "INSERT INTO message_tags (chat_id, target, tag_key, display, origin, updated_at) VALUES (1, 'm5', 'a', 'A', 'local', 1)",
+            )
+            .run();
+        sqlite
+            .prepare(
+                "INSERT INTO message_reactions (chat_id, target, userid, emoji, origin, updated_at) VALUES (1, 'm5', 'alice', 'x', 'local', 1)",
+            )
+            .run();
+
+        sqlite.prepare('DELETE FROM chats WHERE id = 1').run();
+
+        expect(sqlite.prepare('SELECT count(*) AS n FROM chat_settings').get()).toEqual({ n: 0 });
+        expect(sqlite.prepare('SELECT count(*) AS n FROM message_tags').get()).toEqual({ n: 0 });
+        expect(sqlite.prepare('SELECT count(*) AS n FROM message_reactions').get()).toEqual({ n: 0 });
+        sqlite.close();
+    });
+
+    it('rejects a client-data row for an unknown chat', () => {
+        const { sqlite } = openMigrated();
+        expect(() =>
+            sqlite
+                .prepare("INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (999, 'draft', 'x', 1)")
+                .run(),
+        ).toThrow(/FOREIGN KEY/i);
+        expect(() =>
+            sqlite
+                .prepare(
+                    "INSERT INTO message_tags (chat_id, target, tag_key, display, origin, updated_at) VALUES (999, 'm5', 'a', 'A', 'local', 1)",
+                )
+                .run(),
+        ).toThrow(/FOREIGN KEY/i);
+        expect(() =>
+            sqlite
+                .prepare(
+                    "INSERT INTO message_reactions (chat_id, target, userid, emoji, origin, updated_at) VALUES (999, 'm5', 'alice', 'x', 'local', 1)",
+                )
+                .run(),
+        ).toThrow(/FOREIGN KEY/i);
+        sqlite.close();
+    });
+
+    it('rejects an origin other than event or local', () => {
+        const { sqlite } = openMigrated();
+        insertChat(sqlite, 1);
+        expect(() =>
+            sqlite
+                .prepare(
+                    "INSERT INTO message_tags (chat_id, target, tag_key, display, origin, updated_at) VALUES (1, 'm5', 'a', 'A', 'remote', 1)",
+                )
+                .run(),
+        ).toThrow(/CHECK/i);
+        expect(() =>
+            sqlite
+                .prepare(
+                    "INSERT INTO message_reactions (chat_id, target, userid, emoji, origin, updated_at) VALUES (1, 'm5', 'alice', 'x', 'remote', 1)",
+                )
+                .run(),
+        ).toThrow(/CHECK/i);
+        sqlite.close();
+    });
+
+    it('keeps client-data rows when raw_messages are deleted (resetChat)', () => {
+        const { sqlite } = openMigrated();
+        insertChat(sqlite, 1);
+        insertMessage(sqlite, 1, 5);
+        sqlite
+            .prepare(
+                "INSERT INTO message_tags (chat_id, target, tag_key, display, origin, updated_at) VALUES (1, 'm5', 'a', 'A', 'local', 1)",
+            )
+            .run();
+
+        sqlite.prepare('DELETE FROM raw_messages WHERE chat_id = 1').run();
+
+        expect(sqlite.prepare('SELECT count(*) AS n FROM message_tags').get()).toEqual({ n: 1 });
+        sqlite.close();
+    });
+
     it('is idempotent: applying the migrations twice changes nothing', () => {
         const { sqlite, db } = openMigrated();
         const before = tableNames(sqlite);
@@ -86,11 +232,13 @@ describe('account database migrations', () => {
         expect(chats.map((column) => column.name)).toEqual([
             'id', 'name', 'visibility', 'directchat', 'role', 'joined', 'owner_userid',
             'first_seen_at', 'missing_since', 'synced_at', 'polled_up_to', 'last_polled_at',
+            'gone_at', 'strict_from_id', 'strict_kind', 'strict_moderation',
         ]);
         const notNull = (table: string, column: string) =>
             columnsOf(sqlite, table).find((entry) => entry.name === column)?.notnull;
         expect(notNull('chats', 'synced_at')).toBe(1);
         expect(notNull('chats', 'owner_userid')).toBe(0);
+        expect(notNull('chats', 'gone_at')).toBe(0);
         expect(notNull('profiles', 'fetched_at')).toBe(1);
         expect(notNull('raw_messages', 'received_at')).toBe(1);
 

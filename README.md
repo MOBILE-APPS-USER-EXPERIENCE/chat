@@ -36,6 +36,18 @@ nicht.
 Die API-Spezifikation liegt in `docs/openapi.yaml`. Das PHP-Backend ist nicht Teil
 dieses Repositories.
 
+## Zugangstoken
+
+Der HSE-Server ist durch ein Apache-Gate geschützt, das bei jeder Anfrage den
+Header `X-Access-Token` erwartet. Fehlt das Token oder ist es falsch, antwortet
+das Gate mit einer HTML-Seite und HTTP 403 – dieselbe Antwort wie bei einem
+überschrittenen Anfragelimit. Das Token wird deshalb einmal pro Server in der App
+eingetragen (Anmeldebildschirm oder Profil) und im SecretStore gespeichert; es
+gehört zum Server, nicht zum Konto, und bleibt nach Logout und Löschen des
+Kontos erhalten. Für die lokale Entwicklung kann es in `.env.development.local`
+vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
+`npx expo start` gelesen und landet nicht im Produktions-Export.
+
 ## Implementierte Funktionen
 
 - Anmeldung und Registrierung.
@@ -48,9 +60,53 @@ dieses Repositories.
 - Öffentliche Chats suchen und beitreten.
 - Offline-Lesen gespeicherter Daten, lokale Outbox und automatischer Retry:
   [Offline-Verhalten](docs/offline-behaviour.md).
+- Reaktionen, Tags und Antworten. In normalen Chats bleiben sie auf dem Gerät; in
+  strikten Chats werden sie als Ereignisse im Nachrichtentext geteilt (Format:
+  [docs/envelope-v1.md](docs/envelope-v1.md)). Strikte Chats entstehen über das
+  Seed-Skript `docs/envelope/seed-strict-chat.mjs` oder dadurch, dass die App
+  einen eigenen Chat umwandelt (siehe unten).
+- Bearbeiten und Löschen eigener Nachrichten in strikten Chats sowie das
+  Bearbeiten und Verwerfen noch nicht gesendeter Nachrichten in jedem Chat
+  ([ADR-008](docs/adr/adr-008_edit-delete.md)). Löschen blendet die Nachricht nur
+  in dieser App aus: Auf dem Server bleibt der Text lesbar, Fremd-Clients zeigen
+  sie weiter. In einem moderierten Chat darf der Owner auch fremde Nachrichten
+  ausblenden.
+- Strikte Chats gibt es hinter einem Feature-Flag: Die App legt sie nur an, wenn
+  `STRICT_CHATS_ENABLED` in `src/config/features.ts` wahr ist (Standard: falsch).
+- Ist das Flag an, wandelt die App jeden Chat, den der Nutzer besitzt, beim Sync
+  automatisch und ohne Nachfrage in einen strikten Chat um. Das ist nicht
+  rückgängig zu machen. Es ist nur eine Konvention dieser App: Der Server
+  erzwingt nichts, ältere Nachrichten bleiben normaler Text, und andere Apps
+  zeigen die Ereignisse als unlesbaren Text. Lokale Tags und Reaktionen des
+  Chats bleiben auf dem Gerät gespeichert, werden aber nicht mehr angezeigt.
+- Chat verlassen und Chat löschen auch aus der Chatliste (nach links wischen auf dem
+  Handy, ⋯-Menü überall) und aus den Chat-Infos. Verlassen (nur Mitglieder, nur
+  online) nutzt `leavechat`; danach bleibt der Chat schreibgeschützt in der Chatliste
+  („Nicht mehr Mitglied“), bis man ihn selbst löscht. Auch öffentliche Chats, die der
+  Server danach wieder als „nicht beigetreten“ listet, merkt sich die App dafür lokal
+  (Chat-Einstellung `left`, nur dieses Gerät). **Chat löschen gilt nur für dieses Gerät:** Der Chat
+  wird ausgeblendet (Chat-Einstellung `hidden`, ADR-006 Klasse C), die anderen
+  Mitglieder merken nichts, man bleibt Mitglied bzw. Ersteller, und auf anderen
+  Geräten ist er weiter da. Kommt eine neue Nachricht, erscheint er wieder.
+- Chat-Infos (Tippen auf den Chatnamen im Chat): Initialen-Avatar, Name,
+  Öffentlich/Privat/Direktchat, Mitgliederzahl, Mitglieder (Du, Ersteller, dann
+  alphabetisch) und Eingeladene. Eine Beschreibung gibt es nicht, weil der Server
+  kein Feld dafür hat.
+- Fragen und Upvotes in Lernräumen: Eigene Nachrichten lassen sich im Menü „Als Frage
+  markieren“, andere Mitglieder upvoten sie mit ↑. Die Frage mit den meisten Stimmen
+  steht oben im Chat, „Alle Fragen (n)“ zeigt alle. Das sind die Envelope-Events
+  `question` und `vote` ([ADR-009](docs/adr/adr-009_study-room-questions.md)); sie sind
+  **nicht fälschungssicher**, und andere Apps zeigen sie nicht an.
+- Nachrichten weiterleiten (Menü → „Weiterleiten“): an einen oder mehrere eigene Chats,
+  als neue Nachricht über die Outbox. Weitergeleitet wird der aktuelle Text; gelöschte
+  Nachrichten nicht. Diese App zeigt „↪ Weitergeleitet von <Name>“ über einer etwas
+  dunkleren Blase; weitergeleitete Nachrichten kann man nicht bearbeiten. Aus einem
+  privaten Chat in einen öffentlichen fragt die App vorher nach. Client-Konvention
+  `[fwd:<Name>] <Text>` ([ADR-010](docs/adr/adr-010_forward-convention.md)): Der Name ist
+  nur ein Label, und andere Apps zeigen den Präfix als Text.
 
-Nicht implementiert sind das Bearbeiten oder Löschen gesendeter Nachrichten,
-Reaktionen, Anhänge/Uploads, QR-Code-Scannen und Push-Nachrichten.
+Nicht implementiert sind in diesem Branch Anhänge/Uploads, QR-Code-Scannen und
+Push-Nachrichten.
 
 ## Architektur
 

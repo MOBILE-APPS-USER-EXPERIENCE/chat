@@ -1,0 +1,109 @@
+/** @jest-environment node */
+
+import { decodeBase64Url, encodeBase64Url } from "./base64url";
+import { decodeText, encodeEvent, validateEvent } from "./codec";
+import { decodeUtf8, encodeUtf8 } from "./utf8";
+
+function random(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state;
+  };
+}
+
+function randomString(next: () => number): string {
+  const special = ["<", ">", "&", "\"", "'", "\\", "\n", "🎉", "𐐷", "é", "e\u0301"];
+  const length = next() % 80;
+  let result = "";
+  for (let index = 0; index < length; index += 1) {
+    if (next() % 3 === 0) {
+      result += special[next() % special.length];
+    } else {
+      let codePoint = next() % 0x110000;
+      if (codePoint >= 0xd800 && codePoint <= 0xdfff) codePoint += 0x800;
+      result += String.fromCodePoint(codePoint);
+    }
+  }
+  return result;
+}
+
+describe("base64url and codec properties", () => {
+  test("round-trips deterministic random byte arrays", () => {
+    const next = random(0x5eed1234);
+    expect(decodeBase64Url(encodeBase64Url(new Uint8Array()))).toEqual(new Uint8Array());
+    for (let sample = 0; sample < 250; sample += 1) {
+      const bytes = Uint8Array.from({ length: next() % 256 }, () => next() & 0xff);
+      const encoded = encodeBase64Url(bytes);
+      expect(decodeBase64Url(encoded)).toEqual(bytes);
+    }
+  });
+
+  test("round-trips deterministic random Unicode strings", () => {
+    const next = random(0xc0ffee);
+    for (let sample = 0; sample < 150; sample += 1) {
+      const text = randomString(next);
+      const event = { id: `id-${String(sample).padStart(8, "0")}`, type: "message", payload: { text } };
+      const decoded = decodeText(encodeEvent(event));
+      expect(decoded).toEqual({ ok: true, event });
+    }
+  });
+
+  test("mutation fuzzing always returns a decode result without throwing", () => {
+    const next = random(0xdec0de);
+    const canonical = encodeEvent({ id: "12345678", type: "message", payload: { text: "mutation seed" } });
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.+=";
+    for (let sample = 0; sample < 500; sample += 1) {
+      const index = next() % canonical.length;
+      const replacement = alphabet[next() % alphabet.length];
+      const mutated = canonical.slice(0, index) + replacement + canonical.slice(index + 1);
+      expect(() => decodeText(mutated)).not.toThrow();
+      expect(decodeText(mutated)).toHaveProperty("ok");
+    }
+  });
+
+  test("rejects lone UTF-16 surrogates instead of replacing them", () => {
+    expect(() => encodeUtf8("\ud800")).toThrow(RangeError);
+    expect(() => encodeUtf8("\udfff")).toThrow(RangeError);
+  });
+});
+
+describe("fatal UTF-8 decoding", () => {
+  test.each([
+    [[0xc0, 0x80]],
+    [[0xc1, 0xbf]],
+    [[0xe0, 0x80, 0x80]],
+    [[0xed, 0xa0, 0x80]],
+    [[0xf0, 0x80, 0x80, 0x80]],
+    [[0xf4, 0x90, 0x80, 0x80]],
+    [[0xf5, 0x80, 0x80, 0x80]],
+    [[0xff]],
+    [[0xe2, 0x82]],
+  ])("rejects malformed bytes %j", (source) => {
+    expect(decodeUtf8(Uint8Array.from(source))).toBeNull();
+  });
+
+  test("round-trips astral characters with the local UTF-8 implementation", () => {
+    const text = "<>&\"'\\\n🎉 𐐷";
+    expect(decodeUtf8(encodeUtf8(text))).toBe(text);
+  });
+});
+
+describe("question and vote events (ADR-009)", () => {
+  test("accept a reference and a boolean active flag", () => {
+    for (const type of ["question", "vote"]) {
+      const result = validateEvent({ id: "event-00000001", type, payload: { target: "m3", active: true } });
+      expect(result).toEqual({
+        ok: true,
+        known: true,
+        event: { id: "event-00000001", type, payload: { target: "m3", active: true } },
+      });
+    }
+  });
+
+  test("reject a missing target or a non-boolean active flag", () => {
+    expect(validateEvent({ id: "event-00000001", type: "question", payload: { active: true } }).ok).toBe(false);
+    expect(validateEvent({ id: "event-00000001", type: "vote", payload: { target: "m3", active: "yes" } }).ok)
+      .toBe(false);
+  });
+});

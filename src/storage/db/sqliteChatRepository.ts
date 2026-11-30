@@ -65,6 +65,7 @@ export class SqliteChatRepository implements ChatRepository {
                         ownerUserid: snapshot.ownerUserid,
                         firstSeenAt: now,
                         missingSince: null,
+                        goneAt: null,
                         syncedAt: now,
                         polledUpTo: 0,
                         lastPolledAt: null,
@@ -81,6 +82,7 @@ export class SqliteChatRepository implements ChatRepository {
                             ownerUserid: snapshot.ownerUserid,
                             syncedAt: now,
                             missingSince: null,
+                            goneAt: null,
                         },
                     })
                     .run();
@@ -104,6 +106,22 @@ export class SqliteChatRepository implements ChatRepository {
                     .where(and(eq(chats.id, id), isNull(chats.missingSince)))
                     .run();
             }
+        });
+    }
+
+    async markGone(chatId: number, now: number): Promise<boolean> {
+        return this.db.transaction(tx => {
+            const row = tx
+                .select({ goneAt: chats.goneAt })
+                .from(chats)
+                .where(eq(chats.id, chatId))
+                .get();
+            if (row === undefined || row.goneAt !== null) return false;
+            tx.update(chats)
+                .set({ goneAt: now })
+                .where(eq(chats.id, chatId))
+                .run();
+            return true;
         });
     }
 

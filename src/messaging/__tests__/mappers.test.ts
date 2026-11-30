@@ -206,7 +206,7 @@ describe('toRawMessageInput', () => {
     const base = { id: 7, userid: 'ABCDit01', time: '2026-10-26_13-29-49', chatid: 0, important: false, text: 't' };
 
     it('maps the real getmessages entry', () => {
-        expect(toRawMessageInput(REAL_MESSAGE)).toEqual({
+        expect(toRawMessageInput(REAL_MESSAGE, 'Europe/Berlin')).toEqual({
             id: 1, userid: 'luweit01', userNick: 'Luka', userFullname: 'Luka', userHash: 'VQDf08LE',
             serverTime: '2026-10-26_13-29-49', important: false, text: 'Hello everyone',
             sentAt: Date.UTC(2026, 9, 26, 12, 29, 49),
@@ -215,7 +215,7 @@ describe('toRawMessageInput', () => {
     });
 
     it('lowercases the userid and maps time to serverTime', () => {
-        expect(toRawMessageInput(base)).toMatchObject({ userid: 'abcdit01', serverTime: '2026-10-26_13-29-49' });
+        expect(toRawMessageInput(base, 'Europe/Berlin')).toMatchObject({ userid: 'abcdit01', serverTime: '2026-10-26_13-29-49' });
     });
 
     it('fills sentAt and returns null for unparseable time', () => {
@@ -228,27 +228,27 @@ describe('toRawMessageInput', () => {
     it('maps a missing text to null and keeps an empty text', () => {
         const { text: _omitted, ...withoutText } = base;
         void _omitted;
-        expect(toRawMessageInput(withoutText).text).toBeNull();
-        expect(toRawMessageInput({ ...base, text: '' }).text).toBe('');
+        expect(toRawMessageInput(withoutText, 'Europe/Berlin').text).toBeNull();
+        expect(toRawMessageInput({ ...base, text: '' }, 'Europe/Berlin').text).toBe('');
     });
 
     it('does not touch the text: no entity decoding, no trimming', () => {
         const text = '  He said &quot;hi&quot; &amp; left\n<b>x</b> ';
-        expect(toRawMessageInput({ ...base, text }).text).toBe(text);
+        expect(toRawMessageInput({ ...base, text }, 'Europe/Berlin').text).toBe(text);
     });
 
     it('maps missing or undefined optionals to null', () => {
-        const minimal = toRawMessageInput({ id: 1, userid: 'a' });
+        const minimal = toRawMessageInput({ id: 1, userid: 'a' }, 'Europe/Berlin');
         expect(minimal).toEqual({
             id: 1, userid: 'a', userNick: null, userFullname: null, userHash: null, serverTime: null,
             sentAt: null, important: false, text: null, photoId: null, fileId: null, position: null,
         });
-        expect(toRawMessageInput({ ...base, photoid: undefined, fileid: undefined, position: undefined, usernick: undefined }))
+        expect(toRawMessageInput({ ...base, photoid: undefined, fileid: undefined, position: undefined, usernick: undefined }, 'Europe/Berlin'))
             .toMatchObject({ photoId: null, fileId: null, position: null, userNick: null });
     });
 
     it('keeps optional values that are present', () => {
-        expect(toRawMessageInput({ ...base, photoid: 'p', fileid: 'f', position: '{lat: 1, lon: 2}', usernick: 'n', userfullname: 'F', userhash: 'h' }))
+        expect(toRawMessageInput({ ...base, photoid: 'p', fileid: 'f', position: '{lat: 1, lon: 2}', usernick: 'n', userfullname: 'F', userhash: 'h' }, 'Europe/Berlin'))
             .toMatchObject({ photoId: 'p', fileId: 'f', position: '{lat: 1, lon: 2}', userNick: 'n', userFullname: 'F', userHash: 'h' });
     });
 
@@ -257,31 +257,31 @@ describe('toRawMessageInput', () => {
         [false, false], [0, false], ['false', false], ['0', false], ['yes', false], ['TRUE', false],
         [2, false], [null, false], [undefined, false],
     ])('coerces important %p to %p', (value, expected) => {
-        expect(toRawMessageInput({ ...base, important: value }).important).toBe(expected);
+        expect(toRawMessageInput({ ...base, important: value }, 'Europe/Berlin').important).toBe(expected);
     });
 
     it.each([0, -1, 1.5, '1', NaN, Infinity, null, undefined])('rejects the id %p', (id) => {
-        expect(() => toRawMessageInput({ ...base, id })).toThrow(InvalidServerDataError);
+        expect(() => toRawMessageInput({ ...base, id }, 'Europe/Berlin')).toThrow(InvalidServerDataError);
     });
 
     it.each([undefined, '', 5, null])('rejects the userid %p', (userid) => {
-        expect(() => toRawMessageInput({ ...base, userid })).toThrow(InvalidServerDataError);
+        expect(() => toRawMessageInput({ ...base, userid }, 'Europe/Berlin')).toThrow(InvalidServerDataError);
     });
 
     it('rejects non-object input and optional fields of the wrong type', () => {
-        expect(() => toRawMessageInput('x')).toThrow(InvalidServerDataError);
-        expect(() => toRawMessageInput({ ...base, text: 5 })).toThrow(InvalidServerDataError);
-        expect(() => toRawMessageInput({ ...base, photoid: 5 })).toThrow(InvalidServerDataError);
+        expect(() => toRawMessageInput('x', 'Europe/Berlin')).toThrow(InvalidServerDataError);
+        expect(() => toRawMessageInput({ ...base, text: 5 }, 'Europe/Berlin')).toThrow(InvalidServerDataError);
+        expect(() => toRawMessageInput({ ...base, photoid: 5 }, 'Europe/Berlin')).toThrow(InvalidServerDataError);
     });
 
     it('never puts message text into an error message', () => {
-        const error = thrown(() => toRawMessageInput({ ...base, id: 0, text: 'secret message text' }));
+        const error = thrown(() => toRawMessageInput({ ...base, id: 0, text: 'secret message text' }, 'Europe/Berlin'));
         expect((error as Error).message).not.toContain('secret message text');
     });
 
     it('sorts a payload by id and rejects it entirely when one entry is invalid', () => {
-        expect(toRawMessageInputs([{ ...base, id: 3 }, { ...base, id: 1 }]).map(message => message.id)).toEqual([1, 3]);
-        expect(() => toRawMessageInputs([base, { ...base, id: 0 }])).toThrow(InvalidServerDataError);
-        expect(() => toRawMessageInputs(undefined)).toThrow(InvalidServerDataError);
+        expect(toRawMessageInputs([{ ...base, id: 3 }, { ...base, id: 1 }], 'Europe/Berlin').map(message => message.id)).toEqual([1, 3]);
+        expect(() => toRawMessageInputs([base, { ...base, id: 0 }], 'Europe/Berlin')).toThrow(InvalidServerDataError);
+        expect(() => toRawMessageInputs(undefined, 'Europe/Berlin')).toThrow(InvalidServerDataError);
     });
 });

@@ -1,0 +1,325 @@
+import { memo, useCallback } from "react";
+import { Button, Text, XStack, YStack } from "tamagui";
+
+import { ClockFading, CloudUpload, OctagonX } from "@/components/icons";
+import MessageMarkdown from "@/components/message-markdown";
+import MessageOptionsButton from "@/components/message-options-button";
+import QuestionVoteButton from "@/components/question-vote-button";
+import { reactionLabel } from "@/components/message-reaction-picker";
+import { Spacing } from "@/config/layout";
+import type { ProjectChatResult, TimelineItem } from "@/envelope";
+import { useMessageSwipe } from "@/hooks/use-message-swipe";
+import type { PendingEvent } from "@/messaging/strictChat";
+import type { ProfileRow } from "@/storage/types";
+import { formatClock } from "@/utils/format-date-times";
+import { canForwardText, forwardDisplayText, parseForwardText } from "@/utils/forward-text";
+import { describeOutboxError } from "@/utils/strict-outbox";
+import type { QuestionSummary } from "@/utils/study-room-questions";
+import {
+  profileName,
+  reactionSummaries,
+  replyQuoteText,
+  strictTarget,
+  tagDisplays,
+} from "@/utils/strict-timeline";
+
+function noop(): void {
+  // A read-only chat keeps the bubble inert: swipe and long-press do nothing.
+}
+
+function StrictBubble({
+  isOwn,
+  isGroupStart,
+  isNewest,
+  highlighted,
+  gestureSurface,
+  offset,
+  onLongPress,
+  above,
+  forwarded = false,
+  children,
+}: Readonly<{
+  isOwn: boolean;
+  isGroupStart: boolean;
+  isNewest: boolean;
+  highlighted: boolean;
+  gestureSurface?: React.ComponentProps<typeof YStack>;
+  offset?: number;
+  onLongPress?: () => void;
+  /** Shown above the bubble, e.g. "↪ Weitergeleitet von …" (ADR-010). */
+  above?: React.ReactNode;
+  /** ADR-010: forwarded messages use a slightly darker bubble. */
+  forwarded?: boolean;
+  children: React.ReactNode;
+}>) {
+  const topLeftRadius = !isGroupStart || isOwn ? 8 : 0;
+  const topRightRadius = !isGroupStart || !isOwn ? 8 : 0;
+  return (
+    <YStack
+      w="100%"
+      px={Spacing.three}
+      mb={isNewest ? Spacing.two : 0}
+      mt={isGroupStart ? Spacing.two : Spacing.one}
+      items={isOwn ? "flex-end" : "flex-start"}
+    >
+      {above}
+      <YStack maxW="90%" {...gestureSurface}>
+        <YStack
+          className="message-with-options"
+          gap={Spacing.one}
+          px={Spacing.three}
+          py={Spacing.two}
+          x={offset}
+          onLongPress={onLongPress}
+          borderTopLeftRadius={topLeftRadius}
+          borderTopRightRadius={topRightRadius}
+          borderBottomLeftRadius={8}
+          borderBottomRightRadius={8}
+          backgroundColor={forwarded
+            ? (isOwn ? "forwardedBubbleOwn" : "forwardedBubble")
+            : (isOwn ? "backgroundSelected" : "backgroundElement")}
+          borderWidth={highlighted ? 2 : 0}
+          borderColor="accent"
+        >
+          {children}
+        </YStack>
+      </YStack>
+    </YStack>
+  );
+}
+
+/** The outbox state of a pending message: the same icons and texts as the foreign pending row. */
+function PendingStatus({ pending }: Readonly<{ pending: PendingEvent }>) {
+  return (
+    <XStack gap={Spacing.two} items="center" justify="flex-end">
+      {pending.status === "failed" && (
+        <Text color="error" fontSize={12}>
+          {describeOutboxError(pending.lastError)}
+        </Text>
+      )}
+      <Text color="textSecondary" fontSize={11} self="flex-end">
+        {formatClock(pending.createdAt)}
+      </Text>
+      {pending.status === "pending" && (
+        <ClockFading color="textSecondary" size={12} aria-label="Wird gesendet" />
+      )}
+      {pending.status === "sending" && (
+        <CloudUpload color="textSecondary" size={12} aria-label="Wird gerade gesendet" />
+      )}
+      {pending.status === "failed" && pending.lastError !== "offline" ? (
+        <OctagonX color="textSecondary" size={12} aria-label="Senden fehlgeschlagen" />
+      ) : (
+        pending.status === "failed" && (
+          <ClockFading color="textSecondary" size={12} aria-label="Keine Verbindung" />
+        )
+      )}
+    </XStack>
+  );
+}
+
+/**
+ * One message of a strict chat: quote block, text, reactions, tags and the outbox state of a
+ * pending message. Reactions and tags are shared events here, so the chips toggle the own
+ * reaction and the options menu says so.
+ */
+const StrictMessageRow = memo(function StrictMessageRow({
+  item,
+  time,
+  projection,
+  selfUserid,
+  profiles,
+  isOwn,
+  isGroupStart,
+  isNewest,
+  highlighted,
+  pending,
+  readOnly,
+  canEdit,
+  canDelete,
+  onReact,
+  onEditTags,
+  onReply,
+  onOpenMenu,
+  onDiscard,
+  onEdit,
+  onDelete,
+  question,
+  onToggleVote,
+  onToggleQuestion,
+  onForward,
+}: Readonly<{
+  item: TimelineItem;
+  time: number;
+  projection: ProjectChatResult;
+  selfUserid: string;
+  profiles: readonly ProfileRow[];
+  isOwn: boolean;
+  isGroupStart: boolean;
+  isNewest: boolean;
+  highlighted: boolean;
+  pending: PendingEvent | undefined;
+  /** True when the chat is left or gone: no menu, no swipe, no reaction toggle. */
+  readOnly: boolean;
+  /** True when the item may be edited (own live event message, not being sent). */
+  canEdit: boolean;
+  /** True when the item may be deleted (own message, or the owner in a moderated chat). */
+  canDelete: boolean;
+  onReact: (target: string, emoji: string, currentlyActive: boolean) => void;
+  onEditTags: (target: string, currentDisplays: string[]) => void;
+  onReply: (item: TimelineItem) => void;
+  onOpenMenu: (item: TimelineItem) => void;
+  onDiscard: (clientMessageId: string) => void;
+  onEdit: (item: TimelineItem) => void;
+  onDelete: (item: TimelineItem) => void;
+  /** Study rooms only (ADR-009): set when this message is a question. */
+  question?: QuestionSummary;
+  onToggleVote?: (question: QuestionSummary) => void;
+  /** Study rooms only: set for own messages that may be marked as a question. */
+  onToggleQuestion?: (item: TimelineItem) => void;
+  /** ADR-010: set when the item can be forwarded. */
+  onForward?: (item: TimelineItem) => void;
+}>) {
+  const target = strictTarget(item);
+  const forward = item.deleted === true ? null : parseForwardText(item.text);
+  const reactions = reactionSummaries(projection, target, selfUserid);
+  const tags = tagDisplays(projection, target);
+  const author = profileName(item.author, profiles);
+  const unverified = item.participation === "unverified" ? " (nicht verifiziert)" : "";
+  // Only a queued message becomes a bubble; a queued reaction, tag, edit or delete is already
+  // part of the overlay and is reported by the banner instead.
+  const outbox = pending?.eventType === "message" ? pending : undefined;
+  const reply = useCallback(() => onReply(item), [item, onReply]);
+  const openMenu = useCallback(() => onOpenMenu(item), [item, onOpenMenu]);
+  const gesture = useMessageSwipe(readOnly ? noop : reply, readOnly ? noop : openMenu);
+  const editTags = useCallback(() => onEditTags(target, tags), [onEditTags, target, tags]);
+  const edit = useCallback(() => onEdit(item), [item, onEdit]);
+  const remove = useCallback(() => onDelete(item), [item, onDelete]);
+  const react = useCallback(
+    (emoji: string) => onReact(target, emoji, reactions.some((entry) => entry.emoji === emoji && entry.mine)),
+    [onReact, target, reactions],
+  );
+
+  return (
+    <StrictBubble
+      isOwn={isOwn}
+      isGroupStart={isGroupStart}
+      isNewest={isNewest}
+      highlighted={highlighted}
+      gestureSurface={gesture.surface}
+      offset={gesture.offset}
+      onLongPress={gesture.onLongPress}
+      forwarded={forward !== null}
+      above={forward === null ? undefined : (
+        <Text fontSize={11} color="textSecondary">{`↪ Weitergeleitet von ${forward.author}`}</Text>
+      )}
+    >
+      {isGroupStart && !isOwn && (
+        <Text fontWeight="600" color="text">{author}{unverified}</Text>
+      )}
+      {question && <Text color="accent" fontSize={11} fontWeight="700">Frage</Text>}
+      {item.source === "plain" && item.displayLabel !== undefined && (
+        <Text fontSize={11} color="textSecondary">{item.displayLabel}</Text>
+      )}
+      {item.replyTo !== null && item.replyTo !== undefined && (
+        <YStack
+          backgroundColor="backgroundSecondary"
+          borderLeftWidth={2}
+          borderLeftColor="accent"
+          px={Spacing.two}
+          py={Spacing.one}
+        >
+          <Text color="textSecondary" fontSize={12} numberOfLines={1}>
+            {replyQuoteText(projection.timeline, item.replyTo)}
+          </Text>
+        </YStack>
+      )}
+      {item.deleted === true ? (
+        <Text color="textSecondary">Nachricht gelöscht</Text>
+      ) : (
+        <MessageMarkdown text={forwardDisplayText(item.text)} />
+      )}
+      {item.edited === true && (
+        <Text fontSize={11} color="textSecondary">bearbeitet</Text>
+      )}
+      {reactions.length > 0 && (
+        <XStack gap={Spacing.one} flexWrap="wrap">
+          {reactions.map(({ emoji, count, mine }) => (
+            <Text
+              key={emoji}
+              self="flex-start"
+              color="text"
+              backgroundColor={mine ? "backgroundSelected" : "backgroundSecondary"}
+              rounded={Spacing.one}
+              px={Spacing.two}
+              py={Spacing.one}
+              onPress={readOnly ? undefined : () => onReact(target, emoji, mine)}
+              aria-label={`Reaktion umschalten: ${reactionLabel(emoji)}`}
+            >
+              {count > 1 ? `${emoji} ${count}` : emoji}
+            </Text>
+          ))}
+        </XStack>
+      )}
+      {tags.length > 0 && (
+        <XStack gap={Spacing.one} flexWrap="wrap">
+          {tags.map((tag) => (
+            <Text
+              key={tag}
+              color="text"
+              backgroundColor="backgroundSecondary"
+              px={Spacing.two}
+              py={Spacing.one}
+              rounded={Spacing.one}
+              overflowWrap="anywhere"
+            >
+              {tag}
+            </Text>
+          ))}
+        </XStack>
+      )}
+      {question && (
+        <QuestionVoteButton votes={question.votes} active={question.votedBySelf}
+          onPress={question.isOwn || readOnly || !onToggleVote ? undefined : () => onToggleVote(question)} />
+      )}
+      <XStack gap={Spacing.two} items="center" justify="space-between" mr={-Spacing.two}>
+        {!readOnly && (
+          <MessageOptionsButton
+            messageId={item.serverId}
+            onEditTags={editTags}
+            reactions={reactions.map(({ emoji }) => emoji)}
+            onReact={react}
+            onReply={reply}
+            shared
+            onEdit={canEdit ? edit : undefined}
+            onDelete={canDelete ? remove : undefined}
+            onToggleQuestion={onToggleQuestion ? () => onToggleQuestion(item) : undefined}
+            isQuestion={question !== undefined}
+            onForward={onForward && canForwardText(item.text, item.deleted === true)
+              ? () => onForward(item) : undefined}
+          />
+        )}
+        {outbox === undefined ? (
+          <Text color="textSecondary" fontSize={11} self="flex-end">
+            {formatClock(time)}
+          </Text>
+        ) : (
+          <PendingStatus pending={outbox} />
+        )}
+      </XStack>
+      {outbox !== undefined && outbox.status === "failed" && (
+        <Button
+          py={Spacing.one}
+          px={Spacing.two}
+          self="flex-end"
+          backgroundColor="error"
+          color="errorText"
+          onPress={() => onDiscard(outbox.clientMessageId)}
+        >
+          Verwerfen
+        </Button>
+      )}
+    </StrictBubble>
+  );
+});
+
+export default StrictMessageRow;
