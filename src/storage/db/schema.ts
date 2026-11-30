@@ -55,6 +55,12 @@ export const chats = sqliteTable(
     firstSeenAt: integer("first_seen_at").notNull(),
     missingSince: integer("missing_since"),
     goneAt: integer("gone_at"),
+    // Detected owner upgrade (envelope chat.upgrade). Plain text on purpose: a table-level
+    // CHECK on an existing table can make drizzle-kit emit a table recreation, which with
+    // foreign keys ON inside the migrator transaction could cascade-delete child rows.
+    strictFromId: integer("strict_from_id"),
+    strictKind: text("strict_kind"),
+    strictModeration: integer("strict_moderation", { mode: "boolean" }),
     syncedAt: integer("synced_at").notNull(),
     polledUpTo: integer("polled_up_to").notNull().default(0),
     lastPolledAt: integer("last_polled_at"),
