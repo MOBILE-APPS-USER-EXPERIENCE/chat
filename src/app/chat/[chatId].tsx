@@ -45,7 +45,7 @@ import {
   tagsByMessageId,
   type ReactionSummary,
 } from "@/utils/chat-data-view";
-import { chatHeaderOf, legacyReference } from "@/envelope";
+import { legacyReference, strictInfoOf } from "@/envelope";
 import type { TimelineItem } from "@/envelope";
 import { formatClock } from "@/utils/format-date-times";
 import {
@@ -774,7 +774,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
   // Moderation is a client convention (ADR-008): the owner of a chat whose header says
   // `moderation: true` may delete foreign messages. The projector checks the same rule.
   const canModerate =
-    chat !== null && chat.role === "owner" && chatHeaderOf(chat)?.header.moderation === true;
+    chat !== null && chat.role === "owner" && strictInfoOf(chat)?.header.moderation === true;
   const canInvite =
     chat !== null &&
     access === "active" &&

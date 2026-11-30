@@ -1,4 +1,4 @@
-import { chatHeaderOf, isReference, normalizeTag, tagKey } from "../envelope";
+import { isReference, normalizeTag, strictInfoOf, tagKey } from "../envelope";
 import type { AccountStorage } from "../storage/ports";
 import type { AccountSettingKey } from "../storage/settingsRegistry";
 import type { MessageTagInput } from "../storage/types";
@@ -150,7 +150,7 @@ export class LocalDataService {
     chatId: number,
   ): Promise<void> {
     const chat = await storage.chats.get(chatId);
-    if (chat !== null && chatHeaderOf(chat) !== null) {
+    if (chat !== null && strictInfoOf(chat) !== null) {
       throw new Error("Local writes are not allowed in a strict chat");
     }
   }

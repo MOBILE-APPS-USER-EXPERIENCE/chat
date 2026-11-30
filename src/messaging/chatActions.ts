@@ -1,4 +1,4 @@
-import { buildEventText, parseChatHeader } from "../envelope";
+import { buildEventText } from "../envelope";
 import type { ChatActionsApi, ChatRefreshResult } from "./ports";
 import {
   ChatActionRejectedError,
@@ -33,7 +33,7 @@ export type ChatActionsDeps = {
   readChatName: (chatId: number) => Promise<string | null>;
   /** Enqueues the `joined` event of the current user for a strict chat. */
   enqueueJoined: (chatId: number) => Promise<void>;
-  /** True when the stored chat carries a strict name header (ADR-007 section 3). */
+  /** True when the stored chat is strict (`strictInfoOf`, ADR-007 section 3). */
   isStrict: (chatId: number) => Promise<boolean>;
   /** True when the outbox still holds rows for the chat. */
   hasOutboxRows: (chatId: number) => Promise<boolean>;
@@ -227,21 +227,20 @@ export class ChatActions {
   }
 
   /**
-   * Enqueues `joined` after a join, but only when the stored chat is strict. The stored name is
-   * parsed as a header; the `directchat` flag is not needed here, because a name header alone
-   * already makes the chat strict for the sending code (ADR-007 section 5). A failing read is
+   * Enqueues `joined` after a join, but only when the stored chat is strict. The decision comes
+   * from `isStrict`, the same rule the sending code uses, so a header whose kind mismatches the
+   * `directchat` flag no longer counts as strict here (ADR-007 section 3). A failing read is
    * swallowed like a failing enqueue: the join itself already succeeded.
    */
   private async enqueueJoinedIfStrict(chatId: number): Promise<void> {
-    let name: string | null;
+    let strict: boolean;
     try {
-      name = await this.deps.readChatName(chatId);
+      strict = await this.deps.isStrict(chatId);
     } catch {
       // The join succeeded; a missing `joined` is repaired by the self-heal of the next sync.
       return;
     }
-    if (name === null) return;
-    if (parseChatHeader(name) === null) return;
+    if (!strict) return;
     await this.enqueueJoined(chatId);
   }
 

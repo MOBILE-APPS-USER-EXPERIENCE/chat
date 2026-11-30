@@ -1,4 +1,4 @@
-import { chatHeaderOf } from "../envelope";
+import { strictInfoOf } from "../envelope";
 import type { ChatRow } from "../storage/types";
 
 export function selectInvitations(chats: readonly ChatRow[]): ChatRow[] {
@@ -27,7 +27,7 @@ export function selectBrowsableChats(chats: readonly ChatRow[]): ChatRow[] {
  * name, so only the display name part is searchable; a foreign chat keeps its raw name.
  */
 export function searchableChatName(chat: ChatRow): string {
-  return chatHeaderOf(chat)?.display ?? chat.name;
+  return strictInfoOf(chat)?.display ?? chat.name;
 }
 
 export function filterChatsByName(

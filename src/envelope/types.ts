@@ -5,6 +5,16 @@ export interface ChatHeader {
   moderation: boolean;
 }
 
+/**
+ * A chat that became strict through a `chat.upgrade` event instead of a name header
+ * (ADR-007 section 3). `fromId` is the server id of the upgrade row: the strict start.
+ */
+export interface StrictUpgrade {
+  fromId: number;
+  kind: ChatKind;
+  moderation: boolean;
+}
+
 export type Reference = string;
 
 export interface MessagePayload {

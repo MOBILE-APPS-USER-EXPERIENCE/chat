@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { chatHeaderOf, projectChat } from "../envelope";
+import { projectChat, strictInfoOf } from "../envelope";
 import type { ProjectChatResult } from "../envelope";
 import { appendPendingRows, toProjectionInput } from "../messaging/strictChat";
 import type { PendingEvent } from "../messaging/strictChat";
@@ -75,7 +75,7 @@ export function useChatTimeline(
         .get(chatId)
         .then(async (chat) => {
           if (cancelled || id !== requestId.current) return;
-          if (chat === null || chatHeaderOf(chat) === null) {
+          if (chat === null || strictInfoOf(chat) === null) {
             strictChat = false;
             setState({ chat, members: [], rows: [], loading: false, error: false });
             return;
@@ -115,7 +115,7 @@ export function useChatTimeline(
     };
   }, [chatId]);
 
-  const strict = state.chat !== null && chatHeaderOf(state.chat) !== null;
+  const strict = state.chat !== null && strictInfoOf(state.chat) !== null;
   const chatName = state.chat?.name ?? "";
   const membersKey = JSON.stringify(state.members);
   const rowCount = state.rows.length;

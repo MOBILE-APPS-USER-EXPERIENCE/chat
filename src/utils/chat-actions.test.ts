@@ -170,10 +170,15 @@ describe("chatTitle", () => {
         id: 5,
         name: buildChatName("Lerngruppe", { kind: "group", moderation: false }),
         directchat: false,
+        ownerUserid: "owner01",
       }),
     ).toBe("Lerngruppe");
-    expect(chatTitle({ id: 0, name: "Chat 0", directchat: false })).toBe("Chat 0");
-    expect(chatTitle({ id: 7, name: "Ohne Header", directchat: false })).toBe("Ohne Header");
+    expect(
+      chatTitle({ id: 0, name: "Chat 0", directchat: false, ownerUserid: "owner01" }),
+    ).toBe("Chat 0");
+    expect(
+      chatTitle({ id: 7, name: "Ohne Header", directchat: false, ownerUserid: "owner01" }),
+    ).toBe("Ohne Header");
   });
 });
 

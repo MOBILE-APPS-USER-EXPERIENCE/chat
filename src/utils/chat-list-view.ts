@@ -1,4 +1,4 @@
-import { chatHeaderOf } from "../envelope";
+import { strictInfoOf } from "../envelope";
 import type { TimelineItem } from "../envelope";
 import type { ChatRow, ProfileRow, RawMessage } from "../storage/types";
 import { formatClock } from "./format-date-times";
@@ -28,12 +28,12 @@ export function sortChatsByActivity(
 ): ChatRow[] {
   // A strict chat sorts by its projection time (or firstSeenAt), never by its newest raw row: that
   // row may be a reaction or a system event and must not move the chat to the top. The times are
-  // computed once, because `chatHeaderOf` decodes the chat-name header.
+  // computed once, because `strictInfoOf` decodes the chat-name header.
   const timeByChat = new Map<number, number>();
   for (const chat of chats) {
     timeByChat.set(
       chat.id,
-      chatHeaderOf(chat) === null
+      strictInfoOf(chat) === null
         ? chatActivityTime(chat, latestByChat[chat.id])
         : chatActivityTime(chat, latestByChat[chat.id], strictPreviewByChat[chat.id] ?? null),
     );

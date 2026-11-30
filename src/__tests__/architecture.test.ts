@@ -85,6 +85,12 @@ const RULES: Rule[] = [
     knownViolations: [],
   },
   {
+    name: "chatHeaderOf and parseChatHeader are used only inside src/envelope",
+    allowed: (name) => inDir(name, "src/envelope") || isTest(name),
+    violates: (f) => /\b(chatHeaderOf|parseChatHeader)\b/.test(f.code),
+    knownViolations: [],
+  },
+  {
     name: "Date.now() and Math.random() only in composition roots and tests",
     allowed: (name) => isTest(name) || name === "src/storage/index.ts" || name === "src/messaging/runtime/index.ts"
       || name === "src/hooks/use-now.ts",

@@ -10,7 +10,7 @@ import { MessageSearchInput, MessageSearchResults } from "@/components/message-s
 import { Plus } from "@/components/icons";
 import { config } from "@/config/config";
 import { Spacing } from "@/config/layout";
-import { chatHeaderOf } from "@/envelope";
+import { strictInfoOf } from "@/envelope";
 import { useChatMembers } from "@/hooks/use-chat-members";
 import { useAccessTokenState } from "@/hooks/use-access-token-state";
 import { useChatPreviews } from "@/hooks/use-chat-previews";
@@ -60,7 +60,7 @@ function ChatListItem({
       : access === "deleted"
         ? "Gelöscht"
         : null;
-  const strict = chatHeaderOf(chat) !== null;
+  const strict = strictInfoOf(chat) !== null;
   const time = strict
     ? chatActivityTime(chat, latest, strictChatPreview ?? null)
     : chatActivityTime(chat, latest);

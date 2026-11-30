@@ -389,7 +389,7 @@ describe("ChatActions with strict chats", () => {
     const enqueueJoined = jest.fn().mockResolvedValue(undefined);
     const actions = new ChatActions(
       deps(api, {
-        readChatName: async () => strictGroupName,
+        isStrict: async () => true,
         enqueueJoined,
       }),
     );
@@ -404,7 +404,7 @@ describe("ChatActions with strict chats", () => {
     const enqueueJoined = jest.fn().mockResolvedValue(undefined);
     const actions = new ChatActions(
       deps(api, {
-        readChatName: async () => "Fremder Chat",
+        isStrict: async () => false,
         enqueueJoined,
       }),
     );
@@ -419,7 +419,7 @@ describe("ChatActions with strict chats", () => {
     const actions = new ChatActions(
       deps(api, {
         refreshChats: async () => "offline",
-        readChatName: async () => strictGroupName,
+        isStrict: async () => true,
         enqueueJoined,
       }),
     );
@@ -428,12 +428,12 @@ describe("ChatActions with strict chats", () => {
     expect(enqueueJoined).not.toHaveBeenCalled();
   });
 
-  it("does not fail a join when reading the stored name fails", async () => {
+  it("does not fail a join when the strict check fails", async () => {
     const api = new FakeChatActionsApi();
     const enqueueJoined = jest.fn().mockResolvedValue(undefined);
     const actions = new ChatActions(
       deps(api, {
-        readChatName: async () => {
+        isStrict: async () => {
           throw new Error("storage closed");
         },
         enqueueJoined,

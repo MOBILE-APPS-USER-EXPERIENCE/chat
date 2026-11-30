@@ -1,5 +1,5 @@
 import { ApiError, NetworkError } from "@/api/apiClient";
-import { chatHeaderOf } from "@/envelope";
+import { strictInfoOf } from "@/envelope";
 import {
   AccessDeniedError,
   ChatActionRejectedError,
@@ -141,8 +141,10 @@ export function chatDisplayName(args: {
  * (`[cc1.<base64>] Anzeigename`); the header is protocol data and must never reach the UI, so
  * only the display name part is returned. Foreign chats keep their raw name.
  */
-export function chatTitle(chat: Pick<ChatRow, "id" | "name" | "directchat">): string {
-  return chatHeaderOf(chat)?.display ?? chat.name;
+export function chatTitle(
+  chat: Pick<ChatRow, "id" | "name" | "directchat" | "ownerUserid">,
+): string {
+  return strictInfoOf(chat)?.display ?? chat.name;
 }
 
 export function describeChatActionError(

@@ -3,7 +3,7 @@
 import type { AccountStorage } from "../../storage/ports";
 import type { ChatRow } from "../../storage/types";
 import type { NewEnvelopeEvent } from "../../envelope";
-import { chatHeaderOf, projectChat } from "../../envelope";
+import { projectChat, strictInfoOf } from "../../envelope";
 import { STRICT_CHATS_ENABLED } from "../../config/features";
 import { OutboxService, type OutboxDeps } from "../outboxService";
 import { ChatActions, type ChatActionResult } from "../chatActions";
@@ -467,7 +467,7 @@ export class SyncScheduler {
       if (gone.has(chat.id)) continue;
       if (chat.missingSince !== null || chat.goneAt !== null) continue;
       if (chat.lastPolledAt === null) continue;
-      if (chatHeaderOf(chat) === null) continue;
+      if (strictInfoOf(chat) === null) continue;
       if (this.healedJoinedChats.has(chat.id)) continue;
       this.healedJoinedChats.add(chat.id);
       try {
@@ -623,7 +623,7 @@ export class SyncScheduler {
         },
         isStrict: async (chatId) => {
           const chat = await accountStorage.chats.get(chatId);
-          return chat !== null && chatHeaderOf(chat) !== null;
+          return chat !== null && strictInfoOf(chat) !== null;
         },
         hasOutboxRows: async (chatId) => {
           const rows = await accountStorage.outbox.listByChat(chatId);

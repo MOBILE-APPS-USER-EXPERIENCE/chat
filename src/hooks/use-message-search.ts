@@ -1,7 +1,7 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 
-import { chatHeaderOf } from "@/envelope";
+import { strictInfoOf } from "@/envelope";
 import { searchStrictChat } from "@/messaging/strictSearch";
 import { storageEvents, syncRuntime } from "@/messaging/runtime";
 import { searchMessages, type MessageSearchHit } from "@/storage/searchMessages";
@@ -62,7 +62,7 @@ export function useMessageSearch(accountId: string | undefined, query: string, o
         const foreign: ChatRow[] = [];
         for (const chat of chats) {
           if (abort.signal.aborted) return;
-          if (chatHeaderOf(chat) === null) {
+          if (strictInfoOf(chat) === null) {
             foreign.push(chat);
             continue;
           }

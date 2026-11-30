@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { chatHeaderOf, projectChat } from "../envelope";
+import { projectChat, strictInfoOf } from "../envelope";
 import { lastVisibleMessage, toProjectionInput } from "../messaging/strictChat";
 import { storageEvents, syncRuntime } from "../messaging/runtime";
 import type { RawMessage } from "../storage/types";
@@ -52,7 +52,7 @@ export function useChatPreviews(): {
       const seen = new Set<number>();
       for (const chat of chats) {
         if (!isCurrent()) return result;
-        if (chatHeaderOf(chat) === null) continue;
+        if (strictInfoOf(chat) === null) continue;
         seen.add(chat.id);
         const latestId = latest[chat.id]?.id ?? 0;
         const members = await storage.chats.listMembers(chat.id);

@@ -1,4 +1,4 @@
-import { chatHeaderOf, isReference, normalizeTag, tagKey } from "../envelope";
+import { isReference, normalizeTag, strictInfoOf, tagKey } from "../envelope";
 import type { NewEnvelopeEvent } from "../envelope";
 import type { AccountStorage } from "../storage/ports";
 import type { LocalDataService } from "./localData";
@@ -286,7 +286,7 @@ export class ChatWriter {
     if (storage === null) throw new Error("No account storage available");
     const chat = await storage.chats.get(chatId);
     if (chat === null) throw new Error(`Unknown chat: ${chatId}`);
-    if (chatHeaderOf(chat) === null) return "foreign";
+    if (strictInfoOf(chat) === null) return "foreign";
     if (!chat.joined || chat.missingSince !== null || chat.goneAt !== null) {
       throw new Error("Chat is read-only");
     }
