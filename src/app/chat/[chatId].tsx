@@ -22,11 +22,14 @@ import { ChatSearchNavigation, MessageSearchInput } from "@/components/message-s
 import { MessageTagEditor, MessageTagFilter } from "@/components/message-tag-controls";
 import StrictTimeline from "@/components/strict-timeline";
 import { Spacing } from "@/config/layout";
+import type { TimelineItem } from "@/envelope";
+import { legacyReference, strictInfoOf } from "@/envelope";
 import { useChat } from "@/hooks/use-chat";
 import { useChatData } from "@/hooks/use-chat-data";
 import { useChatMembers } from "@/hooks/use-chat-members";
 import { useChatTimeline } from "@/hooks/use-chat-timeline";
 import { useChatUpgrade } from "@/hooks/use-chat-upgrade";
+import { useMenuAccessibility } from "@/hooks/use-menu-accessibility";
 import { useMessageDelete } from "@/hooks/use-message-delete";
 import { useMessageEdit } from "@/hooks/use-message-edit";
 import { useMessageSearch } from "@/hooks/use-message-search";
@@ -34,10 +37,11 @@ import { useMessageSwipe } from "@/hooks/use-message-swipe";
 import { useMessages, useTaggedMessages } from "@/hooks/use-messages";
 import { useOutbox } from "@/hooks/use-outbox";
 import { useProfiles } from "@/hooks/use-profiles";
-import { chatWriter, localData, syncRuntime } from "@/messaging/runtime";
 import { PendingOutboxError } from "@/messaging/errors";
+import { chatWriter, localData, syncRuntime } from "@/messaging/runtime";
 import { useSession } from "@/session/useSession";
 import type { OutboxRow, RawMessage } from "@/storage/types";
+import { chatAccess } from "@/utils/chat-access";
 import { chatDisplayName, describeChatActionError } from "@/utils/chat-actions";
 import {
   chatTagList,
@@ -46,15 +50,12 @@ import {
   tagsByMessageId,
   type ReactionSummary,
 } from "@/utils/chat-data-view";
-import { legacyReference, strictInfoOf } from "@/envelope";
-import type { TimelineItem } from "@/envelope";
 import { formatClock } from "@/utils/format-date-times";
 import {
   formatMessageSelection,
   type MessageFormat,
   type MessageSelection,
 } from "@/utils/format-message-selection";
-import { replyPreview, replyText } from "@/utils/message-reply";
 import {
   canDeleteStrictItem,
   canEditStrictItem,
@@ -63,8 +64,8 @@ import {
   isEditChange,
   type EditTarget,
 } from "@/utils/message-actions";
+import { replyPreview, replyText } from "@/utils/message-reply";
 import { displayMessageText } from "@/utils/message-text";
-import { chatAccess } from "@/utils/chat-access";
 import { describeOutboxError, describeSendError, failedNonMessageEvents } from "@/utils/strict-outbox";
 import {
   projectionTagList,
@@ -158,10 +159,12 @@ const MessageRow = memo(function MessageRow({
   const openMenu = useCallback(() => onOpenMenu(message), [message, onOpenMenu]);
   const reply = useCallback(() => onReply(message), [message, onReply]);
   const gesture = useMessageSwipe(reply, openMenu);
+  const menuA11y = useMenuAccessibility(openMenu);
 
   return (
     <Bubble
       onLongPress={gesture.onLongPress}
+      {...menuA11y}
       gestureSurface={gesture.surface}
       offset={gesture.offset}
       className="message-with-options"
@@ -685,12 +688,12 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
     chat === null
       ? "…"
       : timeline.projection?.displayName ??
-        chatDisplayName({
-          chat,
-          members,
-          profiles,
-          selfUserid: currentUserId,
-        });
+      chatDisplayName({
+        chat,
+        members,
+        profiles,
+        selfUserid: currentUserId,
+      });
 
   async function handleSend() {
     // A strict chat sends the quote as a structured `replyTo`; a foreign chat keeps the markdown
@@ -1145,11 +1148,11 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           { selfUserid: currentUserId, ownerUserid: chat?.ownerUserid ?? null, moderation: canModerate },
           timeline.pending[menu.item.serverId],
         ) && (
-          <Button size="sm" variant="quiet" color="error" onPress={() => {
-            startStrictDelete(menu.item);
-            setMenu(null);
-          }}>Nachricht löschen</Button>
-        )}
+            <Button size="sm" variant="quiet" color="error" onPress={() => {
+              startStrictDelete(menu.item);
+              setMenu(null);
+            }}>Nachricht löschen</Button>
+          )}
       </ConfirmDialog>
       <ConfirmDialog
         visible={deleteTarget !== null}
