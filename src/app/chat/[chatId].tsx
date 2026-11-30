@@ -4,6 +4,7 @@ import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView } from "react-native";
 import { Button, isWeb, Spinner, Text, TextArea, XStack, YStack } from "tamagui";
 
+import { openChatInfo } from "@/components/chat-row-actions";
 import ConfirmDialog from "@/components/confirm-dialog";
 import EditMessageBanner from "@/components/edit-message-banner";
 import Header from "@/components/header";
@@ -800,6 +801,8 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           placeholder: displayName[0]?.toUpperCase() ?? "A",
         }}
         showBackButton={true}
+        onTitlePress={chat !== null && chat.id !== 0 ? () => openChatInfo(chat.id) : undefined}
+        titleLabel="Chat-Infos öffnen"
         action={
           canInvite || canLeave ? (
             <XStack items="center" gap={Spacing.one}>
