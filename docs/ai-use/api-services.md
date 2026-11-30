@@ -22,7 +22,7 @@
 
 - **Servers:** The default and backup server are independent instances with separate user databases. There is no failover: a token only works on the server that issued it. Server list, accounts, token and admin key live in `src/storage` and are managed by `src/session`.
 
-- **Access header:** `X-Access-Token` (from `EXPO_PUBLIC_X_ACCESS_TOKEN`) is added by `src/session/serverHeaders.ts` to the context of the default server only. It is not a secret because `EXPO_PUBLIC_*` values end up in the client bundle.
+- **Access header:** the HS server sits behind an Apache gate that requires `X-Access-Token`. The user enters the token once per server (login screen or profile); `SessionService.setAccessToken` stores it in the `SecretStore` under `SecretKeys.accessToken(serverId)` and `src/session/serverHeaders.ts` turns it into the header. It belongs to the server, so it survives logout and deregister, and it is never returned to the UI. `EXPO_PUBLIC_X_ACCESS_TOKEN` is only a development prefill (`devAccessToken()`, guarded by `__DEV__`) and must never reach a production export. A missing or wrong token and a rate limit both answer an HTML 403, which the client sees as `ApiError(403, INVALID_RESPONSE_MESSAGE)`; `isAccessDeniedError` and `checkAccess` classify it.
 
 - Admin key: `session.unlockAdmin(key)` stores it per account; the server validates it on the first admin call. On error 459 the caller should call `session.lockAdmin()`.
 

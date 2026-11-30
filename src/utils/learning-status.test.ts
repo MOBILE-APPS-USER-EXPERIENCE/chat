@@ -1,16 +1,11 @@
 /** @jest-environment node */
 
-import { JsonKeyValueStore } from "../storage/kv/jsonKeyValueStore";
-import { MemoryStringBackend } from "../storage/memory";
 import {
   isProgressMissing,
-  learningStatusKey,
   MAX_PROGRESS_LENGTH,
   parseLearningStatus,
-  readLearningStatus,
   studyProgramLabel,
   toLearningStatus,
-  writeLearningStatus,
 } from "./learning-status";
 
 describe("learning status validation", () => {
@@ -49,6 +44,15 @@ describe("parseLearningStatus", () => {
     expect(parseLearningStatus(status)).toEqual(status);
   });
 
+  it("accepts a status parsed from the stored JSON string", () => {
+    const stored = JSON.stringify({ studyProgram: "TIB", module: "AlgoDat", progress: " Kapitel 1 " });
+    expect(parseLearningStatus(JSON.parse(stored))).toEqual({
+      studyProgram: "TIB",
+      module: "AlgoDat",
+      progress: "Kapitel 1",
+    });
+  });
+
   it("rejects unknown options and wrong shapes", () => {
     expect(parseLearningStatus(null)).toBeNull();
     expect(parseLearningStatus("SWB")).toBeNull();
@@ -56,25 +60,8 @@ describe("parseLearningStatus", () => {
     expect(parseLearningStatus({ studyProgram: "SWB", module: "Physik", progress: "x" })).toBeNull();
     expect(parseLearningStatus({ studyProgram: "SWB", module: "AlgoDat", progress: 3 })).toBeNull();
   });
-});
 
-describe("learning status storage", () => {
-  it("returns null when nothing is stored", async () => {
-    const kv = new JsonKeyValueStore(new MemoryStringBackend());
-    expect(await readLearningStatus(kv, "acc-1")).toBeNull();
-  });
-
-  it("stores the status per account", async () => {
-    const kv = new JsonKeyValueStore(new MemoryStringBackend());
-    const status = { studyProgram: "TIB", module: "AlgoDat", progress: "Kapitel 1" } as const;
-    await writeLearningStatus(kv, "acc-1", status);
-    expect(await readLearningStatus(kv, "acc-1")).toEqual(status);
-    expect(await readLearningStatus(kv, "acc-2")).toBeNull();
-  });
-
-  it("treats a stored value with an invalid shape as no status", async () => {
-    const kv = new JsonKeyValueStore(new MemoryStringBackend());
-    await kv.setJson(learningStatusKey("acc-1"), { studyProgram: "nope" });
-    expect(await readLearningStatus(kv, "acc-1")).toBeNull();
+  it("treats a stored value with an invalid shape as no status", () => {
+    expect(parseLearningStatus(JSON.parse('{"studyProgram":"nope"}'))).toBeNull();
   });
 });

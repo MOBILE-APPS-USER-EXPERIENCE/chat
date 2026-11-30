@@ -1,8 +1,9 @@
-import { ping } from '../api/connectivityService';
+import type { AccessCheckResult } from '../api/connectivityService';
+import { checkAccess } from '../api/connectivityService';
 import { DEFAULT_SERVER_URL } from '../storage/registry/defaultServers';
 import { session } from './index';
 import { NoServerSelectedError } from './ports';
-import { headersForServer } from './serverHeaders';
+import { buildAccessHeaders } from './serverHeaders';
 import { parseServerUrl, serverDisplayName } from './serverUrl';
 
 const TEST_TIMEOUT_MS = 3000;
@@ -38,9 +39,13 @@ export async function resetServerToDefault(): Promise<void> {
     await changeServer(DEFAULT_SERVER_URL);
 }
 
-/** Connection test before confirming a server (issue #3). Invalid input: false, no request. */
-export async function testServer(url: string): Promise<boolean> {
+/**
+ * Connection test before confirming a server (issue #3). Invalid input: `invalid`, no request.
+ * The optional token is only used for this one request; it is not stored here.
+ */
+export async function testServer(url: string, accessToken?: string): Promise<AccessCheckResult> {
     const parsed = parseServerUrl(url);
-    if (!parsed.ok) return false;
-    return ping({ baseUrl: parsed.url, headers: headersForServer(parsed.url) }, TEST_TIMEOUT_MS);
+    if (!parsed.ok) return 'unreachable';
+    const headers = buildAccessHeaders(accessToken ?? null);
+    return checkAccess({ baseUrl: parsed.url, headers }, TEST_TIMEOUT_MS);
 }

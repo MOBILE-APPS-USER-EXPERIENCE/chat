@@ -1,12 +1,12 @@
 import type { ChatRow } from '../storage/types';
-import { ChatNotFoundError, InvalidTokenError } from './errors';
+import { AccessDeniedError, InvalidTokenError } from './errors';
 import { pollChat } from './pollChat';
 import type {
     ChatRefreshResult, CycleDetails, CycleOptions, CycleResult, PollResult, SyncConfig, SyncDeps, SyncErrorInfo,
 } from './ports';
 import { DEFAULT_SYNC_CONFIG } from './ports';
 
-type StopReason = 'offline' | 'invalid_token' | 'aborted';
+type StopReason = 'offline' | 'access_denied' | 'invalid_token' | 'aborted';
 type Attempt<T> = { ok: true; value: T } | { ok: false };
 
 /** Internal signal that ends the running cycle. */
@@ -27,7 +27,7 @@ function isHashCollision(error: unknown): boolean {
 }
 
 /**
- * Orchestrates one sync cycle: chats, profiles, polling, and the 458 check for chats that
+ * Orchestrates one sync cycle: chats, profiles, polling, and existence probes for chats that
  * `getchats` stopped listing. No timers: the caller decides when to run a cycle. All throttle
  * state is in memory and per instance.
  */
@@ -85,7 +85,7 @@ export class SyncService {
             chats: 'failed',
             profiles: 'skipped',
             polled: [],
-            purged: [],
+            gone: [],
             errors: [],
         };
         try {
@@ -101,6 +101,7 @@ export class SyncService {
                 this.deps.onInvalidToken?.();
                 return 'invalid_token';
             }
+            if (error.reason === 'access_denied') return 'access_denied';
             if (error.reason === 'offline') return 'offline';
             return 'aborted';
         }
@@ -116,7 +117,7 @@ export class SyncService {
     // ---- cycle -----------------------------------------------------------------------------
 
     private async executeCycle(opts: CycleOptions): Promise<CycleResult> {
-        const report: CycleDetails = { chats: 'failed', profiles: 'skipped', polled: [], purged: [], errors: [] };
+        const report: CycleDetails = { chats: 'failed', profiles: 'skipped', polled: [], gone: [], errors: [] };
         try {
             this.assertAlive();
             await this.syncChats(report);
@@ -131,6 +132,7 @@ export class SyncService {
                 this.deps.onInvalidToken?.();
                 return { status: 'invalid_token' };
             }
+            if (error.reason === 'access_denied') return { status: 'access_denied' };
             if (error.reason === 'offline') return { status: 'offline' };
             return { status: 'aborted' };
         }
@@ -192,7 +194,8 @@ export class SyncService {
         // The open chat is polled every cycle, if joined.
         const open = opts.openChatId === undefined
             ? undefined
-            : rows.find(row => row.id === opts.openChatId && row.joined);
+            : rows.find(row => row.id === opts.openChatId && row.joined &&
+                row.missingSince === null && row.goneAt === null);
         if (open !== undefined) {
             handled.add(open.id);
             await this.pollOne(open, report);
@@ -200,7 +203,7 @@ export class SyncService {
 
         // Other chats: only when due, one request at a time (sequential, to spare the server).
         for (const row of rows) {
-            if (handled.has(row.id) || !row.joined || row.missingSince !== null) continue;
+            if (handled.has(row.id) || !row.joined || row.missingSince !== null || row.goneAt !== null) continue;
             if (!this.isDue(this.lastOtherPollAt.get(row.id), this.config.otherChatsIntervalMs)) continue;
             handled.add(row.id);
             await this.pollOne(row, report);
@@ -208,11 +211,12 @@ export class SyncService {
 
         // Chats that getchats stopped listing: existence check, at most once per interval.
         for (const row of rows) {
-            if (handled.has(row.id) || row.missingSince === null) continue;
+            if (handled.has(row.id) || row.missingSince === null || row.goneAt !== null ||
+                row.polledUpTo <= 0) continue;
             if (!this.isDue(this.lastMissingCheckAt.get(row.id), this.config.missingCheckIntervalMs)) continue;
             this.lastMissingCheckAt.set(row.id, this.deps.now());
             const checked = await this.attempt(row.id, report.errors, () => this.checkMissing(row.id));
-            if (checked.ok && checked.value) report.purged.push(row.id);
+            if (checked.ok && checked.value) report.gone.push(row.id);
         }
     }
 
@@ -223,12 +227,6 @@ export class SyncService {
         if (outcome.value.status === 'aborted') throw new CycleStop('aborted');
         report.polled.push({ chatId: row.id, result: outcome.value });
 
-        // An open chat that is also missing from getchats and now answers 458 is confirmed gone.
-        if (outcome.value.status === 'chat_not_found' && row.missingSince !== null) {
-            this.lastMissingCheckAt.set(row.id, this.deps.now());
-            const gone = await this.attempt(row.id, report.errors, () => this.confirmGone(row.id));
-            if (gone.ok && gone.value) report.purged.push(row.id);
-        }
     }
 
     // ---- per-chat operations (serialized) --------------------------------------------------
@@ -243,34 +241,25 @@ export class SyncService {
         }));
     }
 
-    /** True when the chat was purged. Only a 458 answer purges; every other outcome keeps the chat. */
+    /** True only when an empty existence probe newly marks the chat gone. */
     private checkMissing(chatId: number): Promise<boolean> {
         return this.serialized(chatId, async () => {
             const row = await this.deps.storage.chats.get(chatId);
             this.assertAlive();
-            if (row === null || row.missingSince === null) return false;
-            try {
-                // Existence probe only: the answer is deliberately not stored (a left private chat stays as is).
-                await this.deps.api.getMessages(chatId, row.polledUpTo);
-            } catch (error) {
-                if (!(error instanceof ChatNotFoundError)) throw error;
-                this.assertAlive();
-                await this.deps.storage.chats.purge(chatId);
-                this.forget(chatId);
-                return true;
-            }
-            return false;
-        });
-    }
-
-    private confirmGone(chatId: number): Promise<boolean> {
-        return this.serialized(chatId, async () => {
-            const row = await this.deps.storage.chats.get(chatId);
+            if (row === null || row.missingSince === null || row.goneAt !== null ||
+                row.polledUpTo <= 0) return false;
+            const messages = await this.deps.api.getMessages(chatId, row.polledUpTo - 1);
             this.assertAlive();
-            if (row === null || row.missingSince === null) return false;
-            await this.deps.storage.chats.purge(chatId);
-            this.forget(chatId);
-            return true;
+            const currentRow = await this.deps.storage.chats.get(chatId);
+            this.assertAlive();
+            if (currentRow === null || currentRow.missingSince === null ||
+                currentRow.goneAt !== null || currentRow.polledUpTo <= 0) return false;
+            if (messages.length > 0) return false;
+            // If an admin removed the cursor message and there is nothing newer, this can be a
+            // false positive; the local history remains readable, so it is harmless.
+            const marked = await this.deps.storage.chats.markGone(chatId, this.deps.now());
+            this.assertAlive();
+            return marked;
         });
     }
 
@@ -300,6 +289,7 @@ export class SyncService {
         } catch (error) {
             if (error instanceof CycleStop) throw error;
             if (error instanceof InvalidTokenError) throw new CycleStop('invalid_token');
+            if (error instanceof AccessDeniedError) throw new CycleStop('access_denied');
             if (this.deps.isNetworkError(error)) throw new CycleStop('offline');
             errors.push({ chatId, message: describeError(error) });
             return { ok: false };
@@ -318,8 +308,4 @@ export class SyncService {
         return last === undefined || this.deps.now() - last >= intervalMs;
     }
 
-    private forget(chatId: number): void {
-        this.lastOtherPollAt.delete(chatId);
-        this.lastMissingCheckAt.delete(chatId);
-    }
 }

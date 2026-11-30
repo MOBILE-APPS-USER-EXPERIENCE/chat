@@ -94,7 +94,7 @@ function MessageSearchRow({ hit, query, profiles, selfUserid, onSelect }: Readon
   const { chat, message, tags } = hit;
   const { members } = useChatMembers(chat.id, chat.directchat);
   const name = chatDisplayName({ chat, members, profiles, selfUserid });
-  const body = message.text?.trim() || (message.photoId ? "Foto" : message.fileId ? "Datei" : "Nachricht");
+  const body = hit.body.trim() || (message.photoId ? "Foto" : message.fileId ? "Datei" : "Nachricht");
   const sender = message.userid.toLowerCase() === selfUserid.toLowerCase()
     ? "Du"
     : message.userNick?.trim() || message.userFullname?.trim() || message.userid;

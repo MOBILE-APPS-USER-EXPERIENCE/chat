@@ -53,12 +53,16 @@ export function secretStoreContract(name: string, make: () => Promise<SecretStor
         it('works with the real SecretKeys and they are SecureStore-safe', async () => {
             const token = SecretKeys.token(ACCOUNT_ID);
             const adminKey = SecretKeys.adminKey(ACCOUNT_ID);
+            const accessToken = SecretKeys.accessToken(ACCOUNT_ID);
             expect(token).toMatch(KEY_PATTERN);
             expect(adminKey).toMatch(KEY_PATTERN);
+            expect(accessToken).toMatch(KEY_PATTERN);
             await store.set(token, 't');
             await store.set(adminKey, 'k');
+            await store.set(accessToken, 'a');
             expect(await store.get(token)).toBe('t');
             expect(await store.get(adminKey)).toBe('k');
+            expect(await store.get(accessToken)).toBe('a');
         });
     });
 }

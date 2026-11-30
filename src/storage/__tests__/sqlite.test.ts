@@ -2,10 +2,14 @@
 
 import { createSqliteAccountStorage } from "../db/sqliteAccountStorage";
 import type { AccountStorage } from "../ports";
+import { chatProjectionRepositoryContract } from "./contracts/chatProjections.contract";
 import { chatRepositoryContract } from "./contracts/chats.contract";
 import { messageRepositoryContract } from "./contracts/messages.contract";
 import { outboxRepositoryContract } from "./contracts/outbox.contract";
 import { profileRepositoryContract } from "./contracts/profiles.contract";
+import { messageReactionRepositoryContract } from "./contracts/reactions.contract";
+import { settingsRepositoryContract } from "./contracts/settings.contract";
+import { messageTagRepositoryContract } from "./contracts/tags.contract";
 import { openTestDatabase, type TestDatabase } from "./sqliteTestDb";
 
 // The contracts never close what `make` returns; the runner owns the cleanup.
@@ -31,6 +35,10 @@ chatRepositoryContract("sqlite", makeStorage);
 messageRepositoryContract("sqlite", makeStorage);
 outboxRepositoryContract("sqlite", makeStorage);
 profileRepositoryContract("sqlite", makeStorage);
+settingsRepositoryContract("sqlite", makeStorage);
+messageTagRepositoryContract("sqlite", makeStorage);
+messageReactionRepositoryContract("sqlite", makeStorage);
+chatProjectionRepositoryContract("sqlite", makeStorage);
 
 describe("SQLite-specific repository behavior", () => {
   const snapshot = (id: number) => ({
@@ -95,12 +103,13 @@ describe("SQLite-specific repository behavior", () => {
     await storage.chats.applySnapshot([snapshot(1)], 100);
     const batch = Array.from({ length: 5000 }, (_, index) => msg(index + 1));
     const result = await storage.messages.appendBatch(1, batch, 200);
-    expect(result).toEqual({ inserted: 5000, polledUpTo: 5000 });
+    expect(result).toEqual({ inserted: 5000, polledUpTo: 5000, upgraded: false });
     expect(await storage.messages.countAfter(1, 0)).toBe(5000);
     // The identical batch inserts nothing the second time.
     expect(await storage.messages.appendBatch(1, batch, 300)).toEqual({
       inserted: 0,
       polledUpTo: 5000,
+      upgraded: false,
     });
   });
 

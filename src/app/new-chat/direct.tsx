@@ -71,6 +71,8 @@ export default function DirectChatScreen() {
           selected.profile.fullname?.trim() ||
           selected.profile.userid
           : hash;
+      // The display name only; `strictChatName` in ChatActions strips `<`/`>` and clips it
+      // before the header is built.
       const result = await syncRuntime.createDirectChat({
         name: `${ownNickname} – ${otherName}`,
         inviteeHash: hash,

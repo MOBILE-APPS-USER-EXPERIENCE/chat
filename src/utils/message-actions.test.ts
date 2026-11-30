@@ -1,304 +1,155 @@
 /** @jest-environment node */
 
-import type { OutboxRow, RawMessage } from "../storage/types";
+import type { TimelineItem } from "../envelope";
 import {
-  applyMessageActions,
-  buildDeleteText,
-  buildEditText,
-  canDeleteMessage,
-  canEditMessage,
-  createNewestFirstResolver,
-  displayText,
-  isActionMessageText,
+  canDeleteStrictItem,
+  canEditStrictItem,
+  deleteTargetOf,
+  editTargetOf,
   isEditChange,
-  isEditMessageText,
-  parseDeleteText,
-  parseEditText,
-  pendingActionsByTarget,
 } from "./message-actions";
 
-function message(patch: Partial<RawMessage> = {}): RawMessage {
+const self = "abcdit01";
+const other = "efghit02";
+
+function item(overrides: Partial<TimelineItem> = {}): TimelineItem {
   return {
-    id: 1,
-    chatId: 7,
-    userid: "abcdit01",
-    userNick: null,
-    userFullname: null,
-    userHash: null,
-    serverTime: null,
-    sentAt: 1,
-    receivedAt: 1,
-    important: false,
+    serverId: 3,
+    kind: "message",
+    author: self,
+    eventId: "event-msg-0001",
+    source: "event",
+    participation: "verified",
     text: "Hallo",
-    photoId: null,
-    fileId: null,
-    position: null,
-    ...patch,
+    edited: false,
+    deleted: false,
+    replyTo: null,
+    ...overrides,
   };
 }
 
-function row(patch: Partial<OutboxRow> = {}): OutboxRow {
-  return {
-    chatId: 7,
-    text: "x",
-    important: false,
-    photoUri: null,
-    fileUri: null,
-    position: null,
-    clientMessageId: "c1",
-    status: "pending",
-    attempts: 0,
-    nextRetryAt: null,
-    lastError: null,
-    createdAt: 1,
-    ...patch,
-  };
-}
+const authority = (overrides: Partial<Parameters<typeof canDeleteStrictItem>[1]> = {}) => ({
+  selfUserid: self,
+  ownerUserid: other,
+  moderation: false,
+  ...overrides,
+});
 
-describe("edit format", () => {
-  it("builds and parses an edit", () => {
-    const text = buildEditText(42, "  Neuer Text ");
-    expect(text).toBe("[edit:42] Neuer Text");
-    expect(parseEditText(text)).toEqual({ targetId: 42, text: "Neuer Text" });
+describe("canEditStrictItem", () => {
+  test("allows the author of a live event message", () => {
+    expect(canEditStrictItem(item(), self)).toBe(true);
   });
 
-  it("keeps line breaks in the new text", () => {
-    expect(parseEditText("[edit:3] a\nb")?.text).toBe("a\nb");
+  test("compares userids case-insensitively and trimmed", () => {
+    expect(canEditStrictItem(item({ author: " ABCDIT01 " }), self)).toBe(true);
   });
 
-  it("ignores normal text and broken edits", () => {
-    expect(parseEditText("Hallo")).toBeNull();
-    expect(parseEditText(null)).toBeNull();
-    expect(parseEditText("[edit:abc] x")).toBeNull();
-    expect(parseEditText("[edit:4]x")).toBeNull();
-    expect(parseEditText("[edit:4]    ")).toBeNull();
-    expect(parseEditText(" [edit:4] x")).toBeNull();
+  test("rejects another author", () => {
+    expect(canEditStrictItem(item({ author: other }), self)).toBe(false);
   });
 
-  it("recognizes every text in edit format, also broken ones", () => {
-    expect(isEditMessageText("[edit:4]    ")).toBe(true);
-    expect(isEditMessageText("Hallo [edit:4] x")).toBe(false);
+  test("rejects a legacy row, a plain row and a non-message item", () => {
+    expect(canEditStrictItem(item({ source: "legacy", eventId: null }), self)).toBe(false);
+    expect(canEditStrictItem(item({ source: "plain", eventId: null }), self)).toBe(false);
+    expect(canEditStrictItem(item({ kind: "system", eventId: null }), self)).toBe(false);
+  });
+
+  test("rejects a deleted message", () => {
+    expect(canEditStrictItem(item({ deleted: true }), self)).toBe(false);
+  });
+
+  test("rejects a message that is being sent", () => {
+    expect(canEditStrictItem(item(), self, { status: "sending" })).toBe(false);
+    expect(canEditStrictItem(item(), self, { status: "pending" })).toBe(true);
+    expect(canEditStrictItem(item(), self, { status: "failed" })).toBe(true);
   });
 });
 
-describe("applyMessageActions: edits", () => {
-  it("hides the edit and shows the new text on the original", () => {
-    const result = applyMessageActions([
-      message({ id: 1, text: "Hallo Wlet" }),
-      message({ id: 2, text: "[edit:1] Hallo Welt" }),
-    ]);
-    expect(result.messages.map((m) => [m.id, m.text])).toEqual([[1, "Hallo Welt"]]);
-    expect([...result.editedIds]).toEqual([1]);
+describe("canDeleteStrictItem", () => {
+  test("allows the author of a live event message", () => {
+    expect(canDeleteStrictItem(item(), authority())).toBe(true);
   });
 
-  it("uses the newest edit when there are several", () => {
-    const result = applyMessageActions([
-      message({ id: 1, text: "a" }),
-      message({ id: 5, text: "[edit:1] c" }),
-      message({ id: 3, text: "[edit:1] b" }),
-    ]);
-    expect(result.messages[0].text).toBe("c");
+  test("allows the owner of a moderated chat to delete another author's message", () => {
+    expect(
+      canDeleteStrictItem(item({ author: other }), authority({ ownerUserid: self, moderation: true })),
+    ).toBe(true);
   });
 
-  it("ignores edits from another author but still hides them", () => {
-    const result = applyMessageActions([
-      message({ id: 1, userid: "abcdit01", text: "Original" }),
-      message({ id: 2, userid: "zzzzit99", text: "[edit:1] Gefälscht" }),
-    ]);
-    expect(result.messages.map((m) => m.text)).toEqual(["Original"]);
-    expect(result.editedIds.size).toBe(0);
+  test("rejects the owner without moderation", () => {
+    expect(
+      canDeleteStrictItem(item({ author: other }), authority({ ownerUserid: self, moderation: false })),
+    ).toBe(false);
   });
 
-  it("compares authors case-insensitively", () => {
-    const result = applyMessageActions([
-      message({ id: 1, userid: "ABCDIT01", text: "a" }),
-      message({ id: 2, userid: "abcdit01", text: "[edit:1] b" }),
-    ]);
-    expect(result.messages[0].text).toBe("b");
+  test("rejects a non-owner with moderation", () => {
+    expect(
+      canDeleteStrictItem(item({ author: other }), authority({ ownerUserid: other, moderation: true })),
+    ).toBe(false);
   });
 
-  it("ignores edits that are older than the original or point at unknown messages", () => {
-    const result = applyMessageActions([
-      message({ id: 1, text: "[edit:5] zu früh" }),
-      message({ id: 5, text: "Original" }),
-      message({ id: 6, text: "[edit:99] unbekannt" }),
-    ]);
-    expect(result.messages.map((m) => [m.id, m.text])).toEqual([[5, "Original"]]);
-    expect(result.editedIds.size).toBe(0);
+  test("rejects a chat without an owner", () => {
+    expect(
+      canDeleteStrictItem(item({ author: other }), authority({ ownerUserid: null, moderation: true })),
+    ).toBe(false);
   });
 
-  it("does not let an edit target another edit", () => {
-    const result = applyMessageActions([
-      message({ id: 1, text: "a" }),
-      message({ id: 2, text: "[edit:1] b" }),
-      message({ id: 3, text: "[edit:2] c" }),
-    ]);
-    expect(result.messages.map((m) => m.text)).toEqual(["b"]);
-  });
-
-  it("keeps the order of the remaining messages", () => {
-    const result = applyMessageActions([
-      message({ id: 3, text: "drei" }),
-      message({ id: 2, text: "[edit:1] eins!" }),
-      message({ id: 1, text: "eins" }),
-    ]);
-    expect(result.messages.map((m) => m.id)).toEqual([3, 1]);
+  test("applies the same item rules as edit", () => {
+    expect(canDeleteStrictItem(item({ source: "legacy", eventId: null }), authority())).toBe(false);
+    expect(canDeleteStrictItem(item({ deleted: true }), authority())).toBe(false);
+    expect(canDeleteStrictItem(item(), authority(), { status: "sending" })).toBe(false);
   });
 });
 
-describe("pendingActionsByTarget", () => {
-  it("returns the newest pending edit per original and ignores normal rows", () => {
-    const result = pendingActionsByTarget([
-      row({ clientMessageId: "a", text: "[edit:1] alt", createdAt: 1 }),
-      row({ clientMessageId: "b", text: "[edit:1] neu", createdAt: 2, status: "failed" }),
-      row({ clientMessageId: "c", text: "normal", createdAt: 3 }),
-    ]);
-    expect([...result.keys()]).toEqual([1]);
-    const pending = result.get(1);
-    expect(pending?.action === "edit" ? pending.editText : null).toBe("neu");
-    expect(result.get(1)?.status).toBe("failed");
+describe("isEditChange", () => {
+  test("is true only for a non-empty text that differs after trimming", () => {
+    expect(isEditChange("alt", "neu")).toBe(true);
+    expect(isEditChange("alt", "  neu  ")).toBe(true);
+    expect(isEditChange("alt", "alt")).toBe(false);
+    expect(isEditChange("alt", "  alt  ")).toBe(false);
+    expect(isEditChange("alt", "   ")).toBe(false);
   });
 });
 
-describe("canEditMessage", () => {
-  it("allows own text messages only", () => {
-    expect(canEditMessage(message(), "ABCDIT01")).toBe(true);
-    expect(canEditMessage(message({ userid: "other" }), "abcdit01")).toBe(false);
-    expect(canEditMessage(message({ text: null, photoId: "p" }), "abcdit01")).toBe(false);
-    expect(canEditMessage(message({ fileId: "f" }), "abcdit01")).toBe(false);
-    expect(canEditMessage(message({ text: "[edit:1] x" }), "abcdit01")).toBe(false);
+describe("editTargetOf", () => {
+  test("targets the event of a sent message and keeps its projected text", () => {
+    expect(editTargetOf(item(), undefined)).toEqual({
+      kind: "event",
+      target: "event-msg-0001",
+      text: "Hallo",
+    });
+  });
+
+  test("targets the outbox row of a pending message", () => {
+    expect(editTargetOf(item({ text: undefined }), { clientMessageId: "cid-1" })).toEqual({
+      kind: "pending",
+      clientMessageId: "cid-1",
+      text: "",
+    });
   });
 });
 
-describe("isEditChange and displayText", () => {
-  it("requires a changed, non-empty text", () => {
-    expect(isEditChange("Hallo", "Hallo ")).toBe(false);
-    expect(isEditChange("Hallo", "  ")).toBe(false);
-    expect(isEditChange("Hallo", "Hallo Welt")).toBe(true);
+describe("deleteTargetOf", () => {
+  test("marks the own message as not moderated", () => {
+    expect(deleteTargetOf(item(), undefined, self)).toEqual({
+      kind: "event",
+      target: "event-msg-0001",
+      moderation: false,
+    });
   });
 
-  it("shows the new text of an edit in previews", () => {
-    expect(displayText("[edit:1] Neu")).toBe("Neu");
-    expect(displayText("Hallo")).toBe("Hallo");
-    expect(displayText(null)).toBeNull();
-  });
-});
-
-describe("delete format", () => {
-  it("builds and parses a delete", () => {
-    expect(buildDeleteText(42)).toBe("[delete:42]");
-    expect(parseDeleteText("[delete:42]")).toEqual({ targetId: 42 });
-    expect(parseDeleteText("[delete:42] ")).toEqual({ targetId: 42 });
+  test("marks a foreign message as moderated", () => {
+    expect(deleteTargetOf(item({ author: other }), undefined, self)).toEqual({
+      kind: "event",
+      target: "event-msg-0001",
+      moderation: true,
+    });
   });
 
-  it("ignores other text", () => {
-    expect(parseDeleteText("[delete:x]")).toBeNull();
-    expect(parseDeleteText("[delete:4] noch Text")).toBeNull();
-    expect(parseDeleteText("Hallo [delete:4]")).toBeNull();
-    expect(parseDeleteText(null)).toBeNull();
-  });
-
-  it("treats edits and deletes as action messages", () => {
-    expect(isActionMessageText("[delete:4]")).toBe(true);
-    expect(isActionMessageText("[edit:4] x")).toBe(true);
-    expect(isActionMessageText("Hallo")).toBe(false);
-  });
-});
-
-describe("applyMessageActions: deletes", () => {
-  it("hides the delete and empties the original but keeps its place", () => {
-    const result = applyMessageActions([
-      message({ id: 2, text: "[delete:1]" }),
-      message({ id: 1, text: "Geheim", sentAt: 99 }),
-    ]);
-    expect(result.messages).toHaveLength(1);
-    expect(result.messages[0]).toMatchObject({ id: 1, text: null, sentAt: 99 });
-    expect([...result.deletedIds]).toEqual([1]);
-  });
-
-  it("ignores deletes from another author", () => {
-    const result = applyMessageActions([
-      message({ id: 1, userid: "abcdit01", text: "Original" }),
-      message({ id: 2, userid: "zzzzit99", text: "[delete:1]" }),
-    ]);
-    expect(result.messages.map((m) => m.text)).toEqual(["Original"]);
-    expect(result.deletedIds.size).toBe(0);
-  });
-
-  it("lets a delete win over earlier and later edits", () => {
-    const result = applyMessageActions([
-      message({ id: 1, text: "a" }),
-      message({ id: 2, text: "[edit:1] b" }),
-      message({ id: 3, text: "[delete:1]" }),
-      message({ id: 4, text: "[edit:1] c" }),
-    ]);
-    expect(result.messages.map((m) => [m.id, m.text])).toEqual([[1, null]]);
-    expect(result.editedIds.size).toBe(0);
-    expect([...result.deletedIds]).toEqual([1]);
-  });
-
-  it("does not let a delete target an action message", () => {
-    const result = applyMessageActions([
-      message({ id: 1, text: "a" }),
-      message({ id: 2, text: "[edit:1] b" }),
-      message({ id: 3, text: "[delete:2]" }),
-    ]);
-    expect(result.messages.map((m) => m.text)).toEqual(["b"]);
-    expect(result.deletedIds.size).toBe(0);
-  });
-
-  it("removes photo and file ids of deleted messages", () => {
-    const result = applyMessageActions([
-      message({ id: 1, text: null, photoId: "p1" }),
-      message({ id: 2, text: "[delete:1]" }),
-    ]);
-    expect(result.messages[0]).toMatchObject({ photoId: null, fileId: null });
-  });
-});
-
-describe("pendingActionsByTarget with deletes", () => {
-  it("lets a pending delete win over a pending edit", () => {
-    const result = pendingActionsByTarget([
-      row({ clientMessageId: "a", text: "[delete:1]", createdAt: 1 }),
-      row({ clientMessageId: "b", text: "[edit:1] neu", createdAt: 2 }),
-    ]);
-    expect(result.get(1)?.action).toBe("delete");
-  });
-});
-
-describe("createNewestFirstResolver", () => {
-  it("resolves messages as the chat shows them, newest first", () => {
-    const resolve = createNewestFirstResolver();
-    const newestFirst = [
-      message({ id: 5, text: "[delete:2]" }),
-      message({ id: 4, text: "[edit:1] eins neu" }),
-      message({ id: 3, userid: "zzzzit99", text: "[delete:1]" }),
-      message({ id: 2, text: "zwei" }),
-      message({ id: 1, text: "eins" }),
-    ];
-    expect(newestFirst.map((m) => resolve(m)?.text ?? null)).toEqual([
-      null,
-      null,
-      null,
-      null,
-      "eins neu",
-    ]);
-  });
-});
-
-describe("canDeleteMessage and delete previews", () => {
-  it("allows own messages only, also photos", () => {
-    expect(canDeleteMessage(message(), "abcdit01")).toBe(true);
-    expect(canDeleteMessage(message({ text: null, photoId: "p" }), "abcdit01")).toBe(true);
-    expect(canDeleteMessage(message({ userid: "other" }), "abcdit01")).toBe(false);
-    expect(canDeleteMessage(message({ text: "[delete:1]" }), "abcdit01")).toBe(false);
-  });
-
-  it("does not allow editing a delete message", () => {
-    expect(canEditMessage(message({ text: "[delete:1]" }), "abcdit01")).toBe(false);
-  });
-
-  it("shows 'Nachricht gelöscht' in previews", () => {
-    expect(displayText("[delete:1]")).toBe("Nachricht gelöscht");
+  test("discards a pending message instead of deleting it", () => {
+    expect(deleteTargetOf(item(), { clientMessageId: "cid-1" }, self)).toEqual({
+      kind: "pending",
+      clientMessageId: "cid-1",
+    });
   });
 });

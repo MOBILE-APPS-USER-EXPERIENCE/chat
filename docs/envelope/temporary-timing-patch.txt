@@ -1,0 +1,50 @@
+@@
+   const [state, setState] = useState<TimelineState>(EMPTY_STATE);
+   const requestId = useRef(0);
++  // TEMPORARY measurement patch (docs/envelope/projection-measurements.md). Remove after measuring.
++  const lastRowsRef = useRef<RawMessage[]>([]);
++  const lastListMsRef = useRef(0);
+@@
+           strictChat = true;
++          const listStartedAt = performance.now();
+           const [members, rows] = await Promise.all([
+             storage.chats.listMembers(chatId),
+             storage.messages.listAll(chatId),
+           ]);
++          const listAllMs = performance.now() - listStartedAt;
+           if (cancelled || id !== requestId.current) return;
++          const keepStartedAt = performance.now();
++          const keptRows = keepIfEqual(lastRowsRef.current, rows);
++          const keepIfEqualMs = performance.now() - keepStartedAt;
++          lastRowsRef.current = keptRows;
++          lastListMsRef.current = listAllMs + keepIfEqualMs;
++          if (__DEV__) {
++            console.log(
++              `[timeline] rows=${rows.length} listAll=${listAllMs.toFixed(1)}ms ` +
++                `keepIfEqual=${keepIfEqualMs.toFixed(1)}ms`,
++            );
++          }
+           setState((previous) => ({
+             chat,
+             members: keepIfEqual(previous.members, members),
+-            rows: keepIfEqual(previous.rows, rows),
++            rows: keptRows,
+             loading: false,
+             error: false,
+           }));
+@@
+     const appended = appendPendingRows(input.rows, outbox, selfUserid);
++    const projectStartedAt = performance.now();
++    const projection = projectChat({ ...input, rows: appended.rows });
++    if (__DEV__) {
++      const projectMs = performance.now() - projectStartedAt;
++      console.log(
++        `[timeline] rows=${appended.rows.length} projectChat=${projectMs.toFixed(1)}ms ` +
++          `total=${(lastListMsRef.current + projectMs).toFixed(1)}ms timeline=${projection.timeline.length}`,
++      );
++    }
+     return {
+-      projection: projectChat({ ...input, rows: appended.rows }),
++      projection,
+       pending: appended.pending,
+     };

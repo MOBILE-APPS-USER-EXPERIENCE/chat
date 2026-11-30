@@ -1,5 +1,10 @@
 import { ApiError, NetworkError } from "@/api/apiClient";
-import { ChatActionRejectedError } from "@/messaging/errors";
+import { strictInfoOf } from "@/envelope";
+import {
+  AccessDeniedError,
+  ChatActionRejectedError,
+  StrictHeaderLostError,
+} from "@/messaging/errors";
 
 import { describeAuthError } from "./auth-error";
 import type { ChatRow, ProfileRow } from "@/storage/types";
@@ -114,12 +119,13 @@ export function chatDisplayName(args: {
   profiles: readonly ProfileRow[];
   selfUserid: string;
 }): string {
-  if (!args.chat.directchat) return args.chat.name;
+  const fallback = chatTitle(args.chat);
+  if (!args.chat.directchat) return fallback;
   const self = args.selfUserid.toLowerCase();
   const other = args.members.find(
     (member) => member.userid.toLowerCase() !== self,
   );
-  if (!other) return args.chat.name;
+  if (!other) return fallback;
   const profile = args.profiles.find(
     (row) => row.userid.toLowerCase() === other.userid.toLowerCase(),
   );
@@ -130,19 +136,38 @@ export function chatDisplayName(args: {
   );
 }
 
+/**
+ * User-visible chat name. A strict chat stores its envelope header inside the server-side name
+ * (`[cc1.<base64>] Anzeigename`); the header is protocol data and must never reach the UI, so
+ * only the display name part is returned. Foreign chats keep their raw name.
+ */
+export function chatTitle(
+  chat: Pick<ChatRow, "id" | "name" | "directchat" | "ownerUserid" | "strictUpgrade">,
+): string {
+  return strictInfoOf(chat)?.display ?? chat.name;
+}
+
 export function describeChatActionError(
   error: unknown,
-  context: "create" | "invite" | "join" | "reject" = "invite",
+  context: "create" | "invite" | "join" | "reject" | "leave" = "invite",
 ): string {
+  if (error instanceof AccessDeniedError)
+    return "Zugriff verweigert";
+  if (error instanceof StrictHeaderLostError)
+    return "Der Server hat den Chatnamen verändert. Der Chat wurde nicht angelegt.";
   if (error instanceof ApiError) {
     if (error.code === 462)
       return "Der Name ist zu kurz (mindestens 2 Zeichen).";
     if (error.code === 463)
       return "Dieser Einladungshash ist unbekannt.";
+    if (error.code === 461 && context === "leave")
+      return "Besitzer können den Chat nicht verlassen.";
     if (error.code === 458 && context === "join")
       return "Beitritt nicht möglich: Der Chat existiert nicht mehr oder ist privat.";
     if (error.code === 458 && context === "reject")
       return "Die Einladung existiert nicht mehr.";
+    if (error.code === 458 && context === "leave")
+      return "Der Chat existiert nicht mehr.";
     if (error.code === 458)
       return "Einladung nicht möglich: Du bist nicht Besitzer, der Chat existiert nicht oder der Direktchat hat schon eine Einladung.";
   }
@@ -151,6 +176,8 @@ export function describeChatActionError(
       return "Beitritt nicht möglich: Der Chat existiert nicht mehr oder ist privat.";
     if (context === "reject")
       return "Die Einladung existiert nicht mehr.";
+    if (context === "leave")
+      return "Verlassen nicht möglich: Der Chat existiert nicht mehr.";
     if (context === "create" || context === "invite")
       return "Die Aktion ist nicht mehr möglich. Die Liste wurde aktualisiert.";
   }

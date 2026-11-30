@@ -1,20 +1,26 @@
 import { useCallback, useState } from "react";
 
-import { syncRuntime } from "../messaging/runtime";
-import { buildEditText, isEditChange } from "../utils/message-actions";
+import { chatWriter } from "../messaging/runtime";
+import { isEditChange, type EditTarget } from "../utils/message-actions";
 
-/** What is being edited: a sent message (edit message, ADR-006) or a row still in the outbox. */
-export type EditTarget =
-  | { kind: "sent"; id: number; text: string }
-  | { kind: "pending"; clientMessageId: string; text: string };
+/** German text for a row that is being sent right now. */
+const BUSY_MESSAGE = "Die Nachricht wird gerade gesendet. Versuche es gleich noch einmal.";
+/** German text for a row that left the outbox while the edit was open. */
+const GONE_MESSAGE = "Die Nachricht wurde inzwischen gesendet. Bearbeite sie über das Menü.";
 
 /**
- * Edit mode for the chat composer.
- * - Sent message: queues an edit message `[edit:<id>] <text>` in the outbox. Sending, retries and
- *   offline behaviour are the existing outbox behaviour; the original bubble shows that state.
- * - Outbox row: changes its text in place, so only the final text is ever sent.
+ * Edit mode of the chat composer (ADR-008). A sent message becomes an `edit` event through
+ * `ChatWriter`; a row that is still in the outbox is rewritten in place, so only the final text is
+ * ever sent. The error texts are fixed German strings and never contain the message text.
  */
-export function useMessageEdit(chatId: number) {
+export function useMessageEdit(chatId: number): {
+  target: EditTarget | null;
+  saving: boolean;
+  error: string | undefined;
+  start: (next: EditTarget) => void;
+  cancel: () => void;
+  save: (newText: string) => Promise<boolean>;
+} {
   const [target, setTarget] = useState<EditTarget | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -29,32 +35,34 @@ export function useMessageEdit(chatId: number) {
     setError(undefined);
   }, []);
 
-  /** Saves the new text. Returns true when the edit is stored (locally queued or updated). */
+  /** Saves the new text. True when the edit is stored (queued as an event or rewritten in place). */
   const save = useCallback(
     async (newText: string): Promise<boolean> => {
       if (target === null || !isEditChange(target.text, newText)) return false;
       setSaving(true);
       setError(undefined);
       try {
-        if (target.kind === "sent") {
-          await syncRuntime.enqueueMessage(chatId, buildEditText(target.id, newText));
+        if (target.kind === "event") {
+          await chatWriter.editMessage(chatId, target.target, newText);
         } else {
-          const updated = await syncRuntime.updateOutboxText(
+          const result = await chatWriter.editPendingMessage(
+            chatId,
             target.clientMessageId,
-            newText.trim(),
+            newText,
           );
-          if (!updated) {
-            throw new Error(
-              "Die Nachricht wird gerade gesendet. Bearbeite sie, sobald sie angekommen ist.",
-            );
+          if (result === "busy") {
+            setError(BUSY_MESSAGE);
+            return false;
+          }
+          if (result === "gone") {
+            setError(GONE_MESSAGE);
+            return false;
           }
         }
         setTarget(null);
         return true;
-      } catch (caughtError) {
-        setError(
-          caughtError instanceof Error ? caughtError.message : "Speichern fehlgeschlagen.",
-        );
+      } catch {
+        setError("Speichern fehlgeschlagen.");
         return false;
       } finally {
         setSaving(false);

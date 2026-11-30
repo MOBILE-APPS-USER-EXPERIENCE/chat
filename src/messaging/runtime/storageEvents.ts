@@ -4,16 +4,20 @@ type Listener = () => void;
  * Plain pub/sub for local storage changes. No Expo/React imports: this is consumed by both the
  * scheduler (emitting) and hooks (subscribing) without any framework dependency.
  *
- * `subscribeMessages`/`subscribeOutbox` work even if the matching `emit*` for that chat id was
- * never called before: the per-chat listener set is created lazily on first subscription. It is
- * dropped again once its last listener unsubscribes, so chat ids nobody is watching do not
- * accumulate empty buses forever (a chat that is re-opened later simply gets a fresh bus).
+ * `subscribeMessages`/`subscribeOutbox`/`subscribeChatData` work even if the matching `emit*` for
+ * that chat id was never called before: the per-chat listener set is created lazily on first
+ * subscription. It is dropped again once its last listener unsubscribes, so chat ids nobody is
+ * watching do not accumulate empty buses forever (a chat that is re-opened later simply gets a
+ * fresh bus).
  */
 export class StorageEvents {
   private readonly chatListeners = new Set<Listener>();
   private readonly anyMessageListeners = new Set<Listener>();
   private readonly messageListeners = new Map<number, Set<Listener>>();
   private readonly outboxListeners = new Map<number, Set<Listener>>();
+  private readonly anyChatDataListeners = new Set<Listener>();
+  private readonly chatDataListeners = new Map<number, Set<Listener>>();
+  private readonly accountSettingsListeners = new Set<Listener>();
 
   subscribeChats(listener: Listener): () => void {
     this.chatListeners.add(listener);
@@ -66,5 +70,42 @@ export class StorageEvents {
     const bus = this.outboxListeners.get(chatId);
     if (bus === undefined) return;
     for (const listener of [...bus]) listener();
+  }
+
+  /** Notified by every `emitChatData`, for account-wide views (e.g. search across chats). */
+  subscribeAnyChatData(listener: Listener): () => void {
+    this.anyChatDataListeners.add(listener);
+    return () => {
+      this.anyChatDataListeners.delete(listener);
+    };
+  }
+
+  subscribeChatData(chatId: number, listener: Listener): () => void {
+    const bus = this.chatDataListeners.get(chatId) ?? new Set<Listener>();
+    if (!this.chatDataListeners.has(chatId))
+      this.chatDataListeners.set(chatId, bus);
+    bus.add(listener);
+    return () => {
+      bus.delete(listener);
+      if (bus.size === 0) this.chatDataListeners.delete(chatId);
+    };
+  }
+
+  emitChatData(chatId: number): void {
+    for (const listener of [...this.anyChatDataListeners]) listener();
+    const bus = this.chatDataListeners.get(chatId);
+    if (bus === undefined) return;
+    for (const listener of [...bus]) listener();
+  }
+
+  subscribeAccountSettings(listener: Listener): () => void {
+    this.accountSettingsListeners.add(listener);
+    return () => {
+      this.accountSettingsListeners.delete(listener);
+    };
+  }
+
+  emitAccountSettings(): void {
+    for (const listener of [...this.accountSettingsListeners]) listener();
   }
 }

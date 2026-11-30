@@ -56,9 +56,8 @@ Die Chatliste zeigt Avatarbereich, Namen, Vorschau und Zeit nebeneinander
 (`src/app/(tabs)/index.tsx`). Das Gespräch stellt eigene und fremde Nachrichten
 als voneinander unterscheidbare Blasen dar
 (`src/app/chat/[chatId].tsx`). Der Nachrichten-Composer steht am unteren Rand
-des Bildschirms. Auf dem Web senden Enter und Umschalt+Enter je nach
-Tastenkombination; die Implementierung prüft dies direkt am Textfeld
-(`src/app/chat/[chatId].tsx`).
+des Bildschirms. Im Web sendet Enter, Umschalt+Enter fügt einen Zeilenumbruch
+ein; auf Mobilgeräten fügt Enter einen Zeilenumbruch ein.
 
 Eigene Nachrichten werden rechts, fremde Nachrichten links dargestellt.
 Gruppenartige fremde Nachrichten zeigen den Nicknamen oder den Benutzernamen;
@@ -68,7 +67,7 @@ Absenderpräfix (`src/utils/chat-list-view.ts`).
 Tagestrennungen sind zwischen benachbarten Kalendertagen in der
 Nachrichtenliste eingebaut. Das Datum wird über `toLocaleDateString()` erzeugt
 und als lokale Systemnachricht dargestellt
-(`src/app/chat/[chatId].tsx`, Zeilen 197–220 und 252–284).
+(`src/app/chat/[chatId].tsx`).
 
 
 4. GESTALT
@@ -151,8 +150,10 @@ Chatbildschirms führt zur vorherigen Route
 
 Die Profilansicht zeigt aktuell Nickname, Benutzerkennung und Einladungshash;
 Logout und Accountlöschung sind direkt erreichbar
-(`src/app/(tabs)/profile.tsx`). Tokens werden nicht in der Oberfläche
-angezeigt.
+(`src/app/(tabs)/profile.tsx`). Das Zugangstoken des HS-Servers wird einmalig
+eingegeben (Anmeldebildschirm oder Profil), im SecretStore gespeichert und nach
+dem Speichern nie wieder angezeigt
+(`src/components/auth/access-token-field.tsx`).
 
 Chat- und Einladungsansicht verwenden Namen aus lokalen Profilen und
 Chatmitgliedern, sodass bekannte Anzeigenamen statt technisch stabiler
@@ -223,11 +224,6 @@ L(errorText) = 0.86046150 und L(error) = 0.18982056:
 `(0.86046150 + 0.05) / (0.18982056 + 0.05) = 3.80:1`. Damit ist das Paar
 nicht für normalen kleinen Text am 4,5:1-Niveau nachgewiesen.
 
-Eine weitere bestehende Kombination in `ConfirmDialog` verwendet
-`errorText` #FFEAEA auf `errorBackground` #F8D7DA. Sie hat einen Kontrast von
-1.16:1 im hellen Theme und wird als bestehende Abweichung nicht als WCAG-konform
-bezeichnet.
-
 Farbgebung ersetzt keine Beschriftung. Zustände zeigen zusätzlich Icons,
 Text und Beschriftungen (`src/app/chat/[chatId].tsx`,
 `src/app/(tabs)/profile.tsx`). Eine vollständige WCAG-Konformität wurde nicht
@@ -243,8 +239,9 @@ vorhandene Oberfläche beschrieben:
   für jeden Chat bzw. Gruppe ergänzt.
 - Gruppenumbenennung soll später für alle Mitglieder über unsichtbare
   Systemnachrichten aus einem späteren Envelope-Format umgesetzt werden.
-- Tokens werden in der normalen Oberfläche nicht benötigt; nur ein späteres
-  Admin-Token kann angezeigt werden.
+- Das Zugangstoken des HS-Servers wird einmalig eingegeben (Anmeldebildschirm
+  oder Profil), im SecretStore gespeichert und nach dem Speichern nie wieder
+  angezeigt (`src/components/auth/access-token-field.tsx`).
 - Edit/Delete, Reactions und Attachments werden später ergänzt.
 - Chat-Suche und Filter können später zurückkommen.
 

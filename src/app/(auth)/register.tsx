@@ -1,8 +1,9 @@
 import { AuthField } from "@/components/auth/auth-field";
 import { AuthScreen } from "@/components/auth/auth-screen";
 import { ServerField } from "@/components/auth/server-field";
+import { useAccessTokenState } from "@/hooks/use-access-token-state";
 import { useAuthSubmit } from "@/hooks/use-auth-submit";
-import { session } from "@/session";
+import { session, useSession } from "@/session";
 import type { TamaguiElement } from "@tamagui/web";
 import { useRef, useState } from "react";
 
@@ -14,6 +15,12 @@ export default function RegisterScreen() {
   const passwordRef = useRef<TamaguiElement>(null);
   const nicknameRef = useRef<TamaguiElement>(null);
   const fullnameRef = useRef<TamaguiElement>(null);
+  const sessionState = useSession();
+  const selectedServerId =
+    sessionState.status === "signed_out"
+      ? sessionState.selectedServer?.id ?? null
+      : null;
+  const accessTokenState = useAccessTokenState(selectedServerId);
   const { error, isSubmitting, submit } = useAuthSubmit(
     "Registrierung fehlgeschlagen.",
   );
@@ -39,6 +46,11 @@ export default function RegisterScreen() {
       submitLabel="Konto erstellen"
       isSubmitting={isSubmitting}
       error={error}
+      hint={
+        accessTokenState === "missing"
+          ? "Für diesen Server fehlt das Zugangstoken. Bitte trage es oben ein."
+          : undefined
+      }
       onSubmit={handleRegister}
       switchLabel="Bereits registriert? Zum Login"
       switchHref="/login"
