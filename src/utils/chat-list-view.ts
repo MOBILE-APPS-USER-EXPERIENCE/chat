@@ -2,6 +2,7 @@ import { strictInfoOf } from "../envelope";
 import type { TimelineItem } from "../envelope";
 import type { ChatRow, ProfileRow, RawMessage } from "../storage/types";
 import { formatClock } from "./format-date-times";
+import { forwardDisplayText } from "./forward-text";
 import { displayMessageText } from "./message-text";
 
 /**
@@ -87,7 +88,8 @@ export function previewText(
 }
 
 function plainPreviewBody(message: RawMessage): string {
-  const text = displayMessageText(message).replace(/\s+/g, " ").trim();
+  // ADR-010: never show the forward prefix in a preview.
+  const text = forwardDisplayText(displayMessageText(message)).replace(/\s+/g, " ").trim();
   if (text.length > 0) return text;
   if (message.photoId) return "Foto";
   if (message.fileId) return "Datei";
@@ -106,7 +108,7 @@ export function strictPreview(
   profiles: readonly ProfileRow[],
 ): string {
   if (item === null) return "Noch keine Nachrichten";
-  const body = (item.text ?? "").replace(/\s+/g, " ").trim();
+  const body = forwardDisplayText(item.text).replace(/\s+/g, " ").trim();
   if (body.length === 0) return "Noch keine Nachrichten";
   if (item.author.toLowerCase() === selfUserid.trim().toLowerCase()) return `Du: ${body}`;
   if (isDirect) return body;

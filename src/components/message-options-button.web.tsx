@@ -6,7 +6,7 @@ import MessageReactionPicker from "@/components/message-reaction-picker";
 import { Spacing } from "@/config/layout";
 import type { MessageOptionsButtonProps } from "./message-options-button";
 
-export default function MessageOptionsButton({ messageId, onEditTags, onReply, reactions, onReact, shared, onEdit, onDelete,
+export default function MessageOptionsButton({ messageId, onEditTags, onReply, reactions, onReact, shared, onEdit, onDelete, onForward,
   onToggleQuestion, isQuestion }: MessageOptionsButtonProps) {
   const [open, setOpen] = useState(false);
 
@@ -36,6 +36,12 @@ export default function MessageOptionsButton({ messageId, onEditTags, onReply, r
           setOpen(false);
           onReply();
         }}>Antworten</Button>
+        {onForward && (
+          <Button size="sm" variant="quiet" onPress={() => {
+            setOpen(false);
+            onForward();
+          }}>Weiterleiten</Button>
+        )}
         {onEdit && (
           <Button size="sm" variant="quiet" onPress={() => {
             setOpen(false);

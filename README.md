@@ -97,6 +97,13 @@ vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
   steht oben im Chat, „Alle Fragen (n)“ zeigt alle. Das sind die Envelope-Events
   `question` und `vote` ([ADR-009](docs/adr/adr-009_study-room-questions.md)); sie sind
   **nicht fälschungssicher**, und andere Apps zeigen sie nicht an.
+- Nachrichten weiterleiten (Menü → „Weiterleiten“): an einen oder mehrere eigene Chats,
+  als neue Nachricht über die Outbox. Weitergeleitet wird der aktuelle Text; gelöschte
+  Nachrichten nicht. Diese App zeigt „↪ Weitergeleitet von <Name>“ über einer etwas
+  dunkleren Blase; weitergeleitete Nachrichten kann man nicht bearbeiten. Aus einem
+  privaten Chat in einen öffentlichen fragt die App vorher nach. Client-Konvention
+  `[fwd:<Name>] <Text>` ([ADR-010](docs/adr/adr-010_forward-convention.md)): Der Name ist
+  nur ein Label, und andere Apps zeigen den Präfix als Text.
 
 Nicht implementiert sind in diesem Branch Anhänge/Uploads, QR-Code-Scannen und
 Push-Nachrichten.

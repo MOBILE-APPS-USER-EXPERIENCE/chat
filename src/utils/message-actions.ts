@@ -1,5 +1,6 @@
 import type { TimelineItem } from "../envelope";
 import type { OutboxStatus } from "../storage/types";
+import { isForwardedText } from "./forward-text";
 import { strictTarget } from "./strict-timeline";
 
 /*
@@ -39,11 +40,12 @@ function isChangeable(
 
 /** Only the author may edit, and only a live event message that is not being sent. */
 export function canEditStrictItem(
-  item: Pick<TimelineItem, "kind" | "source" | "eventId" | "deleted" | "author">,
+  item: Pick<TimelineItem, "kind" | "source" | "eventId" | "deleted" | "author"> & { text?: string },
   selfUserid: string,
   pending?: PendingState,
 ): boolean {
-  return isChangeable(item, pending) && sameUser(item.author, selfUserid);
+  // ADR-010: a forwarded message keeps the original text; it can be deleted, not edited.
+  return isChangeable(item, pending) && sameUser(item.author, selfUserid) && !isForwardedText(item.text);
 }
 
 /**

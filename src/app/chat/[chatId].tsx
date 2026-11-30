@@ -42,6 +42,8 @@ import { useProfiles } from "@/hooks/use-profiles";
 import { PendingOutboxError } from "@/messaging/errors";
 import { chatWriter, localData, syncRuntime } from "@/messaging/runtime";
 import { useSession } from "@/session/useSession";
+import { isPrivateChat, setForwardSource } from "@/messaging/forward-message";
+import { canForwardText, forwardDisplayText, isForwardedText, parseForwardText } from "@/utils/forward-text";
 import type { OutboxRow, RawMessage } from "@/storage/types";
 import { chatAccess } from "@/utils/chat-access";
 import { chatDisplayName, chatTitle, describeChatActionError } from "@/utils/chat-actions";
@@ -70,6 +72,7 @@ import { replyPreview, replyText } from "@/utils/message-reply";
 import { displayMessageText } from "@/utils/message-text";
 import { describeOutboxError, describeSendError, failedNonMessageEvents } from "@/utils/strict-outbox";
 import {
+  profileName,
   projectionTagList,
   reactionSummaries,
   strictReplyPreview,
@@ -106,6 +109,7 @@ function Bubble({
   children,
   gestureSurface,
   offset,
+  above,
   ...rest
 }: Readonly<{
   isOwn: boolean;
@@ -114,6 +118,8 @@ function Bubble({
   children: React.ReactNode;
   gestureSurface?: React.ComponentProps<typeof YStack>;
   offset?: number;
+  /** Shown above the bubble, e.g. "↪ Weitergeleitet von …" (ADR-010). */
+  above?: React.ReactNode;
 }> &
   React.ComponentProps<typeof YStack>) {
   return (
@@ -124,6 +130,7 @@ function Bubble({
       mt={isGroupStart ? Spacing.two : Spacing.one}
       items={isOwn ? "flex-end" : "flex-start"}
     >
+      {above}
       <YStack maxW="90%" {...gestureSurface}>
         <YStack gap={Spacing.one} px={Spacing.three} py={Spacing.two} x={offset} {...rest}>
           {children}
@@ -145,6 +152,7 @@ const MessageRow = memo(function MessageRow({
   onReact,
   onReply,
   highlighted,
+  onForward,
 }: Readonly<{
   message: RawMessage;
   isOwn: boolean;
@@ -157,6 +165,8 @@ const MessageRow = memo(function MessageRow({
   onReact: (id: number, emoji: string) => void;
   onReply: (message: RawMessage) => void;
   highlighted: boolean;
+  /** ADR-010: forwards the message; offered only for messages with text. */
+  onForward?: (message: RawMessage) => void;
 }>) {
   const topLeftRadius = !isGroupStart || isOwn ? 8 : 0;
   const topRightRadius = !isGroupStart || !isOwn ? 8 : 0;
@@ -164,9 +174,13 @@ const MessageRow = memo(function MessageRow({
   const reply = useCallback(() => onReply(message), [message, onReply]);
   const gesture = useMessageSwipe(reply, openMenu);
   const menuA11y = useMenuAccessibility(openMenu);
+  const forward = parseForwardText(displayMessageText(message));
 
   return (
     <Bubble
+      above={forward === null ? undefined : (
+        <Text fontSize={11} color="textSecondary">{`↪ Weitergeleitet von ${forward.author}`}</Text>
+      )}
       onLongPress={gesture.onLongPress}
       {...menuA11y}
       gestureSurface={gesture.surface}
@@ -179,7 +193,9 @@ const MessageRow = memo(function MessageRow({
       borderTopRightRadius={topRightRadius}
       borderBottomLeftRadius={8}
       borderBottomRightRadius={8}
-      backgroundColor={isOwn ? "backgroundSelected" : "backgroundElement"}
+      backgroundColor={forward !== null
+        ? (isOwn ? "forwardedBubbleOwn" : "forwardedBubble")
+        : (isOwn ? "backgroundSelected" : "backgroundElement")}
       borderWidth={highlighted ? 2 : 0}
       borderColor="accent"
     >
@@ -188,7 +204,7 @@ const MessageRow = memo(function MessageRow({
           {message.userNick ?? message.userFullname ?? message.userid}
         </Text>
       )}
-      <MessageMarkdown text={displayMessageText(message)} />
+      <MessageMarkdown text={forwardDisplayText(displayMessageText(message))} />
       {reactions.length > 0 && (
         <XStack gap={Spacing.one} flexWrap="wrap">
           {reactions.map(({ emoji, count, mine }) => (
@@ -221,7 +237,8 @@ const MessageRow = memo(function MessageRow({
         {onEditTags && (
           <MessageOptionsButton messageId={message.id} onEditTags={() => onEditTags(message.id)}
             reactions={reactions.map(({ emoji }) => emoji)} onReact={(emoji) => onReact(message.id, emoji)}
-            onReply={reply} shared={false} />
+            onReply={reply} shared={false}
+            onForward={onForward && canForwardText(displayMessageText(message)) ? () => onForward(message) : undefined} />
         )}
         <XStack gap={Spacing.two} items="center" justify="flex-end">
           <Text color="textSecondary" fontSize={11} self="flex-end">
@@ -258,9 +275,12 @@ function PendingRow({
       borderTopRightRadius={isGroupStart ? 0 : 8}
       borderBottomLeftRadius={8}
       borderBottomRightRadius={8}
-      backgroundColor="backgroundSelected"
+      backgroundColor={isForwardedText(row.text) ? "forwardedBubbleOwn" : "backgroundSelected"}
+      above={parseForwardText(row.text) === null ? undefined : (
+        <Text fontSize={11} color="textSecondary">{`↪ Weitergeleitet von ${parseForwardText(row.text)?.author ?? ""}`}</Text>
+      )}
     >
-      <MessageMarkdown text={row.text ?? ""} />
+      <MessageMarkdown text={forwardDisplayText(row.text)} />
 
       <XStack
         gap={Spacing.two}
@@ -303,7 +323,8 @@ function PendingRow({
         </Button>
       )}
       {/* A row that is being sent right now cannot be changed; the outbox reports "busy". */}
-      {!isReadOnly && (row.status === "pending" || row.status === "failed") && (
+      {/* ADR-010: a forwarded message cannot be edited. */}
+      {!isReadOnly && (row.status === "pending" || row.status === "failed") && !isForwardedText(row.text) && (
         <Button
           py={Spacing.one}
           px={Spacing.two}
@@ -587,6 +608,22 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
     cancelEdit();
   }, [cancelEdit]);
 
+  /** ADR-010: remembers the message and opens "Weiterleiten an …". */
+  const openForward = useCallback((author: string, text: string) => {
+    if (chat === null) return;
+    setForwardSource({ sourceChatId: chatId, sourceIsPrivate: isPrivateChat(chat), author, text });
+    router.push("/forward");
+  }, [chat, chatId]);
+  const forwardStrictItem = useCallback(
+    (item: TimelineItem) => openForward(profileName(item.author, profiles), item.text ?? ""),
+    [openForward, profiles],
+  );
+  const forwardForeignMessage = useCallback(
+    (message: RawMessage) =>
+      openForward(message.userNick ?? message.userFullname ?? message.userid, displayMessageText(message)),
+    [openForward],
+  );
+
   const openStrictMenu = useCallback((item: TimelineItem) => {
     setMenu({ kind: "strict", item });
   }, []);
@@ -715,11 +752,13 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           onReact={reactToMessage}
           onReply={startReply}
           highlighted={item.message.id === activeTargetId}
+          onForward={isReadOnly ? undefined : forwardForeignMessage}
         />
       );
     },
     [entries, currentUserId, tagsByMessage, reactionsByMessage, chatData.loading, activeTargetId,
-      reactToMessage, startReply, isReadOnly, openForeignMenu, startPendingEdit, editForeignTags],
+      reactToMessage, startReply, isReadOnly, openForeignMenu, startPendingEdit, editForeignTags,
+      forwardForeignMessage],
   );
 
   const editing = editTarget !== null;
@@ -932,6 +971,7 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           onEdit={startStrictEdit}
           onDelete={startStrictDelete}
           questions={timelineQuestions}
+          onForward={forwardStrictItem}
         />
       ) : (taggedIds !== null ? !taggedResult : loading) ? (
         <YStack flex={1} items="center" justify="center">
@@ -1183,6 +1223,15 @@ function ChatContent({ chatId, accountId, currentUserId, initialTargetId }: Read
           if (menu?.kind === "strict") startStrictReply(menu.item);
           setMenu(null);
         }}>Antworten</Button>
+        {!isReadOnly && (menu?.kind === "strict"
+          ? canForwardText(menu.item.text, menu.item.deleted === true)
+          : menu?.kind === "foreign" && canForwardText(displayMessageText(menu.message))) && (
+          <Button size="sm" variant="quiet" onPress={() => {
+            if (menu?.kind === "strict") forwardStrictItem(menu.item);
+            if (menu?.kind === "foreign") forwardForeignMessage(menu.message);
+            setMenu(null);
+          }}>Weiterleiten</Button>
+        )}
         {/* The native options menu has no own component, so the edit and delete entries live
             here. The web popover renders the same two entries itself. */}
         {menu?.kind === "strict" && canEditStrictItem(menu.item, currentUserId, timeline.pending[menu.item.serverId]) && (

@@ -12,6 +12,8 @@ export type MessageOptionsButtonProps = {
   onEdit?: () => void;
   /** Only set for messages the current user may delete (own messages). */
   onDelete?: () => void;
+  /** ADR-010: set for text messages that can be forwarded. */
+  onForward?: () => void;
   /** Only set for own messages in study rooms (ADR-009). */
   onToggleQuestion?: () => void;
   isQuestion?: boolean;
