@@ -283,4 +283,33 @@ describe("LocalDataService", () => {
       ).rejects.toThrow(/storage/i);
     });
   });
+
+  describe("chat settings", () => {
+    it("round-trips a JSON value and emits chat data for that chat", async () => {
+      await service.writeChatSetting(2, "hidden", { at: 1234 });
+      expect(events.chatData).toEqual([2]);
+      expect(await service.readChatSetting(2, "hidden")).toEqual({ at: 1234 });
+      expect(await service.readChatSetting(1, "hidden")).toBeNull();
+      expect(await storage.chatSettings.get(2, "hidden")).toEqual({
+        value: '{"at":1234}',
+        updatedAt: 5000,
+      });
+    });
+
+    it("returns null for a corrupt value instead of throwing", async () => {
+      await storage.chatSettings.set(1, "hidden", "{not json", 100);
+      await expect(service.readChatSetting(1, "hidden")).resolves.toBeNull();
+    });
+
+    it("hides a chat with the injected time", async () => {
+      await service.hideChat(1);
+      expect(await service.readChatSetting(1, "hidden")).toEqual({ at: 5000 });
+      expect(events.chatData).toEqual([1]);
+    });
+
+    it("rejects an unknown chat and emits nothing", async () => {
+      await expect(service.writeChatSetting(99, "hidden", { at: 1 })).rejects.toThrow();
+      expect(events.chatData).toEqual([]);
+    });
+  });
 });

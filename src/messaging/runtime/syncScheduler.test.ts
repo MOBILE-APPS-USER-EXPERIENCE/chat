@@ -222,6 +222,28 @@ describe("SyncScheduler", () => {
     scheduler.stop();
   });
 
+  test("remembers a left chat on this device so the chat list keeps it", async () => {
+    const { session, scheduler, factory, api, events } = setup(60_000);
+    const storage = await factory.open("acc1");
+    await storage.chats.applySnapshot([snap(5, { visibility: "public" })], Date.now());
+    // After leaving, the server still lists the public chat, but with joined: false.
+    api.chats = [snap(5, { visibility: "public", joined: false, role: "none" })];
+    api.messages.set(5, []);
+    const chatData: number[] = [];
+    events.subscribeChatData(5, () => chatData.push(5));
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush();
+
+    await scheduler.leaveChat(5);
+
+    const row = await scheduler.getAccountStorage()?.chatSettings.get(5, "left");
+    expect(row).not.toBeNull();
+    expect(JSON.parse(row?.value ?? "null")).toEqual({ at: expect.any(Number) });
+    expect(chatData).toContain(5);
+    scheduler.stop();
+  });
+
   test("wires readChatName and enqueueJoined so joining a strict chat enqueues a joined event", async () => {
     const { session, scheduler, factory, api } = setup(60_000);
     const strictName = buildChatName("Strict", { kind: "group", moderation: false });

@@ -89,6 +89,10 @@ export default function RootLayout() {
                   options={{ headerShown: false }}
                 />
                 <Stack.Screen
+                  name="chat-info/[chatId]"
+                  options={{ headerShown: false }}
+                />
+                <Stack.Screen
                   name="exam-phase"
                   options={{ headerShown: false }}
                 />

@@ -13,6 +13,8 @@ export default function Header({
   showBackButton = true,
   action,
   showSeparator = false,
+  onTitlePress,
+  titleLabel,
 }: Readonly<{
   title?: string;
   subtitle?: string;
@@ -20,12 +22,25 @@ export default function Header({
   showBackButton?: boolean;
   action?: ReactNode;
   showSeparator?: boolean;
+  /** Makes the title pressable (e.g. "Chat-Infos öffnen"). Without it the title is plain text. */
+  onTitlePress?: () => void;
+  titleLabel?: string;
 }>) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
 
   const verticalPadding = Spacing.three;
   const paddingTop = insets.top + verticalPadding;
+  const titleBlock = (
+    <YStack flex={1}>
+      <Text fontWeight="600" color="text" fontSize={24}>
+        {title}
+      </Text>
+      {subtitle && (
+        <Text color="text">{subtitle}</Text>
+      )}
+    </YStack>
+  );
 
   return (
     <XStack
@@ -61,14 +76,12 @@ export default function Header({
         <Avatar label={avatar.label} placeholder={avatar.placeholder} mr={Spacing.two} />
       )}
 
-      <YStack flex={1}>
-        <Text fontWeight="600" color="text" fontSize={24}>
-          {title}
-        </Text>
-        {subtitle && (
-          <Text color="text">{subtitle}</Text>
-        )}
-      </YStack>
+      {onTitlePress ? (
+        <Button flex={1} variant="quiet" justify="flex-start" px={0} aria-label={titleLabel}
+          onPress={onTitlePress}>
+          {titleBlock}
+        </Button>
+      ) : titleBlock}
       {action}
     </XStack>
   );
