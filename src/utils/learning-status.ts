@@ -1,5 +1,3 @@
-import type { KeyValueStore } from "../storage/ports";
-
 export const STUDY_PROGRAMS = [
   { value: "SWB", label: "SWB · Softwaretechnik und Medieninformatik" },
   { value: "TIB", label: "TIB · Technische Informatik" },
@@ -79,26 +77,4 @@ export function parseLearningStatus(value: unknown): LearningStatus | null {
     module: candidate.module,
     progress: candidate.progress,
   });
-}
-
-/** One key per account, so several accounts on one device do not overwrite each other. */
-export function learningStatusKey(accountId: string): string {
-  return `learningStatus.${accountId}`;
-}
-
-// TODO: Replace local storage with the server endpoint for the learning status once it exists.
-// The current API (docs/openapi.yaml) has no such endpoint, so the status stays on this device.
-export async function readLearningStatus(
-  kv: KeyValueStore,
-  accountId: string,
-): Promise<LearningStatus | null> {
-  return parseLearningStatus(await kv.getJson<unknown>(learningStatusKey(accountId)));
-}
-
-export async function writeLearningStatus(
-  kv: KeyValueStore,
-  accountId: string,
-  status: LearningStatus,
-): Promise<void> {
-  await kv.setJson(learningStatusKey(accountId), status);
 }

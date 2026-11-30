@@ -43,7 +43,7 @@ class FakeAuthApi implements AuthApi {
     }
 }
 
-function setup() {
+function setup(options: { defaultAccessToken?: (url: string) => string | null } = {}) {
     let counter = 0;
     let time = 5000;
     const registry = new MemoryRegistryRepository({ now: () => 1000, newId: () => `id-${++counter}` });
@@ -56,7 +56,8 @@ function setup() {
     const make = () => new SessionService({
         registry, secrets, kv, authApi,
         setActiveContext: (ctx) => { contexts.push(ctx); },
-        headersForServer: (url) => ({ 'X-Test': url }),
+        buildAccessHeaders: (token): Record<string, string> => (token === null ? {} : { 'X-Test': token }),
+        defaultAccessToken: options.defaultAccessToken,
         now: () => time,
         onAccountRemoved,
         legacyCleanup,
@@ -88,6 +89,7 @@ async function seedActive(t: Ctx) {
     const account = await t.registry.createAccount({ serverId: server.id, userid: 'Alice', userHash: 'h' });
     await t.registry.setActiveAccountId(account.id);
     await t.secrets.set(SecretKeys.token(account.id), 'tok-seed');
+    await t.secrets.set(SecretKeys.accessToken(server.id), 'gate-seed');
     return { server, account };
 }
 
@@ -109,7 +111,7 @@ describe('SessionService.init', () => {
         const session = t.make();
         await session.init();
         expect(session.getState()).toEqual({ status: 'signed_in', account, server, adminUnlocked: false });
-        expect(t.contexts).toEqual([{ baseUrl: 'https://own.example', token: 'tok-seed', headers: { 'X-Test': 'https://own.example' } }]);
+        expect(t.contexts).toEqual([{ baseUrl: 'https://own.example', token: 'tok-seed', headers: { 'X-Test': 'gate-seed' } }]);
         expect(t.authApi.calls).toEqual([]);
     });
 
@@ -179,12 +181,12 @@ describe('SessionService.login', () => {
     it('creates a new account, stores the token, sets the active id and the context; the auth ctx has no token', async () => {
         const { t, state } = await loggedIn();
         const login = t.authApi.callsOf('login')[0];
-        expect(login.ctx).toEqual({ baseUrl: state.server.url, headers: { 'X-Test': state.server.url } });
+        expect(login.ctx).toEqual({ baseUrl: state.server.url, headers: {} });
         expect(login.ctx).not.toHaveProperty('token');
         expect(state.account).toMatchObject({ userid: 'Alice', userHash: 'hash-1', lastLoginAt: 5000, status: 'active' });
         expect(await t.secrets.get(SecretKeys.token(state.account.id))).toBe('tok-1');
         expect(await t.registry.getActiveAccountId()).toBe(state.account.id);
-        expect(t.lastContext()).toEqual({ baseUrl: state.server.url, token: 'tok-1', headers: { 'X-Test': state.server.url } });
+        expect(t.lastContext()).toEqual({ baseUrl: state.server.url, token: 'tok-1', headers: {} });
     });
 
     it('does not set the context before the API call succeeded', async () => {
@@ -447,6 +449,139 @@ describe('SessionService queue', () => {
         expect(bad.status).toBe('rejected');
         expect(good.status).toBe('fulfilled');
         expect(session.getState().status).toBe('signed_in');
+    });
+});
+
+describe('SessionService access token', () => {
+    it('sends the stored header on login and register', async () => {
+        const t = setup();
+        const session = t.make();
+        await session.init();
+        const [server] = await t.registry.listServers();
+        await session.setAccessToken(server.id, 'gate-1');
+        await session.login('Alice', 'pw');
+        expect(t.authApi.callsOf('login')[0].ctx.headers).toEqual({ 'X-Test': 'gate-1' });
+        expect(t.lastContext()).toMatchObject({ headers: { 'X-Test': 'gate-1' } });
+
+        await session.logout();
+        await session.register('Bob', 'pw', 'Bobby', 'Bob Builder');
+        expect(t.authApi.callsOf('register')[0].ctx.headers).toEqual({ 'X-Test': 'gate-1' });
+    });
+
+    it('sends the stored header on restore', async () => {
+        const t = setup();
+        const { server, account } = await seedActive(t);
+        const session = t.make();
+        await session.init();
+        expect(signedIn(session.getState()).account.id).toBe(account.id);
+        expect(t.lastContext()).toMatchObject({ baseUrl: server.url, headers: { 'X-Test': 'gate-seed' } });
+    });
+
+    it('setAccessToken while signed in republishes the context', async () => {
+        const { t, session, state } = await loggedIn();
+        expect(t.lastContext()).toMatchObject({ headers: {} });
+        await session.setAccessToken(state.server.id, '  gate-new  ');
+        expect(await t.secrets.get(SecretKeys.accessToken(state.server.id))).toBe('gate-new');
+        expect(t.lastContext()).toMatchObject({ token: 'tok-1', headers: { 'X-Test': 'gate-new' } });
+        await session.clearAccessToken(state.server.id);
+        expect(await t.secrets.get(SecretKeys.accessToken(state.server.id))).toBeNull();
+        expect(t.lastContext()).toMatchObject({ headers: {} });
+    });
+
+    it('setAccessToken for another server leaves the live context alone', async () => {
+        const { t, session } = await loggedIn();
+        const [, other] = await t.registry.listServers();
+        const before = t.lastContext();
+        await session.setAccessToken(other.id, 'gate-other');
+        expect(t.lastContext()).toBe(before);
+        expect(await t.secrets.get(SecretKeys.accessToken(other.id))).toBe('gate-other');
+    });
+
+    it('reports the state without ever returning the token', async () => {
+        const t = setup();
+        const session = t.make();
+        await session.init();
+        const [hs, backup] = await t.registry.listServers();
+        expect(await session.getAccessTokenState(hs.id)).toBe('missing');
+        expect(await session.getAccessTokenState(backup.id)).toBe('not_required');
+        await session.setAccessToken(hs.id, 'gate-1');
+        expect(await session.getAccessTokenState(hs.id)).toBe('stored');
+        await session.clearAccessToken(hs.id);
+        expect(await session.getAccessTokenState(hs.id)).toBe('missing');
+    });
+
+    it('reports dev_default when only the development prefill exists', async () => {
+        const t = setup({ defaultAccessToken: (url) => (url.includes('hs-esslingen') ? 'dev-gate' : null) });
+        const session = t.make();
+        await session.init();
+        const [hs, backup] = await t.registry.listServers();
+        expect(await session.getAccessTokenState(hs.id)).toBe('dev_default');
+        expect(await session.getAccessTokenState(backup.id)).toBe('not_required');
+        await session.login('Alice', 'pw');
+        expect(t.authApi.callsOf('login')[0].ctx.headers).toEqual({ 'X-Test': 'dev-gate' });
+    });
+
+    it('a stored token wins over the development prefill', async () => {
+        const t = setup({ defaultAccessToken: () => 'dev-gate' });
+        const session = t.make();
+        await session.init();
+        const [hs] = await t.registry.listServers();
+        await session.setAccessToken(hs.id, 'gate-1');
+        expect(await session.getAccessTokenState(hs.id)).toBe('stored');
+        await session.login('Alice', 'pw');
+        expect(t.authApi.callsOf('login')[0].ctx.headers).toEqual({ 'X-Test': 'gate-1' });
+    });
+
+    it('survives logout and deregister', async () => {
+        const { t, session, state } = await loggedIn();
+        await session.setAccessToken(state.server.id, 'gate-1');
+        await session.logout();
+        expect(await t.secrets.get(SecretKeys.accessToken(state.server.id))).toBe('gate-1');
+        await session.login('Alice', 'pw');
+        await session.deregister();
+        expect(await t.secrets.get(SecretKeys.accessToken(state.server.id))).toBe('gate-1');
+        expect(await session.getAccessTokenState(state.server.id)).toBe('stored');
+    });
+
+    it('survives discardAccount', async () => {
+        const { t, session, state } = await loggedIn();
+        await session.setAccessToken(state.server.id, 'gate-1');
+        const other = await t.registry.createAccount({ serverId: state.server.id, userid: 'Other' });
+        await session.discardAccount(other.id);
+        expect(await t.secrets.get(SecretKeys.accessToken(state.server.id))).toBe('gate-1');
+    });
+
+    it.each([
+        ['an empty value', '   '],
+        ['whitespace inside', 'gate 1'],
+        ['a value longer than 200 characters', 'x'.repeat(201)],
+    ])('rejects %s without writing anything', async (_label, value) => {
+        const t = setup();
+        const session = t.make();
+        await session.init();
+        const [server] = await t.registry.listServers();
+        await expect(session.setAccessToken(server.id, value)).rejects.toThrow(Error);
+        expect(await t.secrets.get(SecretKeys.accessToken(server.id))).toBeNull();
+    });
+
+    it('never puts the token into a thrown error message', async () => {
+        const t = setup();
+        const session = t.make();
+        await session.init();
+        const [server] = await t.registry.listServers();
+        const error = await session.setAccessToken(server.id, 'secret gate').catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).not.toContain('secret');
+        expect((error as Error).message).not.toContain('gate');
+    });
+
+    it('throws for an unknown server', async () => {
+        const t = setup();
+        const session = t.make();
+        await session.init();
+        await expect(session.setAccessToken('nope', 'gate-1')).rejects.toThrow('Unknown server');
+        await expect(session.clearAccessToken('nope')).rejects.toThrow('Unknown server');
+        await expect(session.getAccessTokenState('nope')).rejects.toThrow('Unknown server');
     });
 });
 

@@ -28,11 +28,13 @@ export const CHAT_ROLES = [
 ] as const;
 export const MEMBER_ROLES = ["owner", "member", "invited"] as const;
 export const OUTBOX_STATUSES = ["pending", "sending", "failed"] as const;
+export const CLIENT_DATA_ORIGINS = ["event", "local"] as const;
 
 export type ChatVisibility = (typeof CHAT_VISIBILITIES)[number];
 export type ChatRole = (typeof CHAT_ROLES)[number];
 export type MemberRole = (typeof MEMBER_ROLES)[number];
 export type OutboxStatus = (typeof OUTBOX_STATUSES)[number];
+export type ClientDataOrigin = (typeof CLIENT_DATA_ORIGINS)[number];
 
 function inList(column: string, values: readonly string[]): string {
   return `${column} in (${values.map((value) => `'${value}'`).join(", ")})`;
@@ -52,6 +54,13 @@ export const chats = sqliteTable(
     ownerUserid: text("owner_userid"),
     firstSeenAt: integer("first_seen_at").notNull(),
     missingSince: integer("missing_since"),
+    goneAt: integer("gone_at"),
+    // Detected owner upgrade (envelope chat.upgrade). Plain text on purpose: a table-level
+    // CHECK on an existing table can make drizzle-kit emit a table recreation, which with
+    // foreign keys ON inside the migrator transaction could cascade-delete child rows.
+    strictFromId: integer("strict_from_id"),
+    strictKind: text("strict_kind"),
+    strictModeration: integer("strict_moderation", { mode: "boolean" }),
     syncedAt: integer("synced_at").notNull(),
     polledUpTo: integer("polled_up_to").notNull().default(0),
     lastPolledAt: integer("last_polled_at"),
@@ -140,5 +149,111 @@ export const outbox = sqliteTable(
     check("outbox_status_check", sql.raw(inList("status", OUTBOX_STATUSES))),
     // Mirrors the `(status, next_retry_at)` index from docs/db-model.dbml; used by listDue().
     index("outbox_status_next_retry_idx").on(table.status, table.nextRetryAt),
+  ],
+);
+
+/**
+ * Scalar per-account settings (ADR-006 class B/C). `value` is a JSON string; the key set is
+ * declared in `src/storage/settingsRegistry.ts`.
+ */
+export const accountSettings = sqliteTable("account_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+/** Scalar per-chat settings. Cascades with the chat. */
+export const chatSettings = sqliteTable(
+  "chat_settings",
+  {
+    chatId: integer("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    value: text("value").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.chatId, table.key] })],
+);
+
+/**
+ * One row per ACTIVE tag of a message. `target` is a message reference (event id or
+ * `m<serverId>`), never an integer message id: the table references `chats`, not
+ * `raw_messages`, because `resetChat` deletes and re-inserts messages.
+ */
+export const messageTags = sqliteTable(
+  "message_tags",
+  {
+    chatId: integer("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    target: text("target").notNull(),
+    tagKey: text("tag_key").notNull(),
+    display: text("display").notNull(),
+    origin: text("origin", { enum: CLIENT_DATA_ORIGINS })
+      .notNull()
+      .default("local"),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.chatId, table.target, table.tagKey] }),
+    index("message_tags_chat_tag_idx").on(table.chatId, table.tagKey),
+    check(
+      "message_tags_origin_check",
+      sql.raw(inList("origin", CLIENT_DATA_ORIGINS)),
+    ),
+  ],
+);
+
+/**
+ * Per-chat projection state of a strict chat (ADR-006 class A, ADR-007). One row per chat.
+ *
+ * The projection service writes this row LAST, after the tag and reaction tables: a missing or
+ * stale row therefore means "the tables may be incomplete, rebuild again". `version` is the
+ * `PROJECTION_VERSION` of the code that wrote it, so a code change can force a rebuild.
+ *
+ * The summary columns are nullable because a chat can have no visible message yet.
+ */
+export const chatProjection = sqliteTable("chat_projection", {
+  chatId: integer("chat_id")
+    .primaryKey()
+    .references(() => chats.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  /** Highest server message id that was projected. */
+  upToId: integer("up_to_id").notNull(),
+  /** Stable key of the member list the projection was built from. */
+  membersKey: text("members_key").notNull(),
+  displayName: text("display_name"),
+  lastVisibleId: integer("last_visible_id"),
+  /** Clipped to 200 UTF-16 units without splitting a surrogate pair. */
+  lastText: text("last_text"),
+  lastAuthor: text("last_author"),
+  lastTime: integer("last_time"),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+/** One row per ACTIVE reaction. `userid` is stored lowercase. */
+export const messageReactions = sqliteTable(
+  "message_reactions",
+  {
+    chatId: integer("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    target: text("target").notNull(),
+    userid: text("userid").notNull(),
+    emoji: text("emoji").notNull(),
+    origin: text("origin", { enum: CLIENT_DATA_ORIGINS })
+      .notNull()
+      .default("local"),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.chatId, table.target, table.userid, table.emoji],
+    }),
+    check(
+      "message_reactions_origin_check",
+      sql.raw(inList("origin", CLIENT_DATA_ORIGINS)),
+    ),
   ],
 );

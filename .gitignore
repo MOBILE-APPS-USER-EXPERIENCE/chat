@@ -37,8 +37,19 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
+# probe output
+probe-report.*.json
+
 example
 
 # generated native folders
 /ios
 /android
+
+scripts/
+copy.sh
+*flatten.sh
+git-diff.txt
+git-log.txt
+greps.txt
+merge-diff*.txt

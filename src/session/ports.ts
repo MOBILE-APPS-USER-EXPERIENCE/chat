@@ -8,6 +8,15 @@ export interface AuthApi {          // satisfied by an adapter over src/api/auth
     deregister(ctx: ApiContext): Promise<void>;
 }
 
+/**
+ * Whether a server gate token is available. The value itself never leaves the session layer.
+ * - `stored`: the user entered it, it lives in the SecretStore
+ * - `dev_default`: only the development prefill from `.env.development.local` is present
+ * - `missing`: the server needs one and there is none
+ * - `not_required`: the server has no gate
+ */
+export type AccessTokenState = 'stored' | 'dev_default' | 'missing' | 'not_required';
+
 export type SessionState =
     | { status: 'initializing' }
     | { status: 'signed_out'; selectedServer: ServerEntry | null }

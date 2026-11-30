@@ -19,6 +19,11 @@ function fakeStorage(tag: string): AccountStorage {
         profiles: null as never,
         messages: null as never,
         outbox: null as never,
+        accountSettings: null as never,
+        chatSettings: null as never,
+        messageTags: null as never,
+        messageReactions: null as never,
+        chatProjections: null as never,
         close: async () => undefined,
         ...({ tag } as Record<string, unknown>),
     } as AccountStorage;

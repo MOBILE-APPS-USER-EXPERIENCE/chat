@@ -23,6 +23,48 @@ export class InvalidTokenError extends Error {
     }
 }
 
+/** Access was denied with an invalid/non-JSON 403 response or the shared gate is blocked. */
+export class AccessDeniedError extends Error {
+    constructor(message = 'Access denied') {
+        super(message);
+        this.name = 'AccessDeniedError';
+    }
+}
+
+/**
+ * The server did not keep the strict chat name header after `createchat` (ADR-007 section 3).
+ * The chat was deleted again, so the caller must not treat the creation as successful.
+ */
+export class StrictHeaderLostError extends Error {
+    constructor(message = 'Strict chat header lost') {
+        super(message);
+        this.name = 'StrictHeaderLostError';
+    }
+}
+
+/**
+ * Leaving a strict chat was refused because the outbox still holds rows for it (ADR-007
+ * section 5). Sending `left` before those rows would close the membership interval too early,
+ * so the user has to send or discard them first.
+ */
+export class PendingOutboxError extends Error {
+    constructor(message = 'Outbox still has rows for this chat') {
+        super(message);
+        this.name = 'PendingOutboxError';
+    }
+}
+
+/**
+ * Turning a chat into a strict chat was refused (ADR-007 section 3). `reason` is the blocker
+ * from `upgradeBlocker`; the message never contains chat data.
+ */
+export class UpgradeNotAllowedError extends Error {
+    constructor(readonly reason: string) {
+        super(`Chat cannot be upgraded: ${reason}`);
+        this.name = 'UpgradeNotAllowedError';
+    }
+}
+
 /** Server data failed validation. The message names the field only, never the data. */
 export class InvalidServerDataError extends Error {
     constructor(message = 'Invalid server data') {

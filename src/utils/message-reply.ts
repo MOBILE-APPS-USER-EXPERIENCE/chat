@@ -1,4 +1,5 @@
 import type { RawMessage } from "@/storage/types";
+import { displayMessageText } from "@/utils/message-text";
 
 export const SWIPE_START = 10;
 export const SWIPE_REPLY = 56;
@@ -15,7 +16,7 @@ export function replyPreview(message: RawMessage, selfUserid: string) {
   const author = message.userid === selfUserid
     ? "Du"
     : message.userNick?.trim() || message.userFullname?.trim() || message.userid;
-  const text = message.text?.replace(/\s+/g, " ").trim()
+  const text = displayMessageText(message).replace(/\s+/g, " ").trim()
     || (message.photoId ? "Foto" : message.fileId ? "Datei" : "Nachricht");
   return { author, text: text.length > 220 ? `${text.slice(0, 219)}…` : text };
 }
