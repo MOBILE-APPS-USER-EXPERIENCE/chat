@@ -529,7 +529,7 @@ function ChatContent({
   currentUserId: string;
   initialTargetId: number | null;
 }>) {
-  const { chat } = useChat(chatId);
+  const { chat, loading: chatLoading } = useChat(chatId);
   const { background } = useProfileImages(accountId);
   const { font } = useAppearance();
   const { upgrading } = useChatUpgrade(chatId);
@@ -562,7 +562,9 @@ function ChatContent({
   });
   const outbox = useOutbox(chatId);
   const timeline = useChatTimeline(chatId, currentUserId, outbox.pending);
-  const strict = timeline.strict;
+
+  const strict =
+    timeline.strict || (chat !== null && strictInfoOf(chat) !== null);
   // ADR-009: questions and upvotes only in study rooms, and only as events of a strict chat.
   const isStudyRoom =
     strict && chat !== null && parseStudyRoomName(chatTitle(chat)) !== null;
@@ -1306,6 +1308,10 @@ function ChatContent({
                 questions={timelineQuestions}
                 onForward={forwardStrictItem}
               />
+            ) : chatLoading || (chat === null && timeline.loading) ? (
+              <YStack flex={1} items="center" justify="center">
+                <Spinner size="large" color="accent" />
+              </YStack>
             ) : (taggedIds !== null ? !taggedResult : loading) ? (
               <YStack flex={1} items="center" justify="center">
                 <Spinner size="large" color="accent" />

@@ -71,6 +71,7 @@ export function useChatTimeline(
         return;
       }
       const id = ++requestId.current;
+      let readStage = "chat";
       void storage.chats
         .get(chatId)
         .then(async (chat) => {
@@ -81,6 +82,7 @@ export function useChatTimeline(
             return;
           }
           strictChat = true;
+          readStage = "members/messages";
           const [members, rows] = await Promise.all([
             storage.chats.listMembers(chatId),
             storage.messages.listAll(chatId),
@@ -94,9 +96,15 @@ export function useChatTimeline(
             error: false,
           }));
         })
-        .catch(() => {
+        .catch((caughtError: unknown) => {
           // Keeps the previous projection on a read error; the next event or retry tries again.
           if (!cancelled && id === requestId.current) {
+            if (__DEV__) {
+              console.warn(
+                `Loading strict chat ${chatId} failed during ${readStage}.`,
+                caughtError,
+              );
+            }
             setState((previous) => ({ ...previous, loading: false, error: true }));
           }
         });
