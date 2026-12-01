@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
-import { Adapt, Button, Dialog, Sheet, Text, XStack, YStack } from 'tamagui';
+import { Adapt, Dialog, Sheet, Text, XStack, YStack } from 'tamagui';
+import { Button } from '@/components/controls';
 
 import { Spacing } from '@/config/layout';
+import { useAppearance } from '@/hooks/use-appearance';
 import { triggerPrimaryButtonHaptic } from '@/utils/primary-button-haptic';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -27,6 +29,7 @@ function ConfirmDialog({
     children?: ReactNode;
 }>) {
     const insets = useSafeAreaInsets();
+    const { settings } = useAppearance();
     return (
         <Dialog open={visible} onOpenChange={(open) => !open && onCancel()} modal>
             <Dialog.Portal>
@@ -39,6 +42,7 @@ function ConfirmDialog({
                     elevate
                     key="content"
                     backgroundColor="background"
+                    rounded={settings.surfaces.cardRadius}
                     gap={8}
                     p={24}
                     w="90%"
@@ -58,7 +62,7 @@ function ConfirmDialog({
                 <Sheet modal dismissOnSnapToBottom snapPointsMode="fit">
                     <Sheet.Overlay backgroundColor="rgba(0, 0, 0, 0.5)" />
                     <Sheet.Container pb={insets.bottom + Spacing.four} px={Spacing.four} pt={Spacing.four}>
-                        <Sheet.Background backgroundColor="background" />
+                        <Sheet.Background backgroundColor="background" rounded={settings.surfaces.cardRadius} />
                         <Sheet.ScrollView>
                             <Adapt.Contents />
                         </Sheet.ScrollView>

@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { Button, Input, Label, Spinner, Text, XStack, YStack } from "tamagui";
+import { Label, Spinner, Text, XStack, YStack } from "tamagui";
+import { Button, Input } from "@/components/controls";
 
 import Header from "@/components/header";
 import OptionSelect from "@/components/option-select";

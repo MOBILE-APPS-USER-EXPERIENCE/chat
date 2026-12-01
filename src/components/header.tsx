@@ -1,8 +1,10 @@
 import { Spacing } from "@/config/layout";
+import { useAppearance } from "@/hooks/use-appearance";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Button, Text, XStack, YStack } from "tamagui";
+import { Text, XStack, YStack } from "tamagui";
+import { Button } from "@/components/controls";
 import Avatar, { AvatarProps } from "./avatar";
 import { ChevronLeft } from "./icons";
 
@@ -28,16 +30,17 @@ export default function Header({
 }>) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { font } = useAppearance();
 
   const verticalPadding = Spacing.three;
   const paddingTop = insets.top + verticalPadding;
   const titleBlock = (
     <YStack flex={1}>
-      <Text fontWeight="600" color="text" fontSize={24}>
+      <Text fontWeight="600" color="text" fontSize={font(24)}>
         {title}
       </Text>
       {subtitle && (
-        <Text color="text">{subtitle}</Text>
+        <Text color="text" fontSize={font(14)}>{subtitle}</Text>
       )}
     </YStack>
   );
@@ -73,7 +76,7 @@ export default function Header({
       )}
 
       {avatar && (
-        <Avatar label={avatar.label} placeholder={avatar.placeholder} mr={Spacing.two} />
+        <Avatar label={avatar.label} placeholder={avatar.placeholder} image={avatar.image} mr={Spacing.two} />
       )}
 
       {onTitlePress ? (

@@ -1,4 +1,5 @@
 import { Spacing } from "@/config/layout";
+import { useAppearance } from "@/hooks/use-appearance";
 import { Tabs } from "expo-router";
 import { useTheme } from "tamagui";
 import { Compass, Mail, MessagesCircle, User } from "../../components/icons";
@@ -6,6 +7,7 @@ import { useInvitations } from "../../hooks/use-chat-lists";
 
 export default function TabsLayout() {
   const theme = useTheme();
+  const { font } = useAppearance();
   const { invitations } = useInvitations();
 
   return (
@@ -14,6 +16,7 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: theme.accent.val,
         tabBarInactiveTintColor: theme.textSecondary.val,
+        tabBarLabelStyle: { fontSize: font(12) },
         tabBarStyle: {
           backgroundColor: theme.background.val,
           borderColor: theme.textSecondary.val,

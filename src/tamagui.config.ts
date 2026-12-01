@@ -1,6 +1,7 @@
 import { defaultConfig } from "@tamagui/config/v6";
 import { createFont, createTamagui, isWeb } from "tamagui";
 import { animations } from "./config/animations";
+import { brandColors } from "./utils/appearance";
 
 const systemFont = createFont({
   ...defaultConfig.fonts.body,
@@ -18,37 +19,11 @@ const monoFont = createFont({
 const brandThemes = {
   light: {
     ...defaultConfig.themes.light,
-    text: "#193058",
-    accent: "#b6163d",
-    accentContrast: "#ffffff",
-    background: "#ffffff",
-    backgroundElement: "#eaf2fa",
-    backgroundSelected: "#b4d3ed",
-    textSecondary: "#60646C",
-    backgroundSecondary: "#ecf3fa",
-    // ADR-010: forwarded messages, slightly darker than the normal bubbles.
-    forwardedBubble: "#d4e3f1",
-    forwardedBubbleOwn: "#9cc3e3",
-    error: "#d64545",
-    errorBackground: "#f8d7da",
-    errorText: "#ffeaea",
+    ...brandColors.light,
   },
   dark: {
     ...defaultConfig.themes.dark,
-    text: "#eaf2fa",
-    accent: "#b6163d",
-    accentContrast: "#ffffff",
-    background: "#193058",
-    backgroundElement: "#005b94",
-    backgroundSelected: "#4e8db9",
-    textSecondary: "#bdc8d4",
-    backgroundSecondary: "#203c6e",
-    // ADR-010: forwarded messages, slightly darker than the normal bubbles.
-    forwardedBubble: "#004a7a",
-    forwardedBubbleOwn: "#3f789f",
-    error: "#d64545",
-    errorBackground: "#642127",
-    errorText: "#ffeaea",
+    ...brandColors.dark,
   },
 };
 

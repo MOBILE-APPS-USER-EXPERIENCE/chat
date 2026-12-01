@@ -1,7 +1,8 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { FlatList } from "react-native";
-import { Button, Separator, Spinner, Text, XStack, YStack } from "tamagui";
+import { Separator, Spinner, Text, XStack, YStack } from "tamagui";
+import { Button } from "@/components/controls";
 
 import ConfirmDialog from "@/components/confirm-dialog";
 import Header from "@/components/header";

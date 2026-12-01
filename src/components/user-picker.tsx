@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FlatList } from "react-native";
-import { Button, Input, Text, XStack, YStack } from "tamagui";
+import { Text, XStack, YStack } from "tamagui";
+import { Button, Input } from "@/components/controls";
 
 import { Spacing } from "@/config/layout";
 import type { ProfileRow } from "@/storage/types";

@@ -1,4 +1,5 @@
-import { Button, Text, XStack, YStack } from "tamagui";
+import { Text, XStack, YStack } from "tamagui";
+import { Button } from "@/components/controls";
 
 import { Spacing } from "@/config/layout";
 

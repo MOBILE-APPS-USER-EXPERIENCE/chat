@@ -125,7 +125,7 @@ Expo ships breaking changes every SDK release. Before touching an Expo/EAS/React
   Do not mix in the old `alignItems` / `justifyContent`.
 - No `StyleSheet.create`, no inline `style={{}}`, no RN `View`/`Text`/`TextInput`/`Pressable`.
   Allowed: `FlatList`/`FlashList`, navigation primitives, `KeyboardAvoidingView`.
-- No new "themed-*" wrapper components.
+- No new "themed-\*" wrapper components.
 - No `Platform.OS` checks and no `.ios`/`.android` files, except `expo-haptics` calls and
   `use-color-scheme.web.ts`.
 - Exception: `isWeb from tamagui` is allowed for (1) Enter-to-send in the chat composer,
@@ -146,6 +146,8 @@ sub-groups, write-protected (broadcast) chats, or push. Backlog items for these 
   without an ADR. Events are conventions, never enforced.
 - Reference the issue number in your summary and commit message.
 - Real push notifications are not possible with this API. Do not add push libraries.
+- If a new feature needs additional metadate it should always be added through extension
+  of the existing envelope and document properly.
 
 ## Client data (read before storing anything locally)
 

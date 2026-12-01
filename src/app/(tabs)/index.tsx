@@ -1,33 +1,43 @@
+import { Button } from "@/components/controls";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { FlatList } from "react-native";
-import { Button, isWeb, Spinner, Text, XStack, YStack } from "tamagui";
+import { isWeb, Spinner, Text, XStack, YStack } from "tamagui";
 
 import Avatar from "@/components/avatar";
+import {
+  ChatMembershipConfirm,
+  ChatMembershipStatus,
+} from "@/components/chat-membership-dialogs";
+import ChatRowActions from "@/components/chat-row-actions";
 import ExamPhaseCard from "@/components/exam-phase-card";
 import Header from "@/components/header";
-import { MessageSearchInput, MessageSearchResults } from "@/components/message-search";
 import { Plus } from "@/components/icons";
+import {
+  MessageSearchInput,
+  MessageSearchResults,
+} from "@/components/message-search";
 import { config } from "@/config/config";
 import { Spacing } from "@/config/layout";
 import { strictInfoOf } from "@/envelope";
-import { useChatMembers } from "@/hooks/use-chat-members";
 import { useAccessTokenState } from "@/hooks/use-access-token-state";
+import { useAppearance } from "@/hooks/use-appearance";
+import { useChatMarks } from "@/hooks/use-chat-marks";
+import { useChatMembers } from "@/hooks/use-chat-members";
+import {
+  useChatMembership,
+  type ChatMembership,
+} from "@/hooks/use-chat-membership";
 import { useChatPreviews } from "@/hooks/use-chat-previews";
 import { useChats } from "@/hooks/use-chats";
+import { useNotice } from "@/hooks/use-notice";
 import { useNow } from "@/hooks/use-now";
 import { useProfiles } from "@/hooks/use-profiles";
 import { useSyncStatus } from "@/hooks/use-sync-status";
 import { useSession } from "@/session";
 import type { ChatRow, RawMessage } from "@/storage/types";
-import { ChatMembershipConfirm, ChatMembershipStatus } from "@/components/chat-membership-dialogs";
-import ChatRowActions from "@/components/chat-row-actions";
-import { useChatMembership, type ChatMembership } from "@/hooks/use-chat-membership";
-import { useChatMarks } from "@/hooks/use-chat-marks";
-import { useNotice } from "@/hooks/use-notice";
-import { chatDisplayName } from "@/utils/chat-actions";
-import { showInChatList } from "@/utils/chat-permissions";
 import { chatAccess } from "@/utils/chat-access";
+import { chatDisplayName } from "@/utils/chat-actions";
 import {
   chatActivityTime,
   chatListName,
@@ -37,6 +47,7 @@ import {
   strictPreview,
   type StrictChatPreview,
 } from "@/utils/chat-list-view";
+import { showInChatList } from "@/utils/chat-permissions";
 
 function ChatListItem({
   chat,
@@ -60,6 +71,7 @@ function ChatListItem({
   membership: ChatMembership;
 }>) {
   const { members } = useChatMembers(chat.id, chat.directchat);
+  const { font } = useAppearance();
   const strict = strictInfoOf(chat) !== null;
   const displayName = chatListName(
     strict,
@@ -82,64 +94,79 @@ function ChatListItem({
     ? chatActivityTime(chat, latest, strictChatPreview ?? null)
     : chatActivityTime(chat, latest);
   const preview = strict
-    ? strictPreview(strictChatPreview ?? null, selfUserid, chat.directchat, profiles)
+    ? strictPreview(
+        strictChatPreview ?? null,
+        selfUserid,
+        chat.directchat,
+        profiles,
+      )
     : latest
-      ? previewText(latest, selfUserid, chat.directchat) || "Noch keine Nachrichten"
+      ? previewText(latest, selfUserid, chat.directchat) ||
+        "Noch keine Nachrichten"
       : "Noch keine Nachrichten";
   return (
-    <ChatRowActions chat={chat} name={displayName} open={open} onOpenChange={onOpenChange}
-      membership={membership}>
-    <Button
-      variant={"quiet"}
-      justify="flex-start"
-      onPress={() =>
-        router.push({
-          pathname: "/chat/[chatId]",
-          params: { chatId: String(chat.id) },
-        })
+    <ChatRowActions
+      chat={chat}
+      name={displayName}
+      open={open}
+      onOpenChange={onOpenChange}
+      membership={membership}
+      meta={
+        <Text color="textSecondary" fontSize={font(12)}>
+          {formatChatListTime(time, nowMs)}
+        </Text>
       }
-      backgroundColor={"hover:backgroundSelected press:backgroundSelected"}
     >
-      <XStack
-        flex={1}
-        gap={Spacing.two}
-        items="center"
+      <Button
+        variant={"quiet"}
         justify="flex-start"
-        w="100%"
+        onPress={() =>
+          router.push({
+            pathname: "/chat/[chatId]",
+            params: { chatId: String(chat.id) },
+          })
+        }
+        py={0}
       >
-        <Avatar
-          label={`Avatar für ${displayName}`}
-          placeholder={displayName[0]?.toUpperCase() ?? "A"}
-          mr={Spacing.two}
-        />
-        <YStack items="flex-start" gap={Spacing.two} flex={1} w="100%">
-          <XStack items="center" w="100%" justify="space-between">
-            <Text fontWeight="600" color="text" fontSize={16}>
+        <XStack
+          flex={1}
+          gap={Spacing.two}
+          items="center"
+          justify="flex-start"
+          w="100%"
+        >
+          <Avatar
+            label={`Avatar für ${displayName}`}
+            placeholder={displayName[0]?.toUpperCase() ?? "A"}
+            mr={Spacing.two}
+          />
+          <YStack items="flex-start" gap={Spacing.two} flex={1} w="100%">
+            <Text
+              fontWeight="600"
+              color="text"
+              fontSize={font(16)}
+              numberOfLines={1}
+            >
               {displayName}
             </Text>
 
-            <Text color="textSecondary" fontSize={12}>
-              {formatChatListTime(time, nowMs)}
-            </Text>
-          </XStack>
+            {accessLabel !== null && (
+              <Text color="textSecondary" fontSize={font(12)} numberOfLines={1}>
+                {accessLabel}
+              </Text>
+            )}
 
-          {accessLabel !== null && (
-            <Text color="textSecondary" fontSize={12}>
-              {accessLabel}
+            <Text
+              fontWeight="400"
+              color="textSecondary"
+              fontSize={font(14)}
+              numberOfLines={1}
+            >
+              {preview}
             </Text>
-          )}
-
-          <Text
-            fontWeight="400"
-            color="textSecondary"
-            fontSize={14}
-            numberOfLines={1}
-          >
-            {preview}
-          </Text>
-        </YStack>
-      </XStack>
-    </Button>
+          </YStack>
+        </XStack>
+      </Button>
     </ChatRowActions>
   );
 }
@@ -179,40 +206,42 @@ function ChatListBody({
   }
   return (
     <>
-    <ChatMembershipStatus membership={membership} showOffline={false} />
-    <FlatList
-      data={chats}
-      keyExtractor={(chat) => String(chat.id)}
-      renderItem={({ item }) => (
-        <ChatListItem
-          chat={item}
-          profiles={profiles}
-          selfUserid={selfUserid}
-          latest={latestByChat[item.id]}
-          strictChatPreview={strictPreviewByChat[item.id]}
-          nowMs={nowMs}
-          open={openRowId === item.id}
-          onOpenChange={setOpenRowId}
-          membership={membership}
-        />
-      )}
-    />
-    <ChatMembershipConfirm membership={membership} />
+      <ChatMembershipStatus membership={membership} showOffline={false} />
+      <FlatList
+        data={chats}
+        keyExtractor={(chat) => String(chat.id)}
+        renderItem={({ item }) => (
+          <ChatListItem
+            chat={item}
+            profiles={profiles}
+            selfUserid={selfUserid}
+            latest={latestByChat[item.id]}
+            strictChatPreview={strictPreviewByChat[item.id]}
+            nowMs={nowMs}
+            open={openRowId === item.id}
+            onOpenChange={setOpenRowId}
+            membership={membership}
+          />
+        )}
+      />
+      <ChatMembershipConfirm membership={membership} />
     </>
   );
 }
 
 function NewChatButton() {
-  return <Button
-    circular
-    size="lg"
-    aria-label="Neuer Chat"
-    onPress={() => router.push("/new-chat")}
-    backgroundColor="accent"
-    color="accentContrast"
-  >
-    <Plus color="accentContrast" />
-  </Button>
+  return (
+    <Button
+      circular
+      size="lg"
+      aria-label="Neuer Chat"
+      onPress={() => router.push("/new-chat")}
+      backgroundColor="accent"
+      color="accentContrast"
+    >
+      <Plus color="accentContrast" />
+    </Button>
+  );
 }
 
 export default function Index() {
@@ -230,25 +259,50 @@ export default function Index() {
     session.status === "signed_in" ? session.server.id : null,
   );
   const leftChats = useChatMarks(
-    useMemo(() => allChats.filter((chat) => !chat.joined).map((chat) => chat.id), [allChats]),
+    useMemo(
+      () => allChats.filter((chat) => !chat.joined).map((chat) => chat.id),
+      [allChats],
+    ),
     "left",
   );
   const chats = useMemo(
     () => allChats.filter((chat) => chat.joined || leftChats.has(chat.id)),
     [allChats, leftChats],
   );
-  const hiddenChats = useChatMarks(useMemo(() => chats.map((chat) => chat.id), [chats]), "hidden");
+  const hiddenChats = useChatMarks(
+    useMemo(() => chats.map((chat) => chat.id), [chats]),
+    "hidden",
+  );
   const sortedChats = useMemo(
     // "Chat löschen" hides a chat on this device until a newer message arrives.
-    () => sortChatsByActivity(chats, previews.latestByChat, previews.strictPreviewByChat)
-      .filter((chat) => showInChatList(
-        chat,
-        { left: leftChats.get(chat.id) ?? null, hidden: hiddenChats.get(chat.id) ?? null },
-        strictInfoOf(chat) !== null
-          ? chatActivityTime(chat, previews.latestByChat[chat.id], previews.strictPreviewByChat[chat.id] ?? null)
-          : chatActivityTime(chat, previews.latestByChat[chat.id]),
-      )),
-    [chats, previews.latestByChat, previews.strictPreviewByChat, leftChats, hiddenChats],
+    () =>
+      sortChatsByActivity(
+        chats,
+        previews.latestByChat,
+        previews.strictPreviewByChat,
+      ).filter((chat) =>
+        showInChatList(
+          chat,
+          {
+            left: leftChats.get(chat.id) ?? null,
+            hidden: hiddenChats.get(chat.id) ?? null,
+          },
+          strictInfoOf(chat) !== null
+            ? chatActivityTime(
+                chat,
+                previews.latestByChat[chat.id],
+                previews.strictPreviewByChat[chat.id] ?? null,
+              )
+            : chatActivityTime(chat, previews.latestByChat[chat.id]),
+        ),
+      ),
+    [
+      chats,
+      previews.latestByChat,
+      previews.strictPreviewByChat,
+      leftChats,
+      hiddenChats,
+    ],
   );
   const nowMs = useNow(60_000);
 
@@ -257,14 +311,10 @@ export default function Index() {
       <Header
         title={config.appName}
         showBackButton={false}
-        action={
-          isWeb ? (
-            <NewChatButton />
-          ) : undefined
-        }
+        action={isWeb ? <NewChatButton /> : undefined}
       />
 
-      <YStack flex={1} gap={Spacing.two} pt={Spacing.two}>
+      <YStack flex={1} gap={Spacing.two} pt={Spacing.two} px={Spacing.three}>
         {syncStatus.status === "access_denied" && (
           <Text color="error">
             {accessTokenState === "missing"
@@ -272,15 +322,36 @@ export default function Index() {
               : "Zugriff verweigert (Zugangstoken oder Anfragelimit). Die App versucht es später erneut."}
           </Text>
         )}
-        {notice && <Text color="textSecondary" px={Spacing.four} aria-live="polite">{notice}</Text>}
+        {notice && (
+          <Text color="textSecondary" px={Spacing.four} aria-live="polite">
+            {notice}
+          </Text>
+        )}
         <MessageSearchInput value={searchQuery} onChange={setSearchQuery} />
         {searchQuery.trim() ? (
-          <MessageSearchResults accountId={session.status === "signed_in" ? session.account.id : undefined}
-            query={searchQuery} profiles={profiles} selfUserid={selfUserid}
-            onSelectChat={(chat) => router.push({ pathname: "/chat/[chatId]", params: { chatId: String(chat.id) } })}
+          <MessageSearchResults
+            accountId={
+              session.status === "signed_in" ? session.account.id : undefined
+            }
+            query={searchQuery}
+            profiles={profiles}
+            selfUserid={selfUserid}
+            onSelectChat={(chat) =>
+              router.push({
+                pathname: "/chat/[chatId]",
+                params: { chatId: String(chat.id) },
+              })
+            }
             onSelect={({ chat, message }) => {
-              router.push({ pathname: "/chat/[chatId]", params: { chatId: String(chat.id), messageId: String(message.id) } });
-            }} />
+              router.push({
+                pathname: "/chat/[chatId]",
+                params: {
+                  chatId: String(chat.id),
+                  messageId: String(message.id),
+                },
+              });
+            }}
+          />
         ) : (
           <>
             <ExamPhaseCard />
@@ -297,11 +368,7 @@ export default function Index() {
         )}
       </YStack>
       {!isWeb && (
-        <YStack
-          self="flex-end"
-          mr={Spacing.three}
-          mb={Spacing.two}
-        >
+        <YStack self="flex-end" mr={Spacing.three} mb={Spacing.two}>
           <NewChatButton />
         </YStack>
       )}
