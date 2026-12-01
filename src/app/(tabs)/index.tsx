@@ -95,14 +95,14 @@ function ChatListItem({
     : chatActivityTime(chat, latest);
   const preview = strict
     ? strictPreview(
-        strictChatPreview ?? null,
-        selfUserid,
-        chat.directchat,
-        profiles,
-      )
+      strictChatPreview ?? null,
+      selfUserid,
+      chat.directchat,
+      profiles,
+    )
     : latest
       ? previewText(latest, selfUserid, chat.directchat) ||
-        "Noch keine Nachrichten"
+      "Noch keine Nachrichten"
       : "Noch keine Nachrichten";
   return (
     <ChatRowActions
@@ -127,6 +127,7 @@ function ChatListItem({
           })
         }
         py={0}
+        px={0}
       >
         <XStack
           flex={1}
@@ -289,10 +290,10 @@ export default function Index() {
           },
           strictInfoOf(chat) !== null
             ? chatActivityTime(
-                chat,
-                previews.latestByChat[chat.id],
-                previews.strictPreviewByChat[chat.id] ?? null,
-              )
+              chat,
+              previews.latestByChat[chat.id],
+              previews.strictPreviewByChat[chat.id] ?? null,
+            )
             : chatActivityTime(chat, previews.latestByChat[chat.id]),
         ),
       ),
