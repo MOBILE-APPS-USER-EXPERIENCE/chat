@@ -1,8 +1,10 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 
-import { keyValueStore } from "@/storage";
-import { imageChoicesKey, readAppearanceGallery, type GalleryImage, type ImageChoices, type ImageKind } from "@/storage/appearanceImages";
+import {
+  readAppearanceGallery, readImageChoices, writeImageChoices,
+  type GalleryImage, type ImageChoices, type ImageKind,
+} from "@/storage/appearanceImages";
 
 type ProfileImages = { accountId: string; images: GalleryImage[]; choices: ImageChoices };
 
@@ -17,7 +19,7 @@ export function useProfileImages(accountId?: string) {
     if (!accountId) return;
     let active = true;
     setError(undefined);
-    void Promise.all([readAppearanceGallery(), keyValueStore.getJson<ImageChoices>(imageChoicesKey(accountId))])
+    void Promise.all([readAppearanceGallery(), readImageChoices(accountId)])
       .then(([images, choices]) => {
         if (active) setLoaded({ accountId, images, choices: choices ?? {} });
       })
@@ -34,7 +36,7 @@ export function useProfileImages(accountId?: string) {
     setError(undefined);
     const choices = { ...current.choices, [kind]: id };
     try {
-      await keyValueStore.setJson(imageChoicesKey(current.accountId), choices);
+      await writeImageChoices(current.accountId, choices);
       setLoaded((previous) => previous?.accountId === current.accountId ? { ...previous, choices } : previous);
     } catch {
       setError("Die Bildauswahl konnte nicht gespeichert werden.");

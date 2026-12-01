@@ -3,10 +3,8 @@ import {
 } from "react";
 
 import { useColorScheme } from "@/hooks/use-color-scheme";
-import { keyValueStore } from "@/storage";
+import { readAppearanceSettings, writeAppearanceSettings } from "@/storage/appearanceSettings";
 import { appearanceColors, DEFAULT_APPEARANCE, readAppearance, type Appearance } from "@/utils/appearance";
-
-const STORAGE_KEY = "chat.appearance.v1";
 
 type AppearanceContextValue = {
   settings: Appearance;
@@ -38,7 +36,7 @@ export function AppearanceProvider({ children }: Readonly<{ children: ReactNode 
 
   useEffect(() => {
     let active = true;
-    void keyValueStore.getJson<unknown>(STORAGE_KEY)
+    void readAppearanceSettings()
       .then((stored) => {
         if (!active) return;
         const appearance = readAppearance(stored);
@@ -57,7 +55,7 @@ export function AppearanceProvider({ children }: Readonly<{ children: ReactNode 
     setSettings(value);
     setFailed(false);
     const write: Promise<void> = latestWrite.current
-      .then(() => keyValueStore.setJson(STORAGE_KEY, value))
+      .then(() => writeAppearanceSettings(value))
       .catch(() => {
         if (latestWrite.current === write) setFailed(true);
       });

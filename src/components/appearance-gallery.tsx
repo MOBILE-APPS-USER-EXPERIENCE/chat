@@ -6,8 +6,8 @@ import ConfirmDialog from "@/components/confirm-dialog";
 import { Button } from "@/components/controls";
 import AppearanceImageField from "@/components/appearance-image-field";
 import { Spacing } from "@/config/layout";
-import { keyValueStore, newId } from "@/storage";
-import { galleryStorageKey, readAppearanceGallery, type GalleryImage, type ImageKind } from "@/storage/appearanceImages";
+import { newId } from "@/storage";
+import { readAppearanceGallery, writeAppearanceGallery, type GalleryImage, type ImageKind } from "@/storage/appearanceImages";
 
 const thumbnailStyle: ImageStyle = { width: "100%", height: "100%" };
 const groups = [
@@ -42,7 +42,7 @@ export default function AppearanceGallery({ onPreview, previews }: Readonly<{
   function writeImages(update: (current: GalleryImage[]) => GalleryImage[]) {
     const write = pendingWrite.current.then(async () => {
       const next = update(latestImages.current);
-      await keyValueStore.setJson(galleryStorageKey, next);
+      await writeAppearanceGallery(next);
       latestImages.current = next;
       setImages(next);
     });
