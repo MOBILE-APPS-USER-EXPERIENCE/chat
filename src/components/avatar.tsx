@@ -1,4 +1,8 @@
-import { Image, type ImageStyle } from "react-native";
+import {
+  Image,
+  type ImageSourcePropType,
+  type ImageStyle,
+} from "react-native";
 import { FontSize, Spacing } from "@/config/layout";
 import { useAppearance } from "@/hooks/use-appearance";
 import { GetProps, Text, View } from "tamagui";
@@ -9,7 +13,7 @@ export type AvatarProps = Readonly<
   Omit<GetProps<typeof View>, "label" | "placeholder"> & {
     label: string;
     placeholder: string;
-    image?: string;
+    image?: string | ImageSourcePropType;
   }>;
 
 export default function Avatar({ label, placeholder, image, ...viewProps }: AvatarProps,) {
@@ -29,7 +33,11 @@ export default function Avatar({ label, placeholder, image, ...viewProps }: Avat
       aria-label={label}
     >
       {image ? (
-        <Image source={{ uri: image }} style={avatarImageStyle} resizeMode="cover" />
+        <Image
+          source={typeof image === "string" ? { uri: image } : image}
+          style={avatarImageStyle}
+          resizeMode="cover"
+        />
       ) : (
         <Text fontWeight="600" color="text" fontSize={font(FontSize.larger)}>{placeholder}</Text>
       )}

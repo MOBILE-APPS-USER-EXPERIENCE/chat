@@ -1,10 +1,10 @@
-import { Spacing } from "@/config/layout";
+import { Button } from "@/components/controls";
+import { FontSize, Spacing } from "@/config/layout";
 import { useAppearance } from "@/hooks/use-appearance";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, XStack, YStack } from "tamagui";
-import { Button } from "@/components/controls";
 import Avatar, { AvatarProps } from "./avatar";
 import { ChevronLeft } from "./icons";
 
@@ -17,6 +17,7 @@ export default function Header({
   showSeparator = false,
   onTitlePress,
   titleLabel,
+  titleFontSize = FontSize.large,
 }: Readonly<{
   title?: string;
   subtitle?: string;
@@ -27,6 +28,7 @@ export default function Header({
   /** Makes the title pressable (e.g. "Chat-Infos öffnen"). Without it the title is plain text. */
   onTitlePress?: () => void;
   titleLabel?: string;
+  titleFontSize?: (typeof FontSize)[keyof typeof FontSize];
 }>) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -36,11 +38,11 @@ export default function Header({
   const paddingTop = insets.top + verticalPadding;
   const titleBlock = (
     <YStack flex={1}>
-      <Text fontWeight="600" color="text" fontSize={font(24)}>
+      <Text fontWeight="600" color="text" fontSize={font(titleFontSize)} numberOfLines={1} textAlignLast="left">
         {title}
       </Text>
       {subtitle && (
-        <Text color="text" fontSize={font(14)}>{subtitle}</Text>
+        <Text color="text" fontSize={font(14)} numberOfLines={1}>{subtitle}</Text>
       )}
     </YStack>
   );
