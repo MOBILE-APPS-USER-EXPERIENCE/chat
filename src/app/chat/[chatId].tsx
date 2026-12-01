@@ -1,6 +1,6 @@
 import type { TamaguiElement } from "@tamagui/web";
 import { router, useLocalSearchParams } from "expo-router";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { FlatList, Image, KeyboardAvoidingView, type ImageStyle } from "react-native";
 import { isWeb, Spinner, Text, XStack, YStack } from "tamagui";
 import { Button, TextArea } from "@/components/controls";
