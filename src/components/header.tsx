@@ -17,6 +17,7 @@ export default function Header({
   showSeparator = false,
   onTitlePress,
   titleLabel,
+  titleFontSize = FontSize.large,
 }: Readonly<{
   title?: string;
   subtitle?: string;
@@ -27,6 +28,7 @@ export default function Header({
   /** Makes the title pressable (e.g. "Chat-Infos öffnen"). Without it the title is plain text. */
   onTitlePress?: () => void;
   titleLabel?: string;
+  titleFontSize?: (typeof FontSize)[keyof typeof FontSize];
 }>) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -36,7 +38,7 @@ export default function Header({
   const paddingTop = insets.top + verticalPadding;
   const titleBlock = (
     <YStack flex={1}>
-      <Text fontWeight="600" color="text" fontSize={font(FontSize.large)} numberOfLines={1} textAlignLast="left">
+      <Text fontWeight="600" color="text" fontSize={font(titleFontSize)} numberOfLines={1} textAlignLast="left">
         {title}
       </Text>
       {subtitle && (
