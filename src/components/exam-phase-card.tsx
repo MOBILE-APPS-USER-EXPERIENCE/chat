@@ -1,6 +1,6 @@
+import { Button } from "@/components/controls";
 import { router } from "expo-router";
 import { Text, XStack, YStack } from "tamagui";
-import { Button } from "@/components/controls";
 
 import { Users } from "@/components/icons";
 import { FontSize, Spacing } from "@/config/layout";
@@ -18,7 +18,6 @@ export default function ExamPhaseCard() {
       justify="flex-start"
       h="auto"
       py={Spacing.three}
-      mx={Spacing.two}
       surface="card"
       backgroundColor="backgroundElement"
       aria-label="Lernräume (Prüfungsphase) öffnen"
