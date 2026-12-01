@@ -55,7 +55,7 @@ export default function ChatRowActions({
   meta?: ReactNode;
   children: ReactNode;
 }>) {
-  const { font } = useAppearance();
+  const { font, settings } = useAppearance();
   const [menuOpen, setMenuOpen] = useState(false);
   const allowed = useMemo<MembershipAction[]>(
     () =>
@@ -121,11 +121,12 @@ export default function ChatRowActions({
       <XStack
         items="center"
         backgroundColor={"hover:backgroundSelected press:backgroundSelected"}
-        rounded={Spacing.two}
+        rounded={settings.surfaces.cardRadius}
         x={gestures.offset}
         {...gestures.surface}
         {...gestures.accessibility}
         my={Spacing.one}
+        py={Spacing.two}
       >
         <YStack flex={1} minW={0}>
           {children}

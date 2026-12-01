@@ -126,6 +126,7 @@ function ChatListItem({
             params: { chatId: String(chat.id) },
           })
         }
+        py={0}
       >
         <XStack
           flex={1}
@@ -140,12 +141,17 @@ function ChatListItem({
             mr={Spacing.two}
           />
           <YStack items="flex-start" gap={Spacing.two} flex={1} w="100%">
-            <Text fontWeight="600" color="text" fontSize={font(16)}>
+            <Text
+              fontWeight="600"
+              color="text"
+              fontSize={font(16)}
+              numberOfLines={1}
+            >
               {displayName}
             </Text>
 
             {accessLabel !== null && (
-              <Text color="textSecondary" fontSize={font(12)}>
+              <Text color="textSecondary" fontSize={font(12)} numberOfLines={1}>
                 {accessLabel}
               </Text>
             )}
