@@ -1,15 +1,12 @@
 import type { AccountSettingKey, ChatSettingKey } from "./settingsRegistry";
-import type { StrictUpgrade } from "../envelope";
 import type {
   AccountEntry,
   ChatProjectionRow,
   ChatRow,
   ChatSettingRow,
   ChatSnapshot,
-  ClientDataOrigin,
   MemberRole,
   MessageReactionRow,
-  MessageTagInput,
   MessageTagRow,
   OutboxInput,
   OutboxRow,
@@ -47,8 +44,8 @@ export interface KeyValueStore {
   remove(key: string): Promise<void>;
 }
 
-export class AccountExistsError extends Error {}
-export class ServerExistsError extends Error {}
+export class AccountExistsError extends Error { }
+export class ServerExistsError extends Error { }
 
 /** Minimal async string storage. AsyncStorage satisfies this structurally. */
 export interface AsyncStringBackend {
@@ -61,13 +58,13 @@ export interface AsyncStringBackend {
 }
 
 /** Thrown when a stored value is not valid JSON. The message contains the key, never the value. */
-export class KeyValueParseError extends Error {}
+export class KeyValueParseError extends Error { }
 
 /** Thrown when the stored registry document has an invalid shape. */
-export class RegistryCorruptError extends Error {}
+export class RegistryCorruptError extends Error { }
 
 /** Thrown when the stored registry document has an unknown version. */
-export class RegistryVersionError extends Error {}
+export class RegistryVersionError extends Error { }
 
 export interface RegistryRepository {
   /** Returns all registered servers. */
@@ -142,17 +139,15 @@ export interface MessageRepository {
   /** Counts messages with a server id greater than the supplied id. */
   countAfter(chatId: number, afterId: number): Promise<number>;
   /**
-   * Atomically inserts new messages and advances the chat polling cursor. `opts.upgrade` stores a
-   * detected owner upgrade in the same transaction, but only when the chat has none yet (first
-   * wins, never overwritten).
+   * Atomically inserts new messages and advances the chat polling cursor. Duplicate ids are
+   * ignored (first wins) and the cursor never moves backwards.
    */
   appendBatch(
     chatId: number,
     msgs: RawMessageInput[],
     now: number,
-    opts?: { upgrade?: StrictUpgrade },
-  ): Promise<{ inserted: number; polledUpTo: number; upgraded: boolean }>;
-  /** Deletes all messages in a chat, resets its polling cursor and clears the stored upgrade. */
+  ): Promise<{ inserted: number; polledUpTo: number }>;
+  /** Deletes all messages in a chat and resets its polling cursor. */
   resetChat(chatId: number): Promise<void>;
 }
 
@@ -216,19 +211,8 @@ export interface MessageTagRepository {
   /** Lists the active tags of all chats (account-wide search), same ordering. */
   listAll(): Promise<MessageTagRow[]>;
   /**
-   * Replaces the whole tag set of one target in one transaction; an empty list deletes the
-   * target's rows. Throws for an unknown chat and changes nothing.
-   */
-  replaceForTarget(
-    chatId: number,
-    target: string,
-    tags: readonly MessageTagInput[],
-    origin: ClientDataOrigin,
-    now: number,
-  ): Promise<void>;
-  /**
-   * Replaces every `origin = 'event'` row of the chat with the given rows in one transaction.
-   * `origin = 'local'` rows survive.
+   * Replaces every tag row of the chat with the given rows in one transaction. Throws for an
+   * unknown chat when there are rows to insert; a rejected batch leaves the previous rows.
    */
   replaceProjected(
     chatId: number,
@@ -242,20 +226,7 @@ export interface MessageReactionRepository {
   listByChat(chatId: number): Promise<MessageReactionRow[]>;
   /** Lists the active reactions of all chats, same ordering. */
   listAll(): Promise<MessageReactionRow[]>;
-  /**
-   * Sets or clears one reaction. `active` upserts, `!active` deletes; both are idempotent.
-   * Throws for an unknown chat and changes nothing.
-   */
-  setReaction(
-    chatId: number,
-    target: string,
-    userid: string,
-    emoji: string,
-    active: boolean,
-    origin: ClientDataOrigin,
-    now: number,
-  ): Promise<void>;
-  /** Replaces every `origin = 'event'` row of the chat; `origin = 'local'` rows survive. */
+  /** Replaces every reaction row of the chat in one transaction (same rules as the tags). */
   replaceProjected(
     chatId: number,
     rows: readonly ProjectedReactionInput[],

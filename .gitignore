@@ -54,3 +54,6 @@ git-diff.txt
 git-log.txt
 greps.txt
 merge-diff*.txt
+prune.sh
+make-context.sh
+keep.txt

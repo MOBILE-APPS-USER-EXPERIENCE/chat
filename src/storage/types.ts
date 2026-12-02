@@ -1,5 +1,3 @@
-import type { StrictUpgrade } from "../envelope";
-
 export type ChatRole = "owner" | "member" | "invited" | "admin" | "none";
 export type MemberRole = "owner" | "member" | "invited";
 
@@ -14,11 +12,6 @@ export type ChatRow = {
   firstSeenAt: number;
   missingSince: number | null;
   goneAt: number | null;
-  /**
-   * The detected owner `chat.upgrade` of this chat, or null. Local: written by the poll when it
-   * first sees a valid upgrade, never overwritten by `applySnapshot`, cleared by `resetChat`.
-   */
-  strictUpgrade: StrictUpgrade | null;
   syncedAt: number;
   polledUpTo: number;
   lastPolledAt: number | null;
@@ -100,22 +93,14 @@ export type ChatSettingRow = SettingRow & {
 };
 
 /**
- * Who wrote a tag or reaction row. All rows of one chat share the same origin:
- * `local` = written by the user in a foreign chat (device-only), `event` = written by the
- * envelope projector in a strict chat.
- */
-export type ClientDataOrigin = "event" | "local";
-
-/**
- * One active tag of a message. `target` is a message reference (event id or `m<serverId>`),
- * never an integer message id.
+ * One active tag of a message, written by the projection service (ADR-011). `target` is an
+ * event id, never an integer message id.
  */
 export type MessageTagRow = {
   chatId: number;
   target: string;
   tagKey: string;
   display: string;
-  origin: ClientDataOrigin;
   updatedAt: number;
 };
 
@@ -125,14 +110,7 @@ export type MessageReactionRow = {
   target: string;
   userid: string;
   emoji: string;
-  origin: ClientDataOrigin;
   updatedAt: number;
-};
-
-/** Input for `replaceForTarget`: the tag key is derived by the caller. */
-export type MessageTagInput = {
-  tagKey: string;
-  display: string;
 };
 
 /**
@@ -158,11 +136,8 @@ export type ChatProjectionRow = {
 };
 
 /** Input for `replaceProjected`: the chat id is the argument, not part of the row. */
-export type ProjectedTagInput = Omit<MessageTagRow, "chatId" | "origin" | "updatedAt">;
-export type ProjectedReactionInput = Omit<
-  MessageReactionRow,
-  "chatId" | "origin" | "updatedAt"
->;
+export type ProjectedTagInput = Omit<MessageTagRow, "chatId" | "updatedAt">;
+export type ProjectedReactionInput = Omit<MessageReactionRow, "chatId" | "updatedAt">;
 
 export type ServerEntry = { id: string; name: string; url: string };
 

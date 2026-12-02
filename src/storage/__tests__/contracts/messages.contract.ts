@@ -59,15 +59,15 @@ export function messageRepositoryContract(name: string, make: () => Promise<Acco
         });
 
         it('inserts a batch once, ignores duplicates, and advances the cursor', async () => {
-            expect(await storage.messages.appendBatch(3, [msg(1), msg(2), msg(2)], 2000)).toEqual({ inserted: 2, polledUpTo: 2, upgraded: false });
-            expect(await storage.messages.appendBatch(3, [msg(1, 'changed')], 3000)).toEqual({ inserted: 0, polledUpTo: 2, upgraded: false });
+            expect(await storage.messages.appendBatch(3, [msg(1), msg(2), msg(2)], 2000)).toEqual({ inserted: 2, polledUpTo: 2 });
+            expect(await storage.messages.appendBatch(3, [msg(1, 'changed')], 3000)).toEqual({ inserted: 0, polledUpTo: 2 });
             expect((await storage.messages.get(3, 1))?.text).toBe('m1');
             expect((await storage.chats.get(3))?.lastPolledAt).toBe(3000);
         });
 
         it('updates only the polling time for an empty batch', async () => {
             await storage.messages.appendBatch(3, [msg(5)], 2000);
-            expect(await storage.messages.appendBatch(3, [], 3000)).toEqual({ inserted: 0, polledUpTo: 5, upgraded: false });
+            expect(await storage.messages.appendBatch(3, [], 3000)).toEqual({ inserted: 0, polledUpTo: 5 });
             expect((await storage.chats.get(3))?.lastPolledAt).toBe(3000);
         });
 
@@ -132,7 +132,7 @@ export function messageRepositoryContract(name: string, make: () => Promise<Acco
 
         it('counts duplicate ids in one batch once, first wins', async () => {
             const result = await storage.messages.appendBatch(3, [msg(1, 'first'), msg(1, 'second'), msg(1, 'third')], 2000);
-            expect(result).toEqual({ inserted: 1, polledUpTo: 1, upgraded: false });
+            expect(result).toEqual({ inserted: 1, polledUpTo: 1 });
             expect((await storage.messages.get(3, 1))?.text).toBe('first');
         });
 
@@ -168,49 +168,6 @@ export function messageRepositoryContract(name: string, make: () => Promise<Acco
             ], 2000);
             expect((await storage.messages.get(3, 1))?.sentAt).toBe(123456789);
             expect((await storage.messages.get(3, 2))?.sentAt).toBeNull();
-        });
-
-        it('stores a detected upgrade in the same call as the rows', async () => {
-            const upgrade = { fromId: 2, kind: 'group' as const, moderation: true };
-            expect(await storage.messages.appendBatch(3, [msg(1), msg(2)], 2000, { upgrade }))
-                .toEqual({ inserted: 2, polledUpTo: 2, upgraded: true });
-            expect((await storage.chats.get(3))?.strictUpgrade).toEqual(upgrade);
-            expect(await storage.messages.get(3, 2)).not.toBeNull();
-        });
-
-        it('keeps the first upgrade and ignores a later different one', async () => {
-            const first = { fromId: 1, kind: 'group' as const, moderation: false };
-            const later = { fromId: 2, kind: 'group' as const, moderation: true };
-            await storage.messages.appendBatch(3, [msg(1)], 2000, { upgrade: first });
-            expect(await storage.messages.appendBatch(3, [msg(2)], 3000, { upgrade: later }))
-                .toEqual({ inserted: 1, polledUpTo: 2, upgraded: false });
-            expect((await storage.chats.get(3))?.strictUpgrade).toEqual(first);
-        });
-
-        it('stores no upgrade when the append fails', async () => {
-            const upgrade = { fromId: 1, kind: 'group' as const, moderation: false };
-            await expect(storage.messages.appendBatch(99, [msg(1)], 2000, { upgrade })).rejects.toThrow();
-            expect((await storage.chats.get(3))?.strictUpgrade).toBeNull();
-        });
-
-        it('clears the stored upgrade on resetChat', async () => {
-            await storage.messages.appendBatch(3, [msg(1)], 2000, {
-                upgrade: { fromId: 1, kind: 'group', moderation: false },
-            });
-            await storage.messages.resetChat(3);
-            expect((await storage.chats.get(3))?.strictUpgrade).toBeNull();
-        });
-
-        it('returns the upgrade as a copy', async () => {
-            await storage.messages.appendBatch(3, [msg(1)], 2000, {
-                upgrade: { fromId: 1, kind: 'group', moderation: false },
-            });
-            const chat = await storage.chats.get(3);
-            if (chat?.strictUpgrade === null || chat?.strictUpgrade === undefined) {
-                throw new Error('expected a stored upgrade');
-            }
-            chat.strictUpgrade.moderation = true;
-            expect((await storage.chats.get(3))?.strictUpgrade?.moderation).toBe(false);
         });
     });
 }

@@ -1,11 +1,10 @@
 import { and, asc, count, desc, eq, gt, lt, sql } from 'drizzle-orm';
 
+import type { MessageRepository } from '../ports';
+import type { RawMessageInput } from '../types';
 import { toRawMessage } from './mappers';
 import { chats, rawMessages } from './schema';
 import type { SqliteDb } from './types';
-import type { MessageRepository } from '../ports';
-import type { RawMessageInput } from '../types';
-import type { StrictUpgrade } from '../../envelope';
 
 /** 13 columns per row; keep well below SQLite's 999 bound-variable limit. */
 const INSERT_CHUNK = 50;
@@ -92,12 +91,7 @@ export class SqliteMessageRepository implements MessageRepository {
         return row?.value ?? 0;
     }
 
-    async appendBatch(
-        chatId: number,
-        msgs: RawMessageInput[],
-        now: number,
-        opts?: { upgrade?: StrictUpgrade },
-    ) {
+    async appendBatch(chatId: number, msgs: RawMessageInput[], now: number) {
         return this.db.transaction(tx => {
             // Explicit existence check: do not rely on the FK error alone, and never touch
             // anything when the chat is unknown (even for an empty batch).
@@ -133,23 +127,11 @@ export class SqliteMessageRepository implements MessageRepository {
             // The cursor covers every id in the batch, inserted or not, and never moves back.
             const maxId = msgs.reduce((max, message) => Math.max(max, message.id), 0);
             const polledUpTo = Math.max(chat.polledUpTo, maxId);
-            // First wins: only a chat without a stored upgrade gets one, in this transaction.
-            const upgraded = opts?.upgrade !== undefined && chat.strictFromId === null;
             tx.update(chats)
-                .set({
-                    polledUpTo,
-                    lastPolledAt: now,
-                    ...(upgraded && opts?.upgrade !== undefined
-                        ? {
-                            strictFromId: opts.upgrade.fromId,
-                            strictKind: opts.upgrade.kind,
-                            strictModeration: opts.upgrade.moderation,
-                        }
-                        : {}),
-                })
+                .set({ polledUpTo, lastPolledAt: now })
                 .where(eq(chats.id, chatId))
                 .run();
-            return { inserted, polledUpTo, upgraded };
+            return { inserted, polledUpTo };
         });
     }
 
@@ -158,10 +140,7 @@ export class SqliteMessageRepository implements MessageRepository {
             const chat = tx.select().from(chats).where(eq(chats.id, chatId)).get();
             if (!chat) return;
             tx.delete(rawMessages).where(eq(rawMessages.chatId, chatId)).run();
-            tx.update(chats)
-                .set({ polledUpTo: 0, strictFromId: null, strictKind: null, strictModeration: null })
-                .where(eq(chats.id, chatId))
-                .run();
+            tx.update(chats).set({ polledUpTo: 0 }).where(eq(chats.id, chatId)).run();
         });
     }
 }

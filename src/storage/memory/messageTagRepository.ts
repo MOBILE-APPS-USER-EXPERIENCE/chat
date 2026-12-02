@@ -1,10 +1,5 @@
 import type { MessageTagRepository } from "../ports";
-import type {
-  ClientDataOrigin,
-  MessageTagInput,
-  MessageTagRow,
-  ProjectedTagInput,
-} from "../types";
+import type { MessageTagRow, ProjectedTagInput } from "../types";
 import {
   MemoryDb,
   clientDataKey,
@@ -17,7 +12,6 @@ function copyTag(row: MessageTagRow): MessageTagRow {
     target: row.target,
     tagKey: row.tagKey,
     display: row.display,
-    origin: row.origin,
     updatedAt: row.updatedAt,
   };
 }
@@ -33,7 +27,7 @@ function compareTags(left: MessageTagRow, right: MessageTagRow): number {
 
 /** Memory implementation of `MessageTagRepository`. */
 export class MemoryMessageTagRepository implements MessageTagRepository {
-  constructor(private readonly db: MemoryDb) {}
+  constructor(private readonly db: MemoryDb) { }
 
   async listByChat(chatId: number): Promise<MessageTagRow[]> {
     return [...(this.db.messageTags.get(chatId)?.values() ?? [])]
@@ -48,35 +42,6 @@ export class MemoryMessageTagRepository implements MessageTagRepository {
       .map(copyTag);
   }
 
-  async replaceForTarget(
-    chatId: number,
-    target: string,
-    tags: readonly MessageTagInput[],
-    origin: ClientDataOrigin,
-    now: number,
-  ): Promise<void> {
-    if (!this.db.chats.has(chatId)) {
-      throw new Error(`FOREIGN KEY: unknown chat ${chatId}`);
-    }
-    const bucket =
-      this.db.messageTags.get(chatId) ?? new Map<string, MessageTagRow>();
-    this.db.messageTags.set(chatId, bucket);
-    for (const [key, row] of bucket) {
-      if (row.target === target) bucket.delete(key);
-    }
-    for (const tag of tags) {
-      bucket.set(clientDataKey(target, tag.tagKey), {
-        chatId,
-        target,
-        tagKey: tag.tagKey,
-        display: tag.display,
-        origin,
-        updatedAt: now,
-      });
-    }
-    if (bucket.size === 0) this.db.messageTags.delete(chatId);
-  }
-
   async replaceProjected(
     chatId: number,
     rows: readonly ProjectedTagInput[],
@@ -88,9 +53,6 @@ export class MemoryMessageTagRepository implements MessageTagRepository {
     // Build the next state first and swap it in at the end, so a rejected batch leaves the
     // previous rows untouched (the SQLite implementation gets this from its transaction).
     const next = new Map<string, MessageTagRow>();
-    for (const [key, row] of this.db.messageTags.get(chatId) ?? []) {
-      if (row.origin === "local") next.set(key, row);
-    }
     for (const row of rows) {
       const key = clientDataKey(row.target, row.tagKey);
       if (next.has(key)) {
@@ -101,7 +63,6 @@ export class MemoryMessageTagRepository implements MessageTagRepository {
         target: row.target,
         tagKey: row.tagKey,
         display: row.display,
-        origin: "event",
         updatedAt: now,
       });
     }

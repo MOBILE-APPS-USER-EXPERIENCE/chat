@@ -76,13 +76,10 @@ Table chats {
   first_seen_at integer [not null, note: 'local, also used as invite time (#17), unreliable']
   missing_since integer [note: 'first time getchats omitted it; chat stays readable while absent']
   gone_at integer [note: 'confirmed deleted; chat stays readable and is never automatically purged']
-  strict_from_id integer [note: 'local, never overwritten by applySnapshot. server id of the detected owner chat.upgrade event; null = chat is not strict']
-  strict_kind text [note: 'local, never overwritten by applySnapshot. kind of the detected upgrade (plain text, no CHECK); null unless strict_from_id is set']
-  strict_moderation boolean [note: 'local, never overwritten by applySnapshot. moderation flag of the detected upgrade; null unless strict_from_id is set']
   synced_at integer [not null]
   polled_up_to integer [not null, default: 0, note: 'highest stored message id; poll with fromid = max(polled_up_to - 1, 0)']
   last_polled_at integer [null]
-  Note: 'Snapshot of getchats, except strict_from_id/strict_kind/strict_moderation: those are local, never overwritten by applySnapshot. Parent of all chat-scoped data: upsert only, delete = purgeChat().'
+  Note: 'Snapshot of getchats plus local polling state (first_seen_at, polled_up_to, last_polled_at). Parent of all chat-scoped data: upsert only, delete = purgeChat(). Only chats whose name is a valid header (ADR-011) are shown or polled; the others are stored but ignored.'
 }
 
 Table chat_members {
@@ -164,35 +161,32 @@ Table chat_settings {
 }
 
 // Relation rows. One row per ACTIVE tag of a message; removing a tag deletes the row.
-// `target` is a message reference (event id or m<serverId>), never an integer message id.
+// `target` is a message reference (event id), never an integer message id.
 // No FK to raw_messages: resetChat deletes and re-inserts messages, these rows must survive.
 Table message_tags {
   chat_id integer [not null]
-  target text [not null, note: 'event id or m<serverId> (envelope spec section 2)']
+  target text [not null, note: 'event id (envelope spec section 2)']
   tag_key text [not null, note: 'normalised, lowercased tag (tagKey)']
   display text [not null, note: 'normalised spelling as shown']
-  origin text [not null, default: 'local', note: 'event | local']
   updated_at integer [not null]
   indexes {
     (chat_id, target, tag_key) [pk]
     (chat_id, tag_key)
   }
-  Note: 'All rows of one chat share the same origin: local = written by the user in a foreign chat (device-only), event = written by the envelope projector in a strict chat.'
+  Note: 'Written by the projection service only (ADR-011). Rebuilt from raw_messages. No FK to raw_messages: resetChat deletes and re-inserts messages.'
 }
 
-// One row per ACTIVE reaction. userid is the reactor, stored lowercase.
 Table message_reactions {
   chat_id integer [not null]
-  target text [not null, note: 'event id or m<serverId>']
+  target text [not null, note: 'event id']
   userid text [not null, note: 'stored lowercase']
   emoji text [not null]
-  origin text [not null, default: 'local', note: 'event | local']
   updated_at integer [not null]
   indexes { (chat_id, target, userid, emoji) [pk] }
-  Note: 'All rows of one chat share the same origin: local = written by the user in a foreign chat (device-only), event = written by the envelope projector in a strict chat.'
+  Note: 'Written by the projection service only (ADR-011).'
 }
 
-// Projection state of a strict chat (ADR-006 class A, ADR-007). One row per chat.
+// Projection state of a strict chat (ADR-006 class A, ADR-007, ADR-011). One row per chat.
 // Written LAST by the projection service, after message_tags and message_reactions: a missing
 // or stale row means the tables may be incomplete, so the chat is rebuilt again.
 Table chat_projection {
@@ -234,9 +228,9 @@ Ref: outbox.chat_id > chats.id [delete: cascade]
 Ref: chat_settings.chat_id > chats.id [delete: cascade]
 Ref: message_tags.chat_id > chats.id [delete: cascade]
 Ref: message_reactions.chat_id > chats.id [delete: cascade]
-Ref: chat_projection.chat_id > chats.id [delete: cascade]
+Ref: chat_projection.chat_id - chats.id [delete: cascade]
 
 // Soft refs (no FK constraint in SQL, rows may legitimately be missing):
 // chats.owner_userid, chat_members.userid, raw_messages.userid -> profiles.userid
-// message_tags.target, message_reactions.target -> a message reference (event id or m<serverId>),
+// message_tags.target, message_reactions.target -> a message reference (event id),
 // deliberately not a foreign key: resetChat deletes and re-inserts raw_messages.
