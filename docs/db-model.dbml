@@ -79,7 +79,7 @@ Table chats {
   synced_at integer [not null]
   polled_up_to integer [not null, default: 0, note: 'highest stored message id; poll with fromid = max(polled_up_to - 1, 0)']
   last_polled_at integer [null]
-  Note: 'Snapshot of getchats plus local polling state (first_seen_at, polled_up_to, last_polled_at). Parent of all chat-scoped data: upsert only, delete = purgeChat(). Only chats whose name is a valid header (ADR-011) are shown or polled; the others are stored but ignored.'
+  Note: 'Snapshot of getchats plus local polling state (first_seen_at, polled_up_to, last_polled_at). Parent of all chat-scoped data: upsert only, delete = purgeChat(). Only chats whose name is a valid header (ADR-011) are stored: `SyncService` drops all others before `applySnapshot`.'
 }
 
 Table chat_members {

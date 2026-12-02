@@ -94,10 +94,10 @@ describe('account database migrations', () => {
             'chat_id', 'key', 'value', 'updated_at',
         ]);
         expect(columnsOf(sqlite, 'message_tags').map((column) => column.name)).toEqual([
-            'chat_id', 'target', 'tag_key', 'display', 'origin', 'updated_at',
+            'chat_id', 'target', 'tag_key', 'display', 'updated_at',
         ]);
         expect(columnsOf(sqlite, 'message_reactions').map((column) => column.name)).toEqual([
-            'chat_id', 'target', 'userid', 'emoji', 'origin', 'updated_at',
+            'chat_id', 'target', 'userid', 'emoji', 'updated_at',
         ]);
 
         expect(pkColumns('account_settings')).toEqual(['key']);
@@ -134,12 +134,12 @@ describe('account database migrations', () => {
             .run();
         sqlite
             .prepare(
-                "INSERT INTO message_tags (chat_id, target, tag_key, display, origin, updated_at) VALUES (1, 'm5', 'a', 'A', 'local', 1)",
+                "INSERT INTO message_tags (chat_id, target, tag_key, display, updated_at) VALUES (1, 'm5', 'a', 'A', 1)",
             )
             .run();
         sqlite
             .prepare(
-                "INSERT INTO message_reactions (chat_id, target, userid, emoji, origin, updated_at) VALUES (1, 'm5', 'alice', 'x', 'local', 1)",
+                "INSERT INTO message_reactions (chat_id, target, userid, emoji, updated_at) VALUES (1, 'm5', 'alice', 'x', 1)",
             )
             .run();
 
@@ -161,37 +161,17 @@ describe('account database migrations', () => {
         expect(() =>
             sqlite
                 .prepare(
-                    "INSERT INTO message_tags (chat_id, target, tag_key, display, origin, updated_at) VALUES (999, 'm5', 'a', 'A', 'local', 1)",
+                    "INSERT INTO message_tags (chat_id, target, tag_key, display, updated_at) VALUES (999, 'm5', 'a', 'A', 1)",
                 )
                 .run(),
         ).toThrow(/FOREIGN KEY/i);
         expect(() =>
             sqlite
                 .prepare(
-                    "INSERT INTO message_reactions (chat_id, target, userid, emoji, origin, updated_at) VALUES (999, 'm5', 'alice', 'x', 'local', 1)",
+                    "INSERT INTO message_reactions (chat_id, target, userid, emoji, updated_at) VALUES (999, 'm5', 'alice', 'x', 1)",
                 )
                 .run(),
         ).toThrow(/FOREIGN KEY/i);
-        sqlite.close();
-    });
-
-    it('rejects an origin other than event or local', () => {
-        const { sqlite } = openMigrated();
-        insertChat(sqlite, 1);
-        expect(() =>
-            sqlite
-                .prepare(
-                    "INSERT INTO message_tags (chat_id, target, tag_key, display, origin, updated_at) VALUES (1, 'm5', 'a', 'A', 'remote', 1)",
-                )
-                .run(),
-        ).toThrow(/CHECK/i);
-        expect(() =>
-            sqlite
-                .prepare(
-                    "INSERT INTO message_reactions (chat_id, target, userid, emoji, origin, updated_at) VALUES (1, 'm5', 'alice', 'x', 'remote', 1)",
-                )
-                .run(),
-        ).toThrow(/CHECK/i);
         sqlite.close();
     });
 
@@ -201,7 +181,7 @@ describe('account database migrations', () => {
         insertMessage(sqlite, 1, 5);
         sqlite
             .prepare(
-                "INSERT INTO message_tags (chat_id, target, tag_key, display, origin, updated_at) VALUES (1, 'm5', 'a', 'A', 'local', 1)",
+                "INSERT INTO message_tags (chat_id, target, tag_key, display, updated_at) VALUES (1, 'm5', 'a', 'A', 1)",
             )
             .run();
 
@@ -231,8 +211,7 @@ describe('account database migrations', () => {
         const chats = columnsOf(sqlite, 'chats');
         expect(chats.map((column) => column.name)).toEqual([
             'id', 'name', 'visibility', 'directchat', 'role', 'joined', 'owner_userid',
-            'first_seen_at', 'missing_since', 'synced_at', 'polled_up_to', 'last_polled_at',
-            'gone_at', 'strict_from_id', 'strict_kind', 'strict_moderation',
+            'first_seen_at', 'missing_since', 'gone_at', 'synced_at', 'polled_up_to', 'last_polled_at',
         ]);
         const notNull = (table: string, column: string) =>
             columnsOf(sqlite, table).find((entry) => entry.name === column)?.notnull;

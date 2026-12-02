@@ -8,7 +8,6 @@ const tag = (chatId: number, target: string, tagKey: string, display = tagKey): 
   target,
   tagKey,
   display,
-  origin: "local",
   updatedAt: 100,
 });
 
@@ -69,7 +68,6 @@ const chat: ChatRow = {
   firstSeenAt: 100,
   missingSince: null,
   goneAt: null,
-  strictUpgrade: null,
   syncedAt: 100,
   polledUpTo: 0,
   lastPolledAt: null,
