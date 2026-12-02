@@ -64,15 +64,15 @@
       }
     },
     {
-      "name": "tag with legacy reference",
-      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNSIsInR5cGUiOiJ0YWciLCJwYXlsb2FkIjp7InRhcmdldCI6Im00MiIsInRhZyI6IlByb2pla3QgQSIsImFjdGl2ZSI6dHJ1ZX19",
+      "name": "tag",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNSIsInR5cGUiOiJ0YWciLCJwYXlsb2FkIjp7InRhcmdldCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsInRhZyI6IlByb2pla3QgQSIsImFjdGl2ZSI6dHJ1ZX19",
       "expect": {
         "ok": true,
         "event": {
           "id": "0b6e1c0e-0000-4000-8000-000000000005",
           "type": "tag",
           "payload": {
-            "target": "m42",
+            "target": "0b6e1c0e-0000-4000-8000-000000000001",
             "tag": "Projekt A",
             "active": true
           }
@@ -210,14 +210,6 @@
       }
     },
     {
-      "name": "reserved id",
-      "text": "cc1.eyJpZCI6Im0xMjM0NTY3OCIsInR5cGUiOiJtZXNzYWdlIiwicGF5bG9hZCI6e319",
-      "expect": {
-        "ok": false,
-        "reason": "bad_id"
-      }
-    },
-    {
       "name": "missing type",
       "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwOSJ9",
       "expect": {
@@ -285,35 +277,83 @@
   "headers": [
     {
       "name": "group header",
-      "text": "[cc1.eyJraW5kIjoiZ3JvdXAiLCJtb2RlcmF0aW9uIjp0cnVlfQ] Lerngruppe",
+      "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJtb2RlcmF0aW9uIjp0cnVlLCJuYW1lIjoiTGVybmdydXBwZSJ9",
       "expect": {
-        "display": "Lerngruppe",
-        "header": {
-          "kind": "group",
-          "moderation": true
-        }
+        "kind": "group",
+        "moderation": true,
+        "name": "Lerngruppe"
       }
     },
     {
       "name": "moderation defaults to false",
-      "text": "[cc1.eyJraW5kIjoiZGlyZWN0In0] A – B",
+      "text": "cc1.eyJraW5kIjoiZGlyZWN0IiwibmFtZSI6IkEg4oCTIEIifQ",
       "expect": {
-        "display": "A – B",
-        "header": {
-          "kind": "direct",
-          "moderation": false
-        }
+        "kind": "direct",
+        "moderation": false,
+        "name": "A – B"
       }
     },
     {
       "name": "personal header",
-      "text": "[cc1.eyJraW5kIjoicGVyc29uYWwifQ] Cloud-Sync",
+      "text": "cc1.eyJraW5kIjoicGVyc29uYWwiLCJuYW1lIjoiQ2xvdWQtU3luYyJ9",
       "expect": {
-        "display": "Cloud-Sync",
-        "header": {
-          "kind": "personal",
-          "moderation": false
-        }
+        "kind": "personal",
+        "moderation": false,
+        "name": "Cloud-Sync"
+      }
+    },
+    {
+      "name": "system header",
+      "text": "cc1.eyJraW5kIjoic3lzdGVtIiwibmFtZSI6IkhpbndlaXNlIn0",
+      "expect": {
+        "kind": "system",
+        "moderation": false,
+        "name": "Hinweise"
+      }
+    },
+    {
+      "name": "study room header",
+      "text": "cc1.eyJraW5kIjoic3R1ZHktcm9vbSIsIm5hbWUiOiJNdXN0ZXJwcsO8ZnVuZyAzIMK3IEFsZ29EYXQgwrcgQmxhdHQgNiJ9",
+      "expect": {
+        "kind": "study-room",
+        "moderation": false,
+        "name": "Musterprüfung 3 · AlgoDat · Blatt 6"
+      }
+    },
+    {
+      "name": "name may contain angle brackets, quotes and emoji",
+      "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJuYW1lIjoiYTxiPiBcImNcIiDwn46JIn0",
+      "expect": {
+        "kind": "group",
+        "moderation": false,
+        "name": "a<b> \"c\" 🎉"
+      }
+    },
+    {
+      "name": "name of 100 characters",
+      "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJuYW1lIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSJ9",
+      "expect": {
+        "kind": "group",
+        "moderation": false,
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "unknown fields are ignored",
+      "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJuYW1lIjoiTmFtZSIsImZ1dHVyZSI6WzFdfQ",
+      "expect": {
+        "kind": "group",
+        "moderation": false,
+        "name": "Name"
+      }
+    },
+    {
+      "name": "moderation is true only for the boolean true",
+      "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJtb2RlcmF0aW9uIjoieWVzIiwibmFtZSI6Ikxlcm5ncnVwcGUifQ",
+      "expect": {
+        "kind": "group",
+        "moderation": false,
+        "name": "Lerngruppe"
       }
     },
     {
@@ -322,92 +362,64 @@
       "expect": null
     },
     {
-      "name": "old suffix style is not a header",
-      "text": "Lerngruppe [cc1.eyJraW5kIjoiZ3JvdXAifQ]",
+      "name": "old bracket style is not a header",
+      "text": "[cc1.eyJraW5kIjoiZ3JvdXAiLCJuYW1lIjoiTmFtZSJ9] Name",
       "expect": null
     },
     {
-      "name": "no space after the bracket",
-      "text": "[cc1.eyJraW5kIjoiZ3JvdXAifQ]Name",
+      "name": "text after the header",
+      "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJuYW1lIjoiTmFtZSJ9 Name",
       "expect": null
     },
     {
       "name": "unknown kind",
-      "text": "[cc1.eyJraW5kIjoiZm9ydW0ifQ] Name",
+      "text": "cc1.eyJraW5kIjoiZm9ydW0iLCJuYW1lIjoiTmFtZSJ9",
       "expect": null
     },
     {
       "name": "newer header version",
-      "text": "[cc2.eyJraW5kIjoiZ3JvdXAifQ] Name",
+      "text": "cc2.eyJraW5kIjoiZ3JvdXAiLCJuYW1lIjoiTmFtZSJ9",
       "expect": null
     },
     {
-      "name": "display name too short",
-      "text": "[cc1.eyJraW5kIjoiZ3JvdXAifQ] A",
+      "name": "missing name",
+      "text": "cc1.eyJraW5kIjoiZ3JvdXAifQ",
       "expect": null
     },
     {
-      "name": "empty display name",
-      "text": "[cc1.eyJraW5kIjoiZ3JvdXAifQ] ",
+      "name": "name is not a string",
+      "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJuYW1lIjo1fQ",
+      "expect": null
+    },
+    {
+      "name": "name too short",
+      "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJuYW1lIjoiQSJ9",
+      "expect": null
+    },
+    {
+      "name": "name of only spaces",
+      "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJuYW1lIjoiICAgIn0",
+      "expect": null
+    },
+    {
+      "name": "name of 101 characters",
+      "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJuYW1lIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEifQ",
+      "expect": null
+    },
+    {
+      "name": "name with a control character",
+      "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJuYW1lIjoiYVxuYiJ9",
       "expect": null
     },
     {
       "name": "broken base64",
-      "text": "[cc1.e] Name",
+      "text": "cc1.e",
       "expect": null
     },
     {
       "name": "header JSON is an array",
-      "text": "[cc1.W10] Name",
+      "text": "cc1.W10",
       "expect": null
-    },
-    {
-      "name": "display name of 100 characters",
-      "text": "[cc1.eyJraW5kIjoiZ3JvdXAifQ] aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "expect": {
-        "display": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "header": {
-          "kind": "group",
-          "moderation": false
-        }
-      }
-    },
-    {
-      "name": "display name of 101 characters",
-      "text": "[cc1.eyJraW5kIjoiZ3JvdXAifQ] aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "expect": null
-    },
-    {
-      "name": "display name containing <",
-      "text": "[cc1.eyJraW5kIjoiZ3JvdXAifQ] a<b",
-      "expect": null
-    },
-    {
-      "name": "display name containing >",
-      "text": "[cc1.eyJraW5kIjoiZ3JvdXAifQ] a>b",
-      "expect": null
-    },
-    {
-      "name": "display name is validated untrimmed",
-      "text": "[cc1.eyJraW5kIjoiZ3JvdXAifQ]  A",
-      "expect": {
-        "display": " A",
-        "header": {
-          "kind": "group",
-          "moderation": false
-        }
-      }
-    },
-    {
-      "name": "moderation is true only for the boolean true",
-      "text": "[cc1.eyJraW5kIjoiZ3JvdXAiLCJtb2RlcmF0aW9uIjoieWVzIn0] Lerngruppe",
-      "expect": {
-        "display": "Lerngruppe",
-        "header": {
-          "kind": "group",
-          "moderation": false
-        }
-      }
     }
   ]
 }

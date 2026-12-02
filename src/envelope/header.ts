@@ -1,24 +1,43 @@
 import { decodeBase64Url, encodeBase64Url } from "./base64url";
-import { decodeUtf8, encodeUtf8 } from "./utf8";
 import type { ChatHeader, ChatKind } from "./types";
+import { decodeUtf8, encodeUtf8 } from "./utf8";
 
-const headerPattern = /^\[cc1\.([A-Za-z0-9_-]+)\] ([\s\S]+)$/;
+const headerPattern = /^cc1\.([A-Za-z0-9_-]+)$/;
+
+/** Length limits of the header name, in UTF-16 units (envelope spec section 3). */
+export const MIN_CHAT_NAME_LENGTH = 2;
+export const MAX_CHAT_NAME_LENGTH = 100;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isValidDisplayName(display: string): boolean {
-  return display.length >= 2 && display.length <= 100 && !/[<>]/.test(display);
+function hasControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
 }
 
-function isChatKind(value: unknown): value is ChatKind {
-  return value === "group" || value === "direct" || value === "personal" || value === "system";
+export function isChatKind(value: unknown): value is ChatKind {
+  return value === "group" || value === "direct" || value === "personal" || value === "system" ||
+    value === "study-room";
 }
 
-export function parseChatHeader(name: string): { display: string; header: ChatHeader } | null {
+/** 2 to 100 units, at least 2 after trimming, no control characters. `<`, `>` and quotes are fine. */
+export function isValidChatName(name: unknown): name is string {
+  return typeof name === "string" &&
+    name.length >= MIN_CHAT_NAME_LENGTH &&
+    name.length <= MAX_CHAT_NAME_LENGTH &&
+    name.trim().length >= MIN_CHAT_NAME_LENGTH &&
+    !hasControlCharacter(name);
+}
+
+/** Parses a server chat name as a header, or returns null when it is not one. */
+export function parseChatHeader(name: string): ChatHeader | null {
   const match = headerPattern.exec(name);
-  if (!match || !isValidDisplayName(match[2])) return null;
+  if (!match) return null;
   const bytes = decodeBase64Url(match[1]);
   if (bytes === null) return null;
   const json = decodeUtf8(bytes);
@@ -29,38 +48,37 @@ export function parseChatHeader(name: string): { display: string; header: ChatHe
   } catch {
     return null;
   }
-  if (!isRecord(value) || !isChatKind(value.kind)) return null;
-  return {
-    display: match[2],
-    header: { kind: value.kind, moderation: value.moderation === true },
-  };
+  if (!isRecord(value) || !isChatKind(value.kind) || !isValidChatName(value.name)) return null;
+  return { kind: value.kind, moderation: value.moderation === true, name: value.name };
 }
 
 /**
- * The header of a chat, or null when the chat is foreign (ADR-007 section 3). Chat 0 is never
- * strict, and the header kind must match the server's `directchat` flag.
+ * The header of a chat, or null when the chat is not ours (ADR-011). Chat 0 is never ours, and
+ * the header kind must match the server's `directchat` flag.
  */
 export function chatHeaderOf(chat: {
   id: number;
   name: string;
   directchat: boolean;
-}): { display: string; header: ChatHeader } | null {
+}): ChatHeader | null {
   if (chat.id === 0) return null;
-  const parsed = parseChatHeader(chat.name);
-  if (parsed === null) return null;
-  const direct = parsed.header.kind === "direct";
-  return direct === chat.directchat ? parsed : null;
+  const header = parseChatHeader(chat.name);
+  if (header === null) return null;
+  return (header.kind === "direct") === chat.directchat ? header : null;
 }
 
-export function buildChatName(display: string, header: ChatHeader): string {
-  if (!isValidDisplayName(display)) {
-    throw new RangeError("Display name must be 2 to 100 characters and contain neither < nor >");
-  }
-  if (!isChatKind(header.kind) || (typeof header.moderation !== "boolean")) {
+/** The server chat name for a header: `cc1.<base64url JSON>`. Throws on an invalid header. */
+export function buildChatName(header: ChatHeader): string {
+  if (!isChatKind(header.kind) || typeof header.moderation !== "boolean") {
     throw new TypeError("Invalid chat header");
   }
-  const body = encodeBase64Url(encodeUtf8(JSON.stringify({ kind: header.kind, moderation: header.moderation })));
-  return `[cc1.${body}] ${display}`;
+  if (!isValidChatName(header.name)) {
+    throw new RangeError("Chat name must be 2 to 100 characters without control characters");
+  }
+  const body = encodeBase64Url(
+    encodeUtf8(JSON.stringify({ kind: header.kind, moderation: header.moderation, name: header.name })),
+  );
+  return `cc1.${body}`;
 }
 
 export function normalizeTag(tag: string): string {

@@ -1,21 +1,15 @@
-export type ChatKind = "group" | "direct" | "personal" | "system";
+// src_envelope_types.ts
+export type ChatKind = "group" | "direct" | "personal" | "system" | "study-room";
 
+/** The decoded chat header (envelope spec section 3). The server chat name is `cc1.<base64url JSON>`. */
 export interface ChatHeader {
   kind: ChatKind;
   moderation: boolean;
+  /** Display name, 2 to 100 UTF-16 units. */
+  name: string;
 }
 
-/**
- * A chat that became strict through a `chat.upgrade` event instead of a name header
- * (ADR-007 section 3). `fromId` is the server id of the upgrade row: the strict start.
- */
-export interface StrictUpgrade {
-  fromId: number;
-  kind: ChatKind;
-  moderation: boolean;
-}
-
-export type Reference = string;
+export type Reference = string; //NOSONAR it is just for type clarity, not a real type
 
 export interface MessagePayload {
   text: string;
@@ -59,11 +53,6 @@ export interface ChatRenamePayload {
   name: string;
 }
 
-export interface ChatUpgradePayload {
-  kind: ChatKind;
-  moderation?: boolean;
-}
-
 export interface PreferenceSetPayload {
   key: "learning_status" | "mute" | "read_marker";
   chatId?: number;
@@ -82,7 +71,6 @@ export type KnownEventType =
   | "joined"
   | "left"
   | "chat.rename"
-  | "chat.upgrade"
   | "preference.set";
 
 export type KnownEventPayload =
@@ -95,7 +83,6 @@ export type KnownEventPayload =
   | VotePayload
   | Record<string, never>
   | ChatRenamePayload
-  | ChatUpgradePayload
   | PreferenceSetPayload;
 
 export interface EnvelopeEvent<T extends string = string, P = Record<string, unknown>> {
@@ -114,7 +101,6 @@ export type KnownEnvelopeEvent =
   | EnvelopeEvent<"vote", VotePayload>
   | EnvelopeEvent<"joined" | "left", Record<string, never>>
   | EnvelopeEvent<"chat.rename", ChatRenamePayload>
-  | EnvelopeEvent<"chat.upgrade", ChatUpgradePayload>
   | EnvelopeEvent<"preference.set", PreferenceSetPayload>;
 
 /**
@@ -155,7 +141,6 @@ export type ValidationResult =
   | { ok: true; event: DecodedEnvelopeEvent; known: false }
   | { ok: false; reason: "bad_payload" };
 
-export type ProjectionSource = "event" | "plain" | "legacy";
 export type Participation = "verified" | "unverified" | "outsider";
 
 export interface ProjectionRow {
@@ -191,22 +176,19 @@ export interface TimelineItem {
   kind: TimelineKind;
   author: string;
   eventId: string | null;
-  source: ProjectionSource;
   participation: Participation;
   text?: string;
   edited?: boolean;
   deleted?: boolean;
   replyTo?: Reference | null;
-  displayLabel?: string;
   systemEvent?: "joined" | "left" | "chat.rename";
   renamedTo?: string;
   outsiderGroup?: OutsiderGroup;
 }
 
 export interface ProjectChatResult {
-  mode: "foreign" | "strict";
+  /** `null` when the chat name is no valid header: the projection is then empty. */
   header: ChatHeader | null;
-  startServerId: number | null;
   displayName: string;
   timeline: TimelineItem[];
   reactions: Record<string, Record<string, string[]>>;
@@ -222,5 +204,7 @@ export interface ProjectChatResult {
     unknownType: number;
     rejected: number;
     duplicates: number;
+    /** Rows that are not envelope events. They are hidden (ADR-011). */
+    plain: number;
   };
 }
