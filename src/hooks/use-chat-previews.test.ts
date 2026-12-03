@@ -6,7 +6,7 @@ import { PROJECTION_VERSION } from "../messaging/projectionService";
 import * as runtimeModule from "../messaging/runtime";
 import { MemoryAccountStorageFactory } from "../storage/memory";
 import type { AccountStorage } from "../storage/ports";
-import type { ChatProjectionRow, ChatSnapshot, RawMessageInput } from "../storage/types";
+import type { ChatProjectionRow, ChatSnapshot } from "../storage/types";
 import { useChatPreviews } from "./use-chat-previews";
 
 type RuntimeModule = typeof import("../messaging/runtime");
@@ -29,12 +29,6 @@ jest.mock("../messaging/runtime", () => {
       },
       emitChats: () => {
         for (const listener of [...chatListeners]) listener();
-      },
-      subscribeAnyMessages: (listener: () => void) => {
-        anyMessageListeners.add(listener);
-        return () => {
-          anyMessageListeners.delete(listener);
-        };
       },
       emitMessages: () => {
         for (const listener of [...anyMessageListeners]) listener();
@@ -77,23 +71,6 @@ function snapshot(id: number, name: string): ChatSnapshot {
     joined: true,
     ownerUserid: null,
     members: [],
-  };
-}
-
-function message(id: number, chatId: number, text: string): RawMessageInput {
-  return {
-    id,
-    userid: "user1",
-    userNick: null,
-    userFullname: null,
-    userHash: null,
-    serverTime: null,
-    sentAt: 1000 + id,
-    important: false,
-    text,
-    photoId: null,
-    fileId: null,
-    position: null,
   };
 }
 
@@ -154,12 +131,12 @@ describe("useChatPreviews", () => {
 
   test("reads the strict preview from the stored state row", async () => {
     await storage.chats.applySnapshot(
-      [snapshot(1, buildChatName("Strict", { kind: "group", moderation: false }))],
+      [snapshot(1, buildChatName({ kind: "group", moderation: false, name: "Strict" }))],
       0,
     );
     await storage.chatProjections.upsert(stateRow(1));
     const view = await render();
-    expect(view.latest()?.strictPreviewByChat[1]).toEqual({
+    expect(view.latest()?.previewByChat[1]).toEqual({
       text: "Letzte Nachricht",
       author: "user2",
       time: 1234,
@@ -171,61 +148,52 @@ describe("useChatPreviews", () => {
 
   test("falls back to null when the state row is missing", async () => {
     await storage.chats.applySnapshot(
-      [snapshot(1, buildChatName("Strict", { kind: "group", moderation: false }))],
+      [snapshot(1, buildChatName({ kind: "group", moderation: false, name: "Strict" }))],
       0,
     );
     const view = await render();
-    expect(view.latest()?.strictPreviewByChat[1]).toBeNull();
+    expect(view.latest()?.previewByChat[1]).toBeNull();
     view.unmount();
   });
 
   test("falls back to null when the state row has an older version", async () => {
     await storage.chats.applySnapshot(
-      [snapshot(1, buildChatName("Strict", { kind: "group", moderation: false }))],
+      [snapshot(1, buildChatName({ kind: "group", moderation: false, name: "Strict" }))],
       0,
     );
     await storage.chatProjections.upsert(stateRow(1, { version: PROJECTION_VERSION - 1 }));
     const view = await render();
-    expect(view.latest()?.strictPreviewByChat[1]).toBeNull();
+    expect(view.latest()?.previewByChat[1]).toBeNull();
     view.unmount();
   });
 
   test("falls back to null when the state row has no visible message", async () => {
     await storage.chats.applySnapshot(
-      [snapshot(1, buildChatName("Strict", { kind: "group", moderation: false }))],
+      [snapshot(1, buildChatName({ kind: "group", moderation: false, name: "Strict" }))],
       0,
     );
     await storage.chatProjections.upsert(
       stateRow(1, { lastVisibleId: null, lastText: null, lastAuthor: null, lastTime: null }),
     );
     const view = await render();
-    expect(view.latest()?.strictPreviewByChat[1]).toBeNull();
-    view.unmount();
-  });
-
-  test("keeps the raw latest row of a foreign chat and no strict preview", async () => {
-    await storage.chats.applySnapshot([snapshot(2, "Foreign")], 0);
-    await storage.messages.appendBatch(2, [message(3, 2, "Hallo")], 0);
-    const view = await render();
-    expect(view.latest()?.latestByChat[2]?.text).toBe("Hallo");
-    expect(view.latest()?.strictPreviewByChat[2]).toBeUndefined();
+    expect(view.latest()?.previewByChat[1]).toBeNull();
     view.unmount();
   });
 
   test("re-reads the state row when a rebuild emits chat data", async () => {
     await storage.chats.applySnapshot(
-      [snapshot(1, buildChatName("Strict", { kind: "group", moderation: false }))],
+      [snapshot(1, buildChatName({ kind: "group", moderation: false, name: "Strict" }))],
       0,
     );
     const view = await render();
-    expect(view.latest()?.strictPreviewByChat[1]).toBeNull();
+    expect(view.latest()?.previewByChat[1]).toBeNull();
 
     await storage.chatProjections.upsert(stateRow(1));
     await act(async () => {
       runtimeModule.storageEvents.emitChatData(1);
       await flush();
     });
-    expect(view.latest()?.strictPreviewByChat[1]?.text).toBe("Letzte Nachricht");
+    expect(view.latest()?.previewByChat[1]?.text).toBe("Letzte Nachricht");
     view.unmount();
   });
 });

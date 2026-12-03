@@ -21,7 +21,6 @@ function chat(patch: Partial<ChatRow> = {}): ChatRow {
     firstSeenAt: 1,
     missingSince: null,
     goneAt: null,
-    strictUpgrade: null,
     syncedAt: 1,
     polledUpTo: 0,
     lastPolledAt: null,
@@ -59,7 +58,7 @@ describe("chat list selectors", () => {
   it("matches a strict chat by its display name and never by its header", () => {
     const strict = chat({
       id: 7,
-      name: buildChatName("Lerngruppe", { kind: "group", moderation: false }),
+      name: buildChatName({ kind: "group", moderation: false, name: "Lerngruppe" }),
     });
     expect(searchableChatName(strict)).toBe("Lerngruppe");
     expect(filterChatsByName([strict], "lerngruppe").map((row) => row.id)).toEqual([7]);

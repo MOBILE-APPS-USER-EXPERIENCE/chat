@@ -20,7 +20,6 @@ const item = (serverId: number, overrides: Partial<TimelineItem> = {}): Timeline
   kind: "message",
   author: "abcdit01",
   eventId: `event-${serverId}`,
-  source: "event",
   participation: "verified",
   text: `Text ${serverId}`,
   edited: false,
@@ -79,12 +78,9 @@ describe("strictEntryKey", () => {
     expect(strictEntryKey(confirmed)).toBe(strictEntryKey(pending));
   });
 
-  test("a plain row without an event id yields m-<serverId>", () => {
-    const plain = buildStrictEntries(
-      [item(7, { eventId: null, source: "plain" })],
-      { 7: day(6) },
-    )[0];
-    expect(strictEntryKey(plain)).toBe("m-7");
+  test("a plain row without an event id yields s-<serverId>", () => {
+    const noId = buildStrictEntries([item(7, { eventId: null })], { 7: day(6) })[0];
+    expect(strictEntryKey(noId)).toBe("s-7");
   });
 
   test("day separators and outsider groups get their own prefixes", () => {
@@ -102,7 +98,7 @@ describe("strictEntryKey", () => {
 describe("strictTarget", () => {
   test("prefers the event id and falls back to the plain reference", () => {
     expect(strictTarget(item(4))).toBe("event-4");
-    expect(strictTarget(item(4, { eventId: null, source: "plain" }))).toBe("m4");
+    expect(strictTarget(item(4, { eventId: null }))).toBe("");
   });
 });
 
@@ -110,9 +106,9 @@ describe("replyQuoteText", () => {
   test("finds the target by event id and by plain reference", () => {
     const timeline = [
       item(1, { text: "Hallo" }),
-      item(2, { eventId: null, source: "plain", text: "Alt" }),
+      item(2, { eventId: null, text: "Alt" }),
     ];
-    expect(replyQuoteText(timeline, "event-1")).toBe("Hallo");
+    expect(replyQuoteText([item(1, { text: "Hallo" })], "event-1")).toBe("Hallo");
     expect(replyQuoteText(timeline, "m2")).toBe("Alt");
   });
 
@@ -233,13 +229,5 @@ describe("filterTimelineByTag", () => {
 
   test("returns an empty list for a tag nobody carries", () => {
     expect(filterTimelineByTag(projection, "Unbekannt")).toEqual([]);
-  });
-
-  test("matches a plain row by its m<serverId> target", () => {
-    const plain = {
-      timeline: [item(4, { eventId: null })],
-      tags: { m4: [{ key: "prüfung", display: "Prüfung" }] },
-    } as unknown as ProjectChatResult;
-    expect(filterTimelineByTag(plain, "Prüfung").map((entry) => entry.serverId)).toEqual([4]);
   });
 });

@@ -1,5 +1,4 @@
 import type { ProjectChatResult } from "../envelope";
-import type { MessageSearchHit } from "../storage/searchMessages";
 import type { ChatRow, MessageTagRow, RawMessage } from "../storage/types";
 
 /**
@@ -18,6 +17,14 @@ import type { ChatRow, MessageTagRow, RawMessage } from "../storage/types";
  * `term` must already be normalised with `normalizeSearchText`.
  */
 import { normalizeSearchText } from "../utils/search-text";
+
+export type MessageSearchHit = {
+  chat: ChatRow;
+  message: RawMessage;
+  tags: string[];
+  /** The projected text the hit matched. */
+  body: string;
+};
 
 export function searchStrictChat(args: {
   chat: ChatRow;

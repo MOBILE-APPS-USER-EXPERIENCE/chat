@@ -11,8 +11,7 @@ export function outboxKey(rows: readonly OutboxRow[]): string {
   return rows
     .map(
       (row) =>
-        `${row.clientMessageId}:${row.status}:${row.attempts}:${row.lastError ?? ""}:${
-          row.text === null ? "0" : `1${row.text}`
+        `${row.clientMessageId}:${row.status}:${row.attempts}:${row.lastError ?? ""}:${row.text === null ? "0" : `1${row.text}`
         }`,
     )
     .join(",");
@@ -33,9 +32,6 @@ export function describeOutboxError(lastError: string | null): string {
 export function describeSendError(error: unknown): string {
   if (error instanceof Error && error.message === "Chat is read-only") {
     return "Dieser Chat ist schreibgeschützt.";
-  }
-  if (error instanceof Error && error.message === "Chat is upgrading") {
-    return "Der Chat wird gerade in einen strikten Chat umgewandelt. Bitte kurz warten.";
   }
   return "Senden fehlgeschlagen.";
 }
