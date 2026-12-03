@@ -292,7 +292,7 @@ describe("appendPendingRows", () => {
 
     const items = result.timeline.filter((item) => item.eventId === pendingId);
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ serverId: 4, source: "event" });
+    expect(items[0]).toMatchObject({ serverId: 4 });
     expect(result.counters.duplicates).toBe(1);
   });
 

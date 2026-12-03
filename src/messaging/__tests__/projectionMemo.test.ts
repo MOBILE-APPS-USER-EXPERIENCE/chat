@@ -1,6 +1,6 @@
 /** @jest-environment node */
 
-import { buildChatName } from "../../envelope";
+import { buildChatName, encodeEvent } from "../../envelope";
 import type { ChatRow, RawMessage } from "../../storage/types";
 import { ProjectionMemo, projectChatMemoized } from "../projectionMemo";
 import { toProjectionInput } from "../strictChat";
@@ -40,7 +40,11 @@ const row = (id: number, text: string): RawMessage => ({
   sentAt: 1000 + id,
   receivedAt: 2000 + id,
   important: false,
-  text,
+  text: encodeEvent({
+    id: `evt-${String(id).padStart(8, "0")}`,
+    type: "message",
+    payload: { text },
+  }),
   photoId: null,
   fileId: null,
   position: null,

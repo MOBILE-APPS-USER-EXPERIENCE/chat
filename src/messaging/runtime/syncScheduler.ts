@@ -283,20 +283,6 @@ export class SyncScheduler {
   }
 
   /**
-   * Enqueues one text message for the active account and immediately kicks off a send attempt.
-   * Throws (plain `Error`) when there is no active account storage yet, or when `text` is empty
-   * after trimming — the caller (the composer UI) shows this to the user.
-   */
-  async enqueueMessage(chatId: number, text: string): Promise<void> {
-    if (this.outboxService === null) {
-      throw new Error("No active account to enqueue a message into");
-    }
-    await this.outboxService.enqueue(chatId, text);
-    this.deps.events.emitOutbox(chatId);
-    this.flushOutbox(chatId);
-  }
-
-  /**
    * Enqueues one envelope event for the active account and immediately kicks off a send attempt.
    * The event id becomes the outbox `clientMessageId`, so a retry posts the same text. Throws
    * (plain `Error`) when there is no active account storage yet, or when the event is invalid.
@@ -329,12 +315,6 @@ export class SyncScheduler {
     return discarded;
   }
 
-  /** Changes the text of an unsent outbox message (ADR-006). False while it is being sent. */
-  async updateOutboxText(clientMessageId: string, text: string): Promise<boolean> {
-    if (this.outboxService === null) return false;
-    return this.outboxService.updateText(clientMessageId, text);
-  }
-
   /**
    * Edits one unsent message of a chat (ADR-007 section 5) and republishes the outbox of that
    * chat. No flush: the row is not due again, and a row that is being sent is reported as busy.
@@ -344,17 +324,11 @@ export class SyncScheduler {
     chatId: number,
     clientMessageId: string,
     text: string,
-    strict: boolean,
   ): Promise<"updated" | "busy" | "gone"> {
     if (this.outboxService === null) {
       throw new Error("No active account to update a message in");
     }
-    const result = await this.outboxService.updatePendingMessage(
-      chatId,
-      clientMessageId,
-      text,
-      strict,
-    );
+    const result = await this.outboxService.updatePendingMessage(chatId, clientMessageId, text);
     this.deps.events.emitOutbox(chatId);
     return result;
   }

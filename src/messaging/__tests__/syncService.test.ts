@@ -657,12 +657,13 @@ describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
 
     it('refreshChats waits for a held cycle then fetches again instead of using a stale snapshot', async () => {
         const h = await harness(makeStorage);
-        h.api.chats = [snap(1, { name: 'Stale' })];
+        const named = (name: string) => buildChatName({ kind: 'group', moderation: false, name });
+        h.api.chats = [snap(1, { name: named('Stale') })];
         const release = h.api.holdChats();
         const cycle = h.service.runCycle();
         await flush();
 
-        h.api.chats = [snap(1, { name: 'Newer' })];
+        h.api.chats = [snap(1, { name: named('Newer') })];
         const refresh = h.service.refreshChats();
         await flush();
         expect(h.api.callsOf('getChats')).toHaveLength(1);
@@ -670,7 +671,7 @@ describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
         release();
         await cycle;
         expect(await refresh).toBe('updated');
-        expect((await h.storage.chats.get(1))?.name).toBe('Newer');
+        expect((await h.storage.chats.get(1))?.name).toBe(named('Newer'));
         expect(h.api.callsOf('getChats')).toHaveLength(2);
     });
 

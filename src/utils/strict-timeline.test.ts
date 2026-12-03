@@ -103,13 +103,9 @@ describe("strictTarget", () => {
 });
 
 describe("replyQuoteText", () => {
-  test("finds the target by event id and by plain reference", () => {
-    const timeline = [
-      item(1, { text: "Hallo" }),
-      item(2, { eventId: null, text: "Alt" }),
-    ];
-    expect(replyQuoteText([item(1, { text: "Hallo" })], "event-1")).toBe("Hallo");
-    expect(replyQuoteText(timeline, "m2")).toBe("Alt");
+  test("finds the target by event id", () => {
+    const timeline = [item(1, { text: "Hallo" })];
+    expect(replyQuoteText(timeline, "event-1")).toBe("Hallo");
   });
 
   test("reports a missing and a deleted target", () => {

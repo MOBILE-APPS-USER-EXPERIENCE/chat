@@ -2,7 +2,7 @@
 import { Button, TextArea } from "@/components/controls";
 import type { TamaguiElement } from "@tamagui/web";
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Image, KeyboardAvoidingView, type ImageStyle } from "react-native";
 import { isWeb, Spinner, Text, XStack, YStack } from "tamagui";
 
@@ -32,7 +32,6 @@ import { PendingOutboxError } from "@/messaging/errors";
 import { isPrivateChat, setForwardSource } from "@/messaging/forward-message";
 import { chatWriter, syncRuntime } from "@/messaging/runtime";
 import { useSession } from "@/session/useSession";
-import type { OutboxRow } from "@/storage/types";
 import { chatAccess } from "@/utils/chat-access";
 import { chatDisplayName, describeChatActionError } from "@/utils/chat-actions";
 import { chatHeader, chatKind } from "@/utils/chat-header";
@@ -70,7 +69,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 const MAX_MESSAGE_LENGTH = 8000;
 const NO_TAGS: string[] = [];
 const NO_EMOJI: string[] = [];
-const NO_OUTBOX: OutboxRow[] = [];
 
 /** The reply draft of the composer; `target` is the envelope reference of the quoted message. */
 type ReplyDraft = { author: string; text: string; target: string };
@@ -136,8 +134,14 @@ function ChatContent({
   const activeTargetId =
     (searching ? searchResult?.hits[activeIndex]?.message.id : undefined) ?? targetId;
   const outbox = useOutbox(chatId);
-  const timeline = useChatTimeline(chatId, currentUserId, outbox.pending ?? NO_OUTBOX);
+  const timeline = useChatTimeline(chatId, currentUserId, outbox.pending);
   const { discard } = outbox;
+
+  useEffect(() => {
+    syncRuntime.setOpenChatId(chatId);
+    void syncRuntime.pollNow(chatId);
+    return () => syncRuntime.setOpenChatId(null);
+  }, [chatId]);
 
   // ADR-009: questions and upvotes only in study rooms (header kind, ADR-011).
   const isStudyRoom = chat !== null && chatKind(chat) === "study-room";

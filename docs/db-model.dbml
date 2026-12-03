@@ -66,13 +66,13 @@ Enum attachment_state {
 }
 
 Table chats {
-  id integer [pk, not null, note: '0 = main chat']
+  id integer [pk, not null, note: 'server chat id. Chat 0 is never stored (ADR-011).']
   name text [not null]
   visibility chat_visibility [not null]
   directchat boolean [not null, default: false]
   role chat_role [not null, note: 'role of the current user']
   joined boolean [not null]
-  owner_userid text [note: 'null for main chat / deleted owner. Soft ref to profiles.userid. stored lowercase; the mapper lowercases userids before they reach a repository']
+  owner_userid text [note: 'null for a deleted owner. Soft ref to profiles.userid. stored lowercase; the mapper lowercases userids before they reach a repository']
   first_seen_at integer [not null, note: 'local, also used as invite time (#17), unreliable']
   missing_since integer [note: 'first time getchats omitted it; chat stays readable while absent']
   gone_at integer [note: 'confirmed deleted; chat stays readable and is never automatically purged']
@@ -112,7 +112,7 @@ Table raw_messages {
   user_hash text
   server_time text [note: 'Y-m-d_H-i-s, unknown timezone, display only']
   important boolean [not null, default: false]
-  text text [note: 'sanitised by the server: quotes are HTML entities']
+  text text [note: 'raw text as received; an envelope event for every row we interpret']
   photo_id text
   file_id text
   position text
@@ -126,7 +126,7 @@ Table raw_messages {
 }
 
 Table outbox {
-  client_message_id text [pk, note: 'local uuid, kept for the later envelope']
+  client_message_id text [pk, note: 'local uuid; for an envelope event it is the event id']
   chat_id integer [not null]
   text text
   photo_uri text
@@ -142,7 +142,7 @@ Table outbox {
   indexes {
     (status, next_retry_at)
   }
-  Note: 'Row is deleted after postmessage returns 200. On app start reset sending -> pending (rare duplicate possible).'
+  Note: 'Every row is the final wire text of one envelope event. Row is deleted after postmessage returns 200. On app start reset sending -> pending (the retry posts byte-identical text, the projector dedups it).'
 }
 
 // Replaces local_user_data. Scalar last-writer-wins registers only.

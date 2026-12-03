@@ -99,9 +99,12 @@ export function messageTagRepositoryContract(
     });
 
     it("lists all chats for account-wide search, ties broken by ascending chat id", async () => {
-      await storage.messageTags.replaceProjected(2, [tag("evt-00000001", "a")], 100);
+      await storage.messageTags.replaceProjected(
+        2,
+        [tag("evt-00000001", "a"), tag("evt-00000000", "c")],
+        100,
+      );
       await storage.messageTags.replaceProjected(1, [tag("evt-00000001", "a")], 100);
-      await storage.messageTags.replaceProjected(2, [tag("evt-00000000", "c")], 100);
       expect(
         (await storage.messageTags.listAll()).map((row) => [row.chatId, row.target, row.tagKey]),
       ).toEqual([
