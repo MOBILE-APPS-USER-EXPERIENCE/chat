@@ -1,3 +1,4 @@
+import { chatHeaderOf } from '@/envelope';
 import type { ChatRow } from '../storage/types';
 import { AccessDeniedError, InvalidTokenError } from './errors';
 import { pollChat } from './pollChat';
@@ -143,14 +144,17 @@ export class SyncService {
         const fetched = await this.attempt(null, report.errors, () => this.deps.api.getChats());
         this.assertAlive();
         if (!fetched.ok) return;   // report.chats stays 'failed'; nothing is applied
-        const snapshotJson = JSON.stringify(fetched.value);
+        // ADR-011: only chats with a valid header exist for this app. Chat 0 and foreign chats are
+        // dropped here, so they are never stored, polled, listed or searched.
+        const ours = fetched.value.filter(chat => chatHeaderOf(chat) !== null);
+        const snapshotJson = JSON.stringify(ours);
         if (this.lastAppliedChatsSnapshot !== undefined &&
             snapshotJson === this.lastAppliedChatsSnapshot) {
             report.chats = 'unchanged';
             return;
         }
         const applied = await this.attempt(null, report.errors, () =>
-            this.deps.storage.chats.applySnapshot(fetched.value, this.deps.now()));
+            this.deps.storage.chats.applySnapshot(ours, this.deps.now()));
         if (applied.ok) {
             this.lastAppliedChatsSnapshot = snapshotJson;
             report.chats = 'updated';

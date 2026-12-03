@@ -1,11 +1,11 @@
 /** @jest-environment node */
 
 import { buildChatName, encodeEvent } from "../../envelope";
+import { openTestDatabase } from "../../storage/__tests__/sqliteTestDb";
 import { createSqliteAccountStorage } from "../../storage/db/sqliteAccountStorage";
 import { MemoryAccountStorageFactory } from "../../storage/memory";
 import type { AccountStorage } from "../../storage/ports";
 import type { ChatSnapshot, RawMessageInput } from "../../storage/types";
-import { openTestDatabase } from "../../storage/__tests__/sqliteTestDb";
 import {
   PROJECTION_VERSION,
   ProjectionService,
@@ -15,7 +15,7 @@ import {
 const owner = "abcdit01";
 const member = "efghit02";
 
-const strictName = buildChatName("Strict", { kind: "group", moderation: false });
+const strictName = buildChatName({ kind: "group", moderation: false, name: "Strict" });
 
 const snapshot = (id: number, overrides: Partial<ChatSnapshot> = {}): ChatSnapshot => ({
   id,
@@ -181,7 +181,6 @@ describe.each(backends)("ProjectionService (%s storage)", (_name, makeStorage) =
         target: MESSAGE_EVENT,
         tagKey: "prüfung",
         display: "Prüfung",
-        origin: "event",
         updatedAt: 5_000,
       },
     ]);
@@ -191,7 +190,6 @@ describe.each(backends)("ProjectionService (%s storage)", (_name, makeStorage) =
         target: MESSAGE_EVENT,
         userid: member,
         emoji: "👍",
-        origin: "event",
         updatedAt: 5_000,
       },
     ]);
@@ -262,31 +260,6 @@ describe.each(backends)("ProjectionService (%s storage)", (_name, makeStorage) =
     await expect(service.rebuildChat(1)).resolves.toBe("projected");
     expect(await storage.messageTags.listByChat(1)).toEqual([]);
     expect(await storage.messageReactions.listByChat(1)).toHaveLength(1);
-  });
-
-  it("keeps origin local rows of the same chat", async () => {
-    const { storage, service } = await harness(makeStorage);
-    await seed(storage);
-    await storage.messageTags.replaceForTarget(
-      1,
-      "m3",
-      [{ tagKey: "lokal", display: "Lokal" }],
-      "local",
-      1_500,
-    );
-
-    await service.rebuildChat(1);
-
-    const tags = await storage.messageTags.listByChat(1);
-    expect(tags).toContainEqual({
-      chatId: 1,
-      target: "m3",
-      tagKey: "lokal",
-      display: "Lokal",
-      origin: "local",
-      updatedAt: 1_500,
-    });
-    expect(tags.filter((tag) => tag.origin === "event")).toHaveLength(1);
   });
 
   it("clips the preview text to 200 units without splitting a surrogate pair", async () => {

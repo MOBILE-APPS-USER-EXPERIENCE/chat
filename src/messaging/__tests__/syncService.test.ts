@@ -1,5 +1,6 @@
 /** @jest-environment node */
 
+import { buildChatName } from '@/envelope';
 import { openTestDatabase } from '../../storage/__tests__/sqliteTestDb';
 import { createSqliteAccountStorage } from '../../storage/db/sqliteAccountStorage';
 import { MemoryAccountStorageFactory } from '../../storage/memory';
@@ -80,13 +81,13 @@ describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
     it('runs a full cycle: stores chats, members, profiles and messages, open chat first', async () => {
         const h = await harness(makeStorage);
         h.api.chats = [
-            snap(0, { visibility: 'public', ownerUserid: null }),
             snap(1, { ownerUserid: 'abcdit01', members: [{ userid: 'abcdit01', role: 'owner' }] }),
             snap(2, { joined: false }),
+            snap(3),
         ];
         h.api.profiles = [profile('abcdit01', 'h1')];
-        h.api.messages.set(0, [msg(1), msg(2)]);
         h.api.messages.set(1, [msg(1, 'a')]);
+        h.api.messages.set(3, [msg(1), msg(2)]);
 
         const result = await h.service.runCycle({ openChatId: 1 });
 
@@ -94,16 +95,33 @@ describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
             status: 'ok', chats: 'updated', profiles: 'updated',
             polled: [
                 { chatId: 1, result: { status: 'ok', inserted: 1 } },
-                { chatId: 0, result: { status: 'ok', inserted: 2 } },
+                { chatId: 3, result: { status: 'ok', inserted: 2 } },
             ],
             gone: [], errors: [],
         });
         expect(h.api.calls.map(call => call.method)).toEqual(['getChats', 'getProfiles', 'getMessages', 'getMessages']);
-        expect((await h.storage.chats.list()).map(chat => chat.id)).toEqual([0, 1, 2]);
+        expect((await h.storage.chats.list()).map(chat => chat.id)).toEqual([1, 2, 3]);
         expect(await h.storage.chats.listMembers(1)).toEqual([{ userid: 'abcdit01', role: 'owner' }]);
         expect(await h.storage.profiles.get('abcdit01')).toMatchObject({ hash: 'h1', fetchedAt: 1_000 });
         expect((await h.storage.messages.get(1, 1))?.text).toBe('a');
-        expect(await h.storage.chats.get(0)).toMatchObject({ polledUpTo: 2 });
+    });
+
+    it('drops chat 0 and chats without a valid header before storing and polling', async () => {
+        const h = await harness(makeStorage);
+        h.api.chats = [
+            snap(0, { name: buildChatName({ kind: 'group', moderation: false, name: 'Main' }) }),
+            snap(1, { name: 'Fremdes Team' }),
+            snap(2, { name: 'cc1.kaputt' }),
+            snap(3),
+        ];
+        for (const id of [0, 1, 2, 3]) h.api.messages.set(id, [msg(1)]);
+
+        const result = details(await h.service.runCycle());
+
+        expect((await h.storage.chats.list()).map(chat => chat.id)).toEqual([3]);
+        expect(result.polled.map(entry => entry.chatId)).toEqual([3]);
+        expect(h.api.messageCalls(0)).toEqual([]);
+        expect(h.api.messageCalls(1)).toEqual([]);
     });
 
     it('does not apply a snapshot when getChats fails and still polls the known chats', async () => {
@@ -565,10 +583,12 @@ describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
         const h = await harness(makeStorage);
         h.api.chats = [snap(1, { members: [{ userid: 'abcdit01', role: 'owner' }] })];
         await h.service.runCycle();
-        h.api.chats = [snap(1, { members: [
-            { userid: 'abcdit01', role: 'owner' },
-            { userid: 'efghit02', role: 'invited' },
-        ] })];
+        h.api.chats = [snap(1, {
+            members: [
+                { userid: 'abcdit01', role: 'owner' },
+                { userid: 'efghit02', role: 'invited' },
+            ]
+        })];
         const applySpy = jest.spyOn(h.storage.chats, 'applySnapshot');
 
         expect(details(await h.service.runCycle()).chats).toBe('updated');
@@ -616,11 +636,9 @@ describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
     it('is idempotent: a second cycle against an unchanged server leaves syncedAt unchanged', async () => {
         const h = await harness(makeStorage, { profilesIntervalMs: 0, otherChatsIntervalMs: 0 });
         h.api.chats = [
-            snap(0, { visibility: 'public', ownerUserid: null }),
             snap(1, { ownerUserid: 'abcdit01', members: [{ userid: 'abcdit01', role: 'owner' }, { userid: 'efghit02', role: 'invited' }] }),
         ];
         h.api.profiles = [profile('abcdit01', 'h1'), profile('efghit02', 'h2')];
-        h.api.messages.set(0, [msg(1), msg(2)]);
         h.api.messages.set(1, [msg(1), msg(2), msg(3)]);
 
         await h.service.runCycle({ openChatId: 1 });

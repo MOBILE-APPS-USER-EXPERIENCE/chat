@@ -54,17 +54,6 @@ export class PendingOutboxError extends Error {
     }
 }
 
-/**
- * Turning a chat into a strict chat was refused (ADR-007 section 3). `reason` is the blocker
- * from `upgradeBlocker`; the message never contains chat data.
- */
-export class UpgradeNotAllowedError extends Error {
-    constructor(readonly reason: string) {
-        super(`Chat cannot be upgraded: ${reason}`);
-        this.name = 'UpgradeNotAllowedError';
-    }
-}
-
 /** Server data failed validation. The message names the field only, never the data. */
 export class InvalidServerDataError extends Error {
     constructor(message = 'Invalid server data') {

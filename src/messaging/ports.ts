@@ -43,8 +43,8 @@ export type SyncDeps = {
 
 export type PollResult =
   | { status: "skipped" } // unknown chat or not joined
-  | { status: "ok"; inserted: number; upgraded?: true } // upgraded: a new owner upgrade was stored
-  | { status: "reset"; inserted: number; upgraded?: true } // content mismatch, local copy rebuilt
+  | { status: "ok"; inserted: number }
+  | { status: "reset"; inserted: number } // content mismatch, local copy rebuilt
   | { status: "chat_not_found" } // 458: the local chat remains readable
   | { status: "aborted" }; // isCurrent() turned false, nothing was written
 

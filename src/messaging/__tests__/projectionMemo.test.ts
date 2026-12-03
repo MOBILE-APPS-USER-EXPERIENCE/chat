@@ -10,7 +10,7 @@ const member = "efghit02";
 
 const chat: ChatRow = {
   id: 7,
-  name: buildChatName("Memo Chat", { kind: "group", moderation: false }),
+  name: buildChatName({ kind: "group", moderation: false, name: "Memo Chat" }),
   visibility: "private",
   directchat: false,
   role: "owner",
@@ -19,7 +19,6 @@ const chat: ChatRow = {
   firstSeenAt: 1,
   missingSince: null,
   goneAt: null,
-  strictUpgrade: null,
   syncedAt: 1,
   polledUpTo: 0,
   lastPolledAt: null,
@@ -53,9 +52,8 @@ function project(memo: ProjectionMemo, rows: RawMessage[], selfUserid: string | 
     {
       chatId: chat.id,
       chatName: chat.name,
-      maxRowId: rows.reduce((max, entry) => (entry.id > max ? entry.id : max), 0),
+      maxRowId: rows.reduce((max, entry) => (Math.max(entry.id, max)), 0),
       membersKey: JSON.stringify(members),
-      strictFromId: 0,
       selfUserid,
     },
   );
@@ -94,14 +92,13 @@ describe("ProjectionMemo", () => {
     const rows = [row(1, "Hallo")];
     const renamed: ChatRow = {
       ...chat,
-      name: buildChatName("Anderer Name", { kind: "group", moderation: false }),
+      name: buildChatName({ kind: "group", moderation: false, name: "Anderer Name" }),
     };
     const first = memo.project(toProjectionInput({ chat, members, rows, selfUserid: owner }), {
       chatId: chat.id,
       chatName: chat.name,
       maxRowId: 1,
       membersKey: JSON.stringify(members),
-      strictFromId: 0,
       selfUserid: owner,
     });
     const second = memo.project(
@@ -111,7 +108,6 @@ describe("ProjectionMemo", () => {
         chatName: renamed.name,
         maxRowId: 1,
         membersKey: JSON.stringify(members),
-        strictFromId: 0,
         selfUserid: owner,
       },
     );

@@ -1,5 +1,5 @@
-import { projectChat, strictInfoOf } from "../envelope";
 import type { ProjectChatInput, ProjectChatResult } from "../envelope";
+import { projectChat } from "../envelope";
 import type { ChatRow, MemberRole, RawMessage } from "../storage/types";
 import { membersKeyOf } from "./projectionService";
 
@@ -8,8 +8,8 @@ const DEFAULT_CAPACITY = 8;
 
 /**
  * Identity of one projection input. `maxRowId` is the highest server id of the rows, so a chat
- * whose newest row changed is re-projected; `membersKey` and `strictFromId` cover the two inputs
- * that change without a new row (a membership change and a detected upgrade). `selfUserid` is part
+ * whose newest row changed is re-projected; `membersKey` covers the input
+ * that changes without a new row (a membership change). `selfUserid` is part
  * of the key because the projector reads it (`preference.set` acceptance) and the memo is shared
  * by every account of the app session. `chatName` is part of the key because the projected display
  * name and the strict decision come from it.
@@ -19,7 +19,6 @@ export type ProjectionMemoKey = {
   chatName: string;
   maxRowId: number;
   membersKey: string;
-  strictFromId: number;
   selfUserid: string | null;
 };
 
@@ -29,7 +28,6 @@ function keyOf(key: ProjectionMemoKey): string {
     key.chatName,
     key.maxRowId,
     key.membersKey,
-    key.strictFromId,
     key.selfUserid,
   ]);
 }
@@ -46,7 +44,7 @@ function keyOf(key: ProjectionMemoKey): string {
 export class ProjectionMemo {
   private readonly entries = new Map<string, ProjectChatResult>();
 
-  constructor(private readonly capacity: number = DEFAULT_CAPACITY) {}
+  constructor(private readonly capacity: number = DEFAULT_CAPACITY) { }
 
   /** Returns the cached projection of `input`, or projects and caches it. */
   project(input: ProjectChatInput, key: ProjectionMemoKey): ProjectChatResult {
@@ -100,9 +98,8 @@ export function projectChatMemoized(args: {
   return memo.project(input, {
     chatId: chat.id,
     chatName: chat.name,
-    maxRowId: rows.reduce((max, row) => (row.id > max ? row.id : max), 0),
+    maxRowId: rows.reduce((max, row) => (Math.max(row.id, max)), 0),
     membersKey: membersKeyOf(members),
-    strictFromId: strictInfoOf(chat)?.startServerId ?? 0,
     selfUserid,
   });
 }
