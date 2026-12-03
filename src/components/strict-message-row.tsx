@@ -4,8 +4,8 @@ import { Button, Text, XStack, YStack } from "tamagui";
 import { ClockFading, CloudUpload, OctagonX } from "@/components/icons";
 import MessageMarkdown from "@/components/message-markdown";
 import MessageOptionsButton from "@/components/message-options-button";
-import QuestionVoteButton from "@/components/question-vote-button";
 import { reactionLabel } from "@/components/message-reaction-picker";
+import QuestionVoteButton from "@/components/question-vote-button";
 import { Spacing } from "@/config/layout";
 import type { ProjectChatResult, TimelineItem } from "@/envelope";
 import { useMessageSwipe } from "@/hooks/use-message-swipe";
@@ -14,7 +14,6 @@ import type { ProfileRow } from "@/storage/types";
 import { formatClock } from "@/utils/format-date-times";
 import { canForwardText, forwardDisplayText, parseForwardText } from "@/utils/forward-text";
 import { describeOutboxError } from "@/utils/strict-outbox";
-import type { QuestionSummary } from "@/utils/study-room-questions";
 import {
   profileName,
   reactionSummaries,
@@ -22,6 +21,7 @@ import {
   strictTarget,
   tagDisplays,
 } from "@/utils/strict-timeline";
+import type { QuestionSummary } from "@/utils/study-room-questions";
 
 function noop(): void {
   // A read-only chat keeps the bubble inert: swipe and long-press do nothing.
@@ -217,9 +217,6 @@ const StrictMessageRow = memo(function StrictMessageRow({
         <Text fontWeight="600" color="text">{author}{unverified}</Text>
       )}
       {question && <Text color="accent" fontSize={11} fontWeight="700">Frage</Text>}
-      {item.source === "plain" && item.displayLabel !== undefined && (
-        <Text fontSize={11} color="textSecondary">{item.displayLabel}</Text>
-      )}
       {item.replyTo !== null && item.replyTo !== undefined && (
         <YStack
           backgroundColor="backgroundSecondary"

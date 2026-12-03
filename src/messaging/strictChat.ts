@@ -1,4 +1,3 @@
-import { buildChatName, decodeText, strictInfoOf } from "../envelope";
 import type {
   ChatHeader,
   ProjectChatInput,
@@ -6,30 +5,33 @@ import type {
   ProjectionRow,
   TimelineItem,
 } from "../envelope";
+import { buildChatName, decodeText, MAX_CHAT_NAME_LENGTH } from "../envelope";
 import type { ChatRow, MemberRole, OutboxRow, OutboxStatus, RawMessage } from "../storage/types";
 
-/** Maximum length of a strict chat display name, in UTF-16 units (envelope spec section 3). */
-const MAX_DISPLAY_LENGTH = 100;
-
 /**
- * Turns a user-visible chat name into the display part of a strict chat name (ADR-007 section 3):
- * `<` and `>` are stripped (the server would truncate the name at them), whitespace runs collapse
- * to single spaces, and the result is clipped to 100 UTF-16 units without splitting a surrogate
- * pair. Fewer than 2 remaining characters is an error, because the header would be invalid.
+ * Turns a user-visible chat name into a server chat name, the header (ADR-011): control characters
+ * become spaces, whitespace runs collapse to single spaces, and the name is clipped to 100 UTF-16
+ * units without splitting a surrogate pair. Fewer than 2 remaining characters is an error, because
+ * the header would be invalid. `<` and `>` stay: base64url survives the server's sanitising.
  */
-export function strictChatName(display: string, header: ChatHeader): string {
-  const cleaned = display.replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
+export function strictChatName(display: string, header: Pick<ChatHeader, "kind" | "moderation">): string {
+  let cleaned = "";
+  for (const character of display) {
+    const code = character.charCodeAt(0);
+    cleaned += code <= 0x1f || code === 0x7f ? " " : character;
+  }
+  cleaned = cleaned.replace(/\s+/g, " ").trim();
   let clipped = cleaned;
-  if (clipped.length > MAX_DISPLAY_LENGTH) {
-    let end = MAX_DISPLAY_LENGTH;
+  if (clipped.length > MAX_CHAT_NAME_LENGTH) {
+    let end = MAX_CHAT_NAME_LENGTH;
     const last = clipped.charCodeAt(end - 1);
     if (last >= 0xd800 && last <= 0xdbff) end -= 1;
-    clipped = clipped.slice(0, end);
+    clipped = clipped.slice(0, end).trim();
   }
   if (clipped.length < 2) {
     throw new Error("Der Name ist zu kurz (mindestens 2 Zeichen).");
   }
-  return buildChatName(clipped, header);
+  return buildChatName({ ...header, name: clipped });
 }
 
 /** One pending event of the outbox, as the UI needs it next to the projected timeline. */
@@ -53,7 +55,7 @@ export function appendPendingRows(
   outbox: readonly OutboxRow[],
   selfUserid: string,
 ): { rows: ProjectionRow[]; pending: PendingEvent[] } {
-  const highest = rows.reduce((max, row) => (row.serverId > max ? row.serverId : max), 0);
+  const highest = rows.reduce((max, row) => (Math.max(row.serverId, max)), 0);
   const pendingRows: ProjectionRow[] = [];
   const pending: PendingEvent[] = [];
   outbox.forEach((row, index) => {
@@ -146,39 +148,4 @@ export function needsJoinedEvent(args: {
     const decoded = decodeText(row.text);
     return decoded.ok && decoded.event.type === "joined";
   });
-}
-
-/** Why a chat cannot be turned into a strict chat (ADR-007 section 3). */
-export type UpgradeBlocker =
-  | "main_chat"
-  | "not_owner"
-  | "not_active"
-  | "already_strict";
-
-/**
- * The reason an upgrade is refused, or null when it is allowed. The checks run in a fixed order,
- * so the caller always gets the most specific reason: chat 0 first, then ownership, then the
- * membership state, then the current mode. "Owner" means the stored role is `owner` and the
- * server reported an owner userid; "active" means joined, not missing and not gone.
- */
-export function upgradeBlocker(
-  chat: Pick<
-    ChatRow,
-    | "id"
-    | "role"
-    | "ownerUserid"
-    | "joined"
-    | "missingSince"
-    | "goneAt"
-    | "name"
-    | "directchat"
-    | "strictUpgrade"
-  >,
-): UpgradeBlocker | null {
-  if (chat.id === 0) return "main_chat";
-  if (chat.role !== "owner" || chat.ownerUserid === null) return "not_owner";
-  if (!chat.joined || chat.missingSince !== null || chat.goneAt !== null)
-    return "not_active";
-  if (strictInfoOf(chat) !== null) return "already_strict";
-  return null;
 }

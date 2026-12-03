@@ -85,8 +85,10 @@ const RULES: Rule[] = [
     knownViolations: [],
   },
   {
-    name: "chatHeaderOf and parseChatHeader are used only inside src/envelope",
-    allowed: (name) => inDir(name, "src/envelope") || isTest(name),
+    name: "chatHeaderOf and parseChatHeader are used only in envelope, messaging and utils/chat-header",
+    allowed: (name) =>
+      inDir(name, "src/envelope") || inDir(name, "src/messaging") ||
+      name === "src/utils/chat-header.ts" || isTest(name),
     violates: (f) => /\b(chatHeaderOf|parseChatHeader)\b/.test(f.code),
     knownViolations: [],
   },

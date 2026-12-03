@@ -6,9 +6,10 @@
 
 ## Context
 
-In study rooms (chats whose display name starts with `[Lernraum]`) students ask the same question
+In study rooms (chats whose header kind is `study-room`) students ask the same question
 several times. Tutors should see the most important open questions without scrolling. The idea:
-an author marks their own message as a question, other participants upvote it, and the question
+Tutors should see the most important open questions without scrolling.
+The idea: an author marks their own message as a question, other participants upvote it, and the question
 with the most votes is shown at the top of the chat.
 
 The server has no votes, pins or message metadata. ADR-007 defines how such client features travel
@@ -28,9 +29,9 @@ as envelope events in strict chats. Study rooms are created as strict chats.
    questions. Votes are counted on any target, but only shown for active questions.
 2. **No pin event.** `pin` is reserved in ADR-007. The top question is computed from the votes:
    most votes first, ties go to the older question.
-3. **UI only in study rooms.** The events are valid in every strict chat, but this app offers
-   "Als Frage markieren", the vote button and the top question only in chats recognised by
-   `parseStudyRoomName`. Other strict chats ignore them in the UI.
+3. **UI only in study rooms.** The events are valid in every chat with a header, but this app
+   offers "Als Frage markieren", the vote button and the top question only in chats whose header
+   has `kind: "study-room"` (ADR-011). Other chats ignore them in the UI.
 4. **Sending** goes through the outbox like every event (ADR-007 section 5): it shows at once as an
    optimistic overlay and is sent when online.
 

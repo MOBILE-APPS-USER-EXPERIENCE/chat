@@ -2,6 +2,7 @@
  * Shared helpers for the messaging tests: a scriptable fake `SyncApi` and data builders.
  * Not a test file on purpose: `testMatch` only picks `*.test.ts`.
  */
+import { buildChatName } from "@/envelope";
 import type { ChatSnapshot, RawMessageInput } from "../../storage/types";
 import { ChatNotFoundError } from "../errors";
 import type { ProfileInput, SyncApi } from "../ports";
@@ -174,7 +175,7 @@ export const snap = (
   overrides: Partial<ChatSnapshot> = {},
 ): ChatSnapshot => ({
   id,
-  name: `Chat ${id}`,
+  name: buildChatName({ kind: "group", moderation: false, name: `Chat ${id}` }),
   visibility: "private",
   directchat: false,
   role: "member",

@@ -84,84 +84,56 @@ iterated on with human feedback; it was not accepted automatically.
   profiles and keeps the chat name unchanged.
 - Sent times convert server wall-clock `time` to epoch `sentAt` using a per-server
   zone map, while server id remains the only basis for message order.
-- Chat-list previews read one highest-id message per chat with a repository-level
-  query, while storage events reload previews when any message or chat snapshot changes.
+- Chat-list previews, sort time and display name come from the stored projection state row
+  (`chat_projection`), never from the raw rows. A missing or outdated row falls back to
+  `firstSeenAt` and "Noch keine Nachrichten" until the rebuild has run.
 - A wrong zone shifts displayed clocks by a constant but does not change order or grouping.
 - The local cache resets once for a chat whose newest stored message has parseable
   `serverTime` and missing `sentAt`; unparseable time does not cause reset loops.
 - Client-side data (ADR-006) is stored in typed tables instead of AsyncStorage blobs:
   `account_settings` and `chat_settings` hold scalar values declared in
-  `src/storage/settingsRegistry.ts`, while `message_tags` and `message_reactions` hold one row
-  per active tag or reaction. Every tag and reaction row carries an `origin` of `event` (written
-  by the envelope projector in a strict chat) or `local` (written by the user in a foreign chat,
-  device-only), and all rows of one chat share the same origin. These tables reference
-  `chats(id)` with `ON DELETE CASCADE` and key their message by a text reference (event id or
-  `m<serverId>`) rather than an integer message id, because `resetChat` deletes and re-inserts
-  `raw_messages` and the rows must survive that.
-- Tags, reactions and the learning status now live in those typed tables; the old AsyncStorage
-  blobs are dropped, not imported, and `removeLegacyStorage` deletes their keys on startup. The
-  chat screen reads tags and reactions through `useChatData`, the learning status through
-  `useLearningStatus`, and both write through `localData` in `src/messaging/runtime`.
-- Strict chats are detected from the chat-name header only (`chatHeaderOf` in `src/envelope`):
-  a valid `[cc1.<base64>] Anzeigename` header whose kind matches the `directchat` flag, and never
-  chat 0. A strict chat is read through the pure projector (`useChatTimeline` loads the chat,
-  its members and all rows and runs `projectChat`), so the UI shows the projected timeline,
-  reactions and tags instead of the raw rows. That full load is a deliberate interim limit: there
-  is no pagination for strict chats yet, because the projection needs every event in order.
-  Writes in a strict chat go through `ChatWriter` as envelope events, never as a local write, so
-  the origin rule of ADR-006 stays intact. The chat-list preview and the sort time of a strict
-  chat no longer project the chat: `ProjectionService` writes the active tags and
-  reactions into `message_tags`/`message_reactions` (`origin = 'event'`) and one state row per
-  chat into `chat_projection` (version, highest projected id, member key, preview, display name),
-  and `use-chat-previews` reads that row. A missing or stale row falls back to `firstSeenAt` and
-  "Noch keine Nachrichten" until the rebuild emits `StorageEvents.emitChatData`. Account-wide
-  search takes tag hits from `message_tags` and text hits from the projection, and
-  `src/messaging/projectionMemo.ts` keeps an LRU of about 8 projections keyed by chat id, chat
-  name, highest row id, member key, `strictFromId` and self userid, so a keystroke does not
-  re-project every strict chat. The chat screen keeps its own live projector, because the pending
-  outbox overlay cannot come from tables. `searchStrictChat` matches the term against the
-  projected text and the tag rows of the chat, which finds edits and tags but never deleted
-  messages, base64 noise or reaction rows. A hit carries the raw row for navigation and the
-  projected text in its new `body` field, so the result list never shows base64. The tag filter
-  inside a strict chat filters the live timeline by `projection.tags` (`filterTimelineByTag`), so
-  a pending tag change is visible immediately and no query is needed.
-- Every write of a strict chat goes through the outbox, so it survives a restart and is retried
-  like a plain message. The event id is the outbox `clientMessageId`, so a retry posts
-  byte-identical text and the `(author, id)` dedup of the projector hides the duplicate. Pending
-  events are appended to the projection input as virtual rows of the sender
-  (`appendPendingRows`), which is how a pending bubble, reaction or tag shows up before the
-  server echoes it. `ChatWriter` in `src/messaging/chatWriter.ts` routes each write: a strict chat
-  (detected by `chatHeaderOf` only) gets envelope events, a foreign chat keeps the plain-text and
-  local-only paths, and `LocalDataService` refuses local tags and reactions in a strict chat.
-  The chat screen wires the composer, replies, reactions and tags to `chatWriter`; a failed
-  non-message event is reported by a banner above the composer instead of a bubble.
-- Strict chat creation and membership announcements are implemented but off by default
-  (`STRICT_CHATS_ENABLED` in `src/config/features.ts`). When the flag is on, `ChatActions` builds
-  the name with `strictChatName` (sanitised display name plus header), re-reads the stored name
-  after the refresh, deletes the chat and reports `StrictHeaderLostError` when the server changed
-  it, and enqueues one `joined` event through the outbox. Joining a strict chat enqueues `joined`
-  as well; a failing enqueue never fails the action, because the next sync self-heals it.
-- Leaving a chat is `ChatActions.leaveChat` (exposed as `syncRuntime.leaveChat`). In a strict chat
-  it posts the `left` event through `ChatActionsApi.postText` before it calls `leavechat`, so the
-  membership interval closes in the log first; a failing post aborts the leave, and a non-empty
-  outbox for that chat is refused with `PendingOutboxError` (those rows would be sent after
-  `left`). A foreign chat only calls `leavechat`. The chat screen shows the action as a quiet
-  "Verlassen" button next to the invite action for active chats the user does not own, guarded by
-  a `ConfirmDialog`.
+  `src/storage/settingsRegistry.ts`, while `message_tags` and `message_reactions` hold one row per
+  active tag or reaction. These two tables are written by the projection service only (ADR-011):
+  there are no device-local tags or reactions. They reference `chats(id)` with
+  `ON DELETE CASCADE` and key their message by the event id, because `resetChat` deletes and
+  re-inserts `raw_messages` and the rows must survive that.
+- The learning status lives in `account_settings`; the old AsyncStorage blobs are dropped, not
+  imported, and `removeLegacyStorage` deletes their keys on startup. The screen reads it through
+  `useLearningStatus` and writes through `localData` in `src/messaging/runtime`.
+- A chat is ours if and only if its whole server name is a valid header
+  `cc1.<base64url {kind, moderation, name}>` (`chatHeaderOf` in `src/envelope`, ADR-011). The sync
+  drops every other chat, and chat 0, before `applySnapshot`, so they are never stored, polled,
+  listed or searched. Chats are read through the pure projector (`useChatTimeline` loads the chat,
+  its members and all rows and runs `projectChat`). That full load is a deliberate interim limit:
+  there is no pagination yet, because the projection needs every event in order. The chat-list
+  preview and sort time read `chat_projection`; `ProjectionService` writes tags, reactions and that
+  state row after every poll that stored rows, after a member change and at account open.
+  Account-wide search takes tag hits from `message_tags` and text hits from the projection, with an
+  LRU of about 8 projections in `src/messaging/projectionMemo.ts` (key: chat id, chat name,
+  highest row id, member key, self userid). The chat screen keeps its own live projector, because
+  the pending outbox overlay cannot come from tables. A hit carries the raw row for navigation and
+  the projected text in `body`, so the list never shows base64.
+- Every write goes through the outbox as an envelope event, so it survives a restart and is
+  retried. The event id is the outbox `clientMessageId`, so a retry posts byte-identical text and
+  the `(author, id)` dedup of the projector hides the duplicate. Pending events are appended to the
+  projection input as virtual rows of the sender (`appendPendingRows`). `ChatWriter` validates and
+  hands each write to the outbox; a failed non-message event is reported by a banner above the
+  composer instead of a bubble. Rows that are not envelope events (plain text of other clients)
+  are hidden and only counted.
+- Chats are always created with a header. `ChatActions` builds the name with `strictChatName`,
+  re-reads the stored name after the refresh, deletes the chat and reports `StrictHeaderLostError`
+  when the server changed it (a chat whose header was lost is not stored at all), and enqueues one
+  `joined` event. Joining a chat enqueues `joined` as well; a failing enqueue never fails the
+  action, because the next sync self-heals it. Study rooms use the header kind `study-room`.
+- Leaving a chat is `ChatActions.leaveChat` (exposed as `syncRuntime.leaveChat`). It posts the
+  `left` event through `ChatActionsApi.postText` before it calls `leavechat`, so the membership
+  interval closes in the log first; a failing post aborts the leave, and a non-empty outbox for
+  that chat is refused with `PendingOutboxError`. The chat screen shows the action as a quiet
+  "Verlassen" button for active chats the user does not own, guarded by a `ConfirmDialog`.
 - The `joined` self-heal is the pure `needsJoinedEvent` in `src/messaging/strictChat.ts` (last own
   system item missing or `left`, and no queued `joined`), applied by `SyncScheduler` after every
-  successful cycle for strict chats that were polled at least once, at most once per chat and
+  successful cycle for chats that were polled at least once, at most once per chat and
   account session.
-- Upgrade detection is a poll-time step, not a separate scan. `findUpgrade` in
-  `src/envelope/findUpgrade.ts` returns the valid owner `chat.upgrade` with the lowest server id
-  (same validation as the projector: decodable, `chat.upgrade`, author is the owner, kind matches
-  `directchat`, chat id not 0, owner known). `pollChat` runs it only for chats that are not strict
-  yet and passes the result to `MessageRepository.appendBatch`, which writes it on the chat row in
-  the same transaction as the messages. The first upgrade wins and is never overwritten; a
-  snapshot never touches it, `resetChat` clears it and `purge` removes it with the row. The three
-  columns (`strict_from_id`, `strict_kind`, `strict_moderation`) are local state, so the chat
-  becomes strict without reopening it. `strictInfoOf` prefers a valid name header over the stored
-  upgrade. Sending an upgrade event is not implemented yet.
 - Edit and delete (ADR-008) reuse that write path instead of adding a second one. A sent message
   becomes an `edit` or `delete` event through `ChatWriter`; an unsent row is rewritten in place by
   `ChatWriter.editPendingMessage`, which keeps the event id and the `replyTo` of the stored

@@ -4,13 +4,13 @@ import type { ChatRow, ProfileRow } from "../storage/types";
 import {
   canDeleteChat,
   canLeaveChat,
-  isChatHidden,
-  showInChatList,
-  parseChatMark,
   chatKindLabel,
   groupChatMembers,
   initialsOf,
+  isChatHidden,
   memberCountLabel,
+  parseChatMark,
+  showInChatList,
 } from "./chat-permissions";
 
 function profile(userid: string, nickname: string | null, fullname: string | null = null): ProfileRow {
@@ -32,7 +32,6 @@ function chat(patch: Partial<ChatRow>): ChatRow {
     polledUpTo: 0,
     lastPolledAt: null,
     goneAt: null,
-    strictUpgrade: null,
     ...patch,
   };
 }

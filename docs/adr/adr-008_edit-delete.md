@@ -1,7 +1,7 @@
 # ADR-008: Edit and delete of own messages
 
-- Status: Accepted
-- Related: ADR-006, ADR-007, `docs/envelope-v1.md`, `docs/offline-behaviour.md`
+- Status: Accepted, adapted by ADR-011 (every chat is a chat with a header; there is no foreign-chat path)
+- Related: ADR-006, ADR-007, ADR-011, `docs/envelope-v1.md`, `docs/offline-behaviour.md`
 
 ## Context
 
@@ -24,14 +24,14 @@ Two cases have to be told apart:
 
 1. **Sent messages become events.** `ChatWriter.editMessage` and `ChatWriter.deleteMessage` send an
    `edit` or `delete` event through the outbox, so both survive a restart and are retried like any
-   other write. They refuse a foreign chat, a read-only chat and a legacy target (`m<n>`), because
-   the projector cannot apply an event to a row that has no event id.
+   other write. They refuse a read-only chat and every target that is not an event id, because the
+   projector cannot apply an event to a row that has no event id.
 2. **Unsent messages are rewritten in place.** `ChatWriter.editPendingMessage` decides by the outbox
-   row: a foreign chat rewrites the plain text; a strict chat rewrites the stored `message` event
-   while the row is untouched (`pending`, no attempt yet), so the event id, the `replyTo` and the
-   rest of the payload survive. Once the row failed or was attempted, the text may already be on the
-   server, so an `edit` event targeting the row's event id is queued instead. A row that is being
-   sent right now reports `busy`, a row that is gone reports `gone`.
+   row: it rewrites the stored `message` event while the row is untouched (`pending`, no attempt
+   yet), so the event id, the `replyTo` and the rest of the payload survive. Once the row failed or
+   was attempted, the text may already be on the server, so an `edit` event targeting the row's
+   event id is queued instead. A row that is being sent right now reports `busy`, a row that is
+   gone reports `gone`.
 3. **Deleting an unsent message discards it.** The existing outbox discard removes the row, so
    nothing is posted. Deleting a sent message sends the `delete` event.
 4. **Authority is the same as in the projector.** Only the author may edit. The author may delete,
@@ -46,9 +46,10 @@ Two cases have to be told apart:
    the original text and turns the send button (and Enter on web) into "save". Saving is disabled
    while the text is unchanged or empty. The draft that was in the composer is kept and restored on
    cancel and on save. Starting a reply or a tag edit cancels edit mode.
-7. **Only live event messages get the actions.** A legacy row, a plain row of a foreign client, a
-   deleted message and a message that is being sent offer neither action. A read-only chat (left or
-   deleted) offers no actions at all.
+7. **Only live event messages get the actions.** A deleted message and a message that is being sent
+   offer neither action. A read-only chat (left or deleted) offers no actions at all.
+
+Alternatives rejected, bullet "Editing a sent message by rewriting the stored row" stays.
 
 ## Alternatives rejected
 

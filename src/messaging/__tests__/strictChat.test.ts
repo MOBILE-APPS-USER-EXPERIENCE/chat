@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
-import { buildChatName, encodeEvent, projectChat } from "../../envelope";
 import type { ProjectionRow } from "../../envelope";
+import { buildChatName, encodeEvent, projectChat } from "../../envelope";
 import type { ChatRow, OutboxRow, RawMessage } from "../../storage/types";
 import {
   appendPendingRows,
@@ -9,7 +9,6 @@ import {
   needsJoinedEvent,
   strictChatName,
   toProjectionInput,
-  upgradeBlocker,
 } from "../strictChat";
 
 const owner = "abcdit01";
@@ -18,7 +17,7 @@ const outsider = "ijklit03";
 
 const chat = (overrides: Partial<ChatRow> = {}): ChatRow => ({
   id: 42,
-  name: buildChatName("Seed Strict", { kind: "group", moderation: false }),
+  name: buildChatName({ kind: "group", moderation: false, name: "Seed Strict" }),
   visibility: "private",
   directchat: false,
   role: "owner",
@@ -27,7 +26,6 @@ const chat = (overrides: Partial<ChatRow> = {}): ChatRow => ({
   firstSeenAt: 1,
   missingSince: null,
   goneAt: null,
-  strictUpgrade: null,
   syncedAt: 1,
   polledUpTo: 0,
   lastPolledAt: null,
@@ -98,30 +96,28 @@ function projectWithPending(
 
 describe("strictChatName", () => {
   const group = { kind: "group", moderation: false } as const;
+  const name = (display: string) => buildChatName({ ...group, name: display });
 
-  test("strips angle brackets and collapses whitespace", () => {
-    expect(strictChatName("  <Test>\n  Chat  ", group)).toBe(
-      buildChatName("Test Chat", group),
-    );
+  test("keeps angle brackets (base64url survives the server) and collapses whitespace", () => {
+    expect(strictChatName("  <Test>\n  Chat  ", group)).toBe(name("<Test> Chat"));
   });
 
   test("clips to 100 units without splitting a surrogate pair", () => {
-    const name = strictChatName("a".repeat(99) + "😀", group);
-    expect(name).toBe(buildChatName("a".repeat(99), group));
-
-    const exact = strictChatName("a".repeat(100), group);
-    expect(exact).toBe(buildChatName("a".repeat(100), group));
+    expect(strictChatName("a".repeat(99) + "😀", group)).toBe(name("a".repeat(99)));
+    expect(strictChatName("a".repeat(100), group)).toBe(name("a".repeat(100)));
   });
 
   test("rejects a name with fewer than two characters left", () => {
-    expect(() => strictChatName(" <> ", group)).toThrow(Error);
+    expect(() => strictChatName(" \n ", group)).toThrow(Error);
     expect(() => strictChatName("a", group)).toThrow(Error);
   });
 
-  test("keeps the header of the given kind", () => {
-    const direct = { kind: "direct", moderation: false } as const;
-    expect(strictChatName("Luka – Jana", direct)).toBe(
-      buildChatName("Luka – Jana", direct),
+  test("keeps the kind of the header", () => {
+    expect(strictChatName("Luka – Jana", { kind: "direct", moderation: false })).toBe(
+      buildChatName({ kind: "direct", moderation: false, name: "Luka – Jana" }),
+    );
+    expect(strictChatName("Mathe 2 · Blatt 1", { kind: "study-room", moderation: false })).toBe(
+      buildChatName({ kind: "study-room", moderation: false, name: "Mathe 2 · Blatt 1" }),
     );
   });
 });
@@ -203,7 +199,6 @@ describe("appendPendingRows", () => {
       kind: "message",
       author: owner,
       eventId: pendingId,
-      source: "event",
       text: "Noch unterwegs",
     });
   });
@@ -297,7 +292,7 @@ describe("appendPendingRows", () => {
 
     const items = result.timeline.filter((item) => item.eventId === pendingId);
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ serverId: 4, source: "event" });
+    expect(items[0]).toMatchObject({ serverId: 4 });
     expect(result.counters.duplicates).toBe(1);
   });
 
@@ -390,9 +385,9 @@ describe("lastVisibleMessage", () => {
     expect(last(rows)).toMatchObject({ serverId: 3, text: "Hallo" });
   });
 
-  test("counts a plain row of another client", () => {
+  test("ignores a plain row of another client", () => {
     const rows = [...baseRows, row(4, member, "Plain Nachricht")];
-    expect(last(rows)).toMatchObject({ serverId: 4, source: "plain", text: "Plain Nachricht" });
+    expect(last(rows)).toMatchObject({ serverId: 3, text: "Hallo" });
   });
 
   test("returns null when no visible message exists", () => {
@@ -460,56 +455,6 @@ describe("needsJoinedEvent", () => {
   });
 });
 
-describe("upgradeBlocker", () => {
-  test("allows an active, owned, foreign chat", () => {
-    expect(upgradeBlocker(chat({ name: "Normal" }))).toBeNull();
-  });
-
-  test("refuses chat 0 first", () => {
-    expect(upgradeBlocker(chat({ id: 0, name: "Normal" }))).toBe("main_chat");
-    expect(upgradeBlocker(chat({ id: 0, role: "member" }))).toBe("main_chat");
-  });
-
-  test("refuses a chat the user does not own", () => {
-    expect(upgradeBlocker(chat({ role: "member", name: "Normal" }))).toBe("not_owner");
-    expect(upgradeBlocker(chat({ role: "invited", name: "Normal" }))).toBe("not_owner");
-  });
-
-  test("refuses an owner role without a server owner userid", () => {
-    expect(upgradeBlocker(chat({ ownerUserid: null, name: "Normal" }))).toBe("not_owner");
-  });
-
-  test("refuses a chat that is not active", () => {
-    expect(upgradeBlocker(chat({ joined: false, name: "Normal" }))).toBe("not_active");
-    expect(upgradeBlocker(chat({ missingSince: 5, name: "Normal" }))).toBe("not_active");
-    expect(upgradeBlocker(chat({ goneAt: 5, name: "Normal" }))).toBe("not_active");
-  });
-
-  test("refuses a chat that is already strict by header or by upgrade", () => {
-    expect(upgradeBlocker(chat())).toBe("already_strict");
-    expect(
-      upgradeBlocker(
-        chat({
-          name: "Normal",
-          strictUpgrade: { fromId: 3, kind: "group", moderation: false },
-        }),
-      ),
-    ).toBe("already_strict");
-  });
-
-  test("reports the most specific reason when several apply", () => {
-    expect(
-      upgradeBlocker(chat({ id: 0, role: "member", joined: false })),
-    ).toBe("main_chat");
-    expect(
-      upgradeBlocker(chat({ role: "member", joined: false })),
-    ).toBe("not_owner");
-    expect(
-      upgradeBlocker(chat({ joined: false })),
-    ).toBe("not_active");
-  });
-});
-
 describe("toProjectionInput with projectChat", () => {
   test("projects a realistic strict chat log into the timeline and counters", () => {
     const hello = "event-hello-0001";
@@ -548,34 +493,20 @@ describe("toProjectionInput with projectChat", () => {
       selfUserid: owner,
     }));
 
-    expect(result.mode).toBe("strict");
     expect(result.displayName).toBe("Seed Strict (umbenannt)");
     expect(result.timeline.map((item) => [item.serverId, item.kind])).toEqual([
-      [1, "system"],
-      [2, "system"],
-      [3, "message"],
-      [4, "message"],
-      [10, "message"],
-      [12, "message"],
-      [13, "message"],
-      [14, "unreadable"],
-      [15, "newer-version"],
-      [17, "system"],
+      [1, "system"], [2, "system"], [3, "message"], [4, "message"], [10, "message"],
+      [13, "message"], [14, "unreadable"], [15, "newer-version"], [17, "system"],
     ]);
     expect(result.timeline.find((item) => item.serverId === 3)).toMatchObject({
       text: "Hallo (bearbeitet)",
       edited: true,
       deleted: false,
-      source: "event",
       participation: "verified",
     });
     expect(result.timeline.find((item) => item.serverId === 10)).toMatchObject({
       text: "Nachricht gelöscht",
       deleted: true,
-    });
-    expect(result.timeline.find((item) => item.serverId === 12)).toMatchObject({
-      source: "plain",
-      displayLabel: "Fremd-Client, nicht verifiziert",
     });
     expect(result.timeline.find((item) => item.serverId === 13)?.outsiderGroup).toEqual({ id: 13, count: 1 });
     expect(result.timeline.find((item) => item.serverId === 17)).toMatchObject({
@@ -586,11 +517,7 @@ describe("toProjectionInput with projectChat", () => {
     expect(result.reactions[answer]).toEqual({ "❤️": [owner] });
     expect(result.tags[hello]).toEqual([{ key: "prüfung", display: "PRÜFUNG" }]);
     expect(result.counters).toEqual({
-      undecodable: 1,
-      newerVersion: 1,
-      unknownType: 1,
-      rejected: 0,
-      duplicates: 0,
+      undecodable: 1, newerVersion: 1, unknownType: 1, rejected: 0, duplicates: 0, plain: 1,
     });
   });
 });

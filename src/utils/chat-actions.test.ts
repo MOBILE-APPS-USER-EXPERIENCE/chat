@@ -42,7 +42,6 @@ const chat = (id: number, directchat = false): ChatRow => ({
   firstSeenAt: 1,
   missingSince: null,
   goneAt: null,
-  strictUpgrade: null,
   syncedAt: 1,
   polledUpTo: 0,
   lastPolledAt: null,
@@ -146,7 +145,7 @@ describe("chatDisplayName", () => {
   it("strips the envelope header from a strict chat name", () => {
     const strict = {
       ...chat(5, false),
-      name: buildChatName("Lerngruppe", { kind: "group", moderation: false }),
+      name: buildChatName({ kind: "group", moderation: false, name: "Lerngruppe" }),
     };
     expect(
       chatDisplayName({ chat: strict, members: [], profiles: [], selfUserid: "selfit01" }),
@@ -156,7 +155,7 @@ describe("chatDisplayName", () => {
   it("falls back to the stripped name for a direct chat without a known member", () => {
     const strict = {
       ...chat(6, true),
-      name: buildChatName("Jana", { kind: "direct", moderation: false }),
+      name: buildChatName({ kind: "direct", moderation: false, name: "Jana" }),
     };
     expect(
       chatDisplayName({ chat: strict, members: [], profiles: [], selfUserid: "selfit01" }),
@@ -165,22 +164,15 @@ describe("chatDisplayName", () => {
 });
 
 describe("chatTitle", () => {
-  it("returns the display name of a strict chat and the raw name otherwise", () => {
+  it("returns the header name and the raw name without a header", () => {
     expect(
       chatTitle({
         id: 5,
-        name: buildChatName("Lerngruppe", { kind: "group", moderation: false }),
+        name: buildChatName({ kind: "group", moderation: false, name: "Lerngruppe" }),
         directchat: false,
-        ownerUserid: "owner01",
-        strictUpgrade: null,
       }),
     ).toBe("Lerngruppe");
-    expect(
-      chatTitle({ id: 0, name: "Chat 0", directchat: false, ownerUserid: "owner01", strictUpgrade: null }),
-    ).toBe("Chat 0");
-    expect(
-      chatTitle({ id: 7, name: "Ohne Header", directchat: false, ownerUserid: "owner01", strictUpgrade: null }),
-    ).toBe("Ohne Header");
+    expect(chatTitle({ id: 7, name: "Ohne Header", directchat: false })).toBe("Ohne Header");
   });
 });
 

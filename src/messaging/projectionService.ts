@@ -1,4 +1,4 @@
-import { projectChat, strictInfoOf } from "../envelope";
+import { chatHeaderOf, projectChat } from "../envelope";
 import type { AccountStorage } from "../storage/ports";
 import type {
   ChatProjectionRow,
@@ -11,7 +11,7 @@ import { lastVisibleMessage, toProjectionInput } from "./strictChat";
  * Bumped whenever the projection output changes shape. A stored state row with a different
  * version is treated as stale, so the chat is rebuilt with the new code.
  */
-export const PROJECTION_VERSION = 1;
+export const PROJECTION_VERSION = 2;
 
 /** Maximum length of the stored preview text, in UTF-16 units. */
 const MAX_LAST_TEXT = 200;
@@ -67,11 +67,10 @@ function clipText(text: string): string {
 }
 
 /**
- * Fills the projection tables of strict chats (ADR-006 class A, ADR-007) from the stored log.
+ * Fills the projection tables (ADR-006 class A, ADR-007, ADR-011) from the stored log.
  *
  * Strategy: full rebuild. `rebuildChat` loads the whole log, runs the pure projector and replaces
- * the `origin = 'event'` rows of the chat. `origin = 'local'` rows are never touched, so the
- * inert legacy rows of a chat that became strict survive (ADR-006 rule 10).
+ * all tag and reaction rows of the chat. Chats without a valid header are skipped.
  *
  * Crash safety: the state row is written LAST. A crash between the table writes and the state
  * write leaves a stale state, which the next trigger treats as "rebuild again".
@@ -96,7 +95,7 @@ export class ProjectionService {
     const chat = await storage.chats.get(chatId);
     if (!this.alive()) return "aborted";
     if (chat === null) return "skipped";
-    if (strictInfoOf(chat) === null) return "skipped";
+    if (chatHeaderOf(chat) === null) return "skipped";
 
     const [members, rows] = await Promise.all([
       storage.chats.listMembers(chatId),

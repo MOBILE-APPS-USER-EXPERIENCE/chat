@@ -13,7 +13,6 @@ import {
   buildStudyRoomName,
   EXAM_LABEL,
   parseExamNumber,
-  stripStudyRoomPrefix,
   studyRoomInputError,
 } from "@/utils/study-room-name";
 
@@ -51,7 +50,7 @@ function CreateRoomForm({ status }: Readonly<{ status: LearningStatus }>) {
     setBusy(true);
     setError(undefined);
     try {
-      const result = await syncRuntime.createGroup({ name, isPublic: true });
+      const result = await syncRuntime.createGroup({ name, isPublic: true, kind: "study-room" })
       if (result.refreshed) {
         router.replace({
           pathname: "/chat/[chatId]",
@@ -103,7 +102,7 @@ function CreateRoomForm({ status }: Readonly<{ status: LearningStatus }>) {
         )}
       </YStack>
 
-      <ReadOnlyValue label="Name des Lernraums" value={stripStudyRoomPrefix(name)} />
+      <ReadOnlyValue label="Name des Lernraums" value={name} />
       <Text color="textSecondary" fontSize={FontSize.small}>
         Der Lernraum ist ein öffentlicher Gruppenchat. Alle mit Lernstatus in{" "}
         {status.module} sehen ihn mit deinem Stand und entscheiden selbst, ob sie

@@ -18,7 +18,6 @@ function item(overrides: Partial<TimelineItem> = {}): TimelineItem {
     kind: "message",
     author: self,
     eventId: "event-msg-0001",
-    source: "event",
     participation: "verified",
     text: "Hallo",
     edited: false,
@@ -53,8 +52,7 @@ describe("canEditStrictItem", () => {
   });
 
   test("rejects a legacy row, a plain row and a non-message item", () => {
-    expect(canEditStrictItem(item({ source: "legacy", eventId: null }), self)).toBe(false);
-    expect(canEditStrictItem(item({ source: "plain", eventId: null }), self)).toBe(false);
+    expect(canEditStrictItem(item({ eventId: null }), self)).toBe(false);
     expect(canEditStrictItem(item({ kind: "system", eventId: null }), self)).toBe(false);
   });
 
@@ -99,7 +97,7 @@ describe("canDeleteStrictItem", () => {
   });
 
   test("applies the same item rules as edit", () => {
-    expect(canDeleteStrictItem(item({ source: "legacy", eventId: null }), authority())).toBe(false);
+    expect(canDeleteStrictItem(item({ eventId: null }), authority())).toBe(false);
     expect(canDeleteStrictItem(item({ deleted: true }), authority())).toBe(false);
     expect(canDeleteStrictItem(item(), authority(), { status: "sending" })).toBe(false);
   });

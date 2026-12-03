@@ -1,7 +1,9 @@
 import type { OutsiderGroup, ProjectChatResult, TimelineItem } from "../envelope";
 import { tagKey } from "../envelope";
 import type { ProfileRow } from "../storage/types";
-import type { ReactionSummary } from "./chat-data-view";
+
+/** One chip per distinct emoji of a message. */
+export type ReactionSummary = { emoji: string; count: number; mine: boolean };
 
 export type StrictEntry =
   | { kind: "item"; item: TimelineItem; time: number }
@@ -54,7 +56,7 @@ export function strictEntryKey(entry: StrictEntry): string {
   if (entry.kind === "outsider") return `o-${entry.group.id}`;
   const { item } = entry;
   return item.eventId === null
-    ? `m-${item.serverId}`
+    ? `s-${item.serverId}`
     : `e-${item.author.toLowerCase()}-${item.eventId}`;
 }
 
@@ -69,9 +71,9 @@ export function profileName(
   return profile?.nickname?.trim() || profile?.fullname?.trim() || userid;
 }
 
-/** The reference of a timeline item: its event id, else `m<serverId>` for a plain or legacy row. */
+/** The reference of a message item: its event id. Only message items are ever referenced. */
 export function strictTarget(item: TimelineItem): string {
-  return item.eventId ?? `m${item.serverId}`;
+  return item.eventId ?? "";
 }
 
 /** Reaction chips of one target, one entry per distinct emoji, sorted by emoji. */
@@ -129,7 +131,7 @@ export function filterTimelineByTag(
   if (tag === null) return projection.timeline;
   const key = tagKey(tag);
   return projection.timeline.filter((item) =>
-    (projection.tags[item.eventId ?? `m${item.serverId}`] ?? []).some(
+    (projection.tags[strictTarget(item)] ?? []).some(
       (entry) => entry.key === key,
     ),
   );

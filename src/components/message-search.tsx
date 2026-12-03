@@ -11,7 +11,7 @@ import {
   useMessageSearch,
   type ChatSearchHit,
 } from "@/hooks/use-message-search";
-import type { MessageSearchHit } from "@/storage/searchMessages";
+import { MessageSearchHit } from "@/messaging/strictSearch";
 import type { ChatRow, ProfileRow } from "@/storage/types";
 import { chatDisplayName } from "@/utils/chat-actions";
 import { splitSearchMatches } from "@/utils/search-text";
@@ -218,8 +218,8 @@ function MessageSearchRow({
     message.userid.toLowerCase() === selfUserid.toLowerCase()
       ? "Du"
       : message.userNick?.trim() ||
-        message.userFullname?.trim() ||
-        message.userid;
+      message.userFullname?.trim() ||
+      message.userid;
   const date = new Date(
     message.sentAt ?? message.receivedAt,
   ).toLocaleDateString("de-DE");

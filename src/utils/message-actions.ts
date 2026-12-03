@@ -6,7 +6,7 @@ import { strictTarget } from "./strict-timeline";
 /*
  * Which timeline items of a strict chat may be edited or deleted (ADR-007 section 4). Edit and
  * delete are envelope events, so only items that came from an event with an event id qualify:
- * legacy rows (`m<n>`) and plain rows of another client never do. Nothing here is enforced by the
+ * plain rows of another client never do. Nothing here is enforced by the
  * server; the projection checks the same authority again.
  */
 
@@ -26,12 +26,11 @@ function sameUser(a: string, b: string): boolean {
 
 /** An item is changeable when it is a live event message that is not being sent right now. */
 function isChangeable(
-  item: Pick<TimelineItem, "kind" | "source" | "eventId" | "deleted">,
+  item: Pick<TimelineItem, "kind" | "eventId" | "deleted">,
   pending: PendingState | undefined,
 ): boolean {
   return (
     item.kind === "message" &&
-    item.source === "event" &&
     item.eventId !== null &&
     item.deleted !== true &&
     pending?.status !== "sending"
@@ -40,7 +39,7 @@ function isChangeable(
 
 /** Only the author may edit, and only a live event message that is not being sent. */
 export function canEditStrictItem(
-  item: Pick<TimelineItem, "kind" | "source" | "eventId" | "deleted" | "author"> & { text?: string },
+  item: Pick<TimelineItem, "kind" | "eventId" | "deleted" | "author"> & { text?: string },
   selfUserid: string,
   pending?: PendingState,
 ): boolean {
@@ -52,7 +51,7 @@ export function canEditStrictItem(
  * The author may delete, and so may the owner of a moderated chat. Same item rules as edit.
  */
 export function canDeleteStrictItem(
-  item: Pick<TimelineItem, "kind" | "source" | "eventId" | "deleted" | "author">,
+  item: Pick<TimelineItem, "kind" | "eventId" | "deleted" | "author">,
   authority: DeleteAuthority,
   pending?: PendingState,
 ): boolean {

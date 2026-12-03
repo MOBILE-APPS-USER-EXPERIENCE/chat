@@ -103,13 +103,12 @@ describe("SQLite-specific repository behavior", () => {
     await storage.chats.applySnapshot([snapshot(1)], 100);
     const batch = Array.from({ length: 5000 }, (_, index) => msg(index + 1));
     const result = await storage.messages.appendBatch(1, batch, 200);
-    expect(result).toEqual({ inserted: 5000, polledUpTo: 5000, upgraded: false });
+    expect(result).toEqual({ inserted: 5000, polledUpTo: 5000 });
     expect(await storage.messages.countAfter(1, 0)).toBe(5000);
     // The identical batch inserts nothing the second time.
     expect(await storage.messages.appendBatch(1, batch, 300)).toEqual({
       inserted: 0,
       polledUpTo: 5000,
-      upgraded: false,
     });
   });
 
