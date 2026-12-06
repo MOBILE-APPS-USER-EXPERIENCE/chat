@@ -127,6 +127,10 @@ function RootNavigation() {
                     name="exam-phase/create-room"
                     options={{ headerShown: false }}
                   />
+                  <Stack.Screen
+                    name="courses/[kind]"
+                    options={{ headerShown: false }}
+                  />
                 </Stack.Protected>
                 <Stack.Protected guard={!signedIn}>
                   <Stack.Screen name="(auth)/login" />

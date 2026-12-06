@@ -10,7 +10,7 @@ import {
   ChatMembershipStatus,
 } from "@/components/chat-membership-dialogs";
 import ChatRowActions from "@/components/chat-row-actions";
-import ExamPhaseCard from "@/components/exam-phase-card";
+import CategoryTiles from "@/components/category-tiles";
 import Header from "@/components/header";
 import { Plus } from "@/components/icons";
 import {
@@ -354,7 +354,7 @@ export default function Index() {
           />
         ) : (
           <>
-            <ExamPhaseCard />
+            <CategoryTiles />
             <ChatListBody
               loading={loading}
               chats={sortedChats}

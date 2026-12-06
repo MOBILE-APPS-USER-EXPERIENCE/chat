@@ -109,6 +109,7 @@ import {
   tagDisplays,
 } from "@/utils/strict-timeline";
 import { parseStudyRoomName } from "@/utils/study-room-name";
+import { parseCourseChatName } from "@/utils/course-chat-name";
 import {
   questionSummaries,
   type QuestionSummary,
@@ -568,6 +569,9 @@ function ChatContent({
   // ADR-009: questions and upvotes only in study rooms, and only as events of a strict chat.
   const isStudyRoom =
     strict && chat !== null && parseStudyRoomName(chatTitle(chat)) !== null;
+  // ADR-011: the main lab chat of a module links to its lab groups.
+  const labCourse = chat !== null ? parseCourseChatName(chatTitle(chat)) : null;
+  const isLabMainChat = labCourse?.kind === "labor" && labCourse.group === null;
   const { sending, send, discard } = outbox;
   const pending = outbox.pending;
   const [text, setText] = useState("");
@@ -1165,8 +1169,23 @@ function ChatContent({
         }
         titleLabel="Chat-Infos öffnen"
         action={
-          canInvite || canLeave ? (
+          canInvite || canLeave || isLabMainChat ? (
             <XStack items="center" gap={Spacing.one}>
+              {isLabMainChat && labCourse !== null && (
+                <Button
+                  variant="quiet"
+                  color="text"
+                  aria-label="Laborgruppen öffnen"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/courses/[kind]",
+                      params: { kind: "labor", program: labCourse.studyProgram, module: labCourse.module },
+                    })
+                  }
+                >
+                  Laborgruppen
+                </Button>
+              )}
               {canInvite && (
                 <Button
                   variant="quiet"
