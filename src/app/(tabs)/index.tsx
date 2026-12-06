@@ -101,6 +101,7 @@ function ChatListItem({
           })
         }
         py={0}
+        px={0}
       >
         <XStack
           flex={1}
@@ -264,6 +265,11 @@ export default function Index() {
         title={config.appName}
         showBackButton={false}
         action={isWeb ? <NewChatButton /> : undefined}
+        avatar={{
+          label: "Campus Connect Logo",
+          placeholder: "CC",
+          image: require("../../../assets/images/logo_bg_v0001.png"),
+        }}
       />
 
       <YStack flex={1} gap={Spacing.two} pt={Spacing.two} px={Spacing.three}>
