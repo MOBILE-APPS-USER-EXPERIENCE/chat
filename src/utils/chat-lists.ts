@@ -1,5 +1,5 @@
-import { strictInfoOf } from "../envelope";
 import type { ChatRow } from "../storage/types";
+import { chatTitle } from "./chat-header";
 
 export function selectInvitations(chats: readonly ChatRow[]): ChatRow[] {
   return chats.filter(
@@ -24,10 +24,10 @@ export function selectBrowsableChats(chats: readonly ChatRow[]): ChatRow[] {
 
 /**
  * The name a chat is matched by. A strict chat stores its envelope header inside the server-side
- * name, so only the display name part is searchable; a foreign chat keeps its raw name.
+ * name, so only the display name part is searchable.
  */
 export function searchableChatName(chat: ChatRow): string {
-  return strictInfoOf(chat)?.display ?? chat.name;
+  return chatTitle(chat);
 }
 
 export function filterChatsByName(

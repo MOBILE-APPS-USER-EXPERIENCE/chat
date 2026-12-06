@@ -1,14 +1,14 @@
 import { ApiError, NetworkError } from "@/api/apiClient";
-import { strictInfoOf } from "@/envelope";
 import {
   AccessDeniedError,
   ChatActionRejectedError,
   StrictHeaderLostError,
 } from "@/messaging/errors";
 
-import { describeAuthError } from "./auth-error";
-import { stripStudyRoomPrefix } from "./study-room-name";
 import type { ChatRow, ProfileRow } from "@/storage/types";
+import { describeAuthError } from "./auth-error";
+import { chatTitle } from "./chat-header";
+export { chatTitle };
 
 export type InviteeResolution =
   | { type: "profile"; profile: ProfileRow }
@@ -78,10 +78,10 @@ export function resolveInvitee(
 export function findExistingDirectChat(
   input:
     | {
-        chats: ChatRow[];
-        membersByChat: Map<number, { userid: string }[]>;
-        otherUserid: string;
-      }
+      chats: ChatRow[];
+      membersByChat: Map<number, { userid: string }[]>;
+      otherUserid: string;
+    }
     | ChatRow[],
   maybeMembers?: Map<number, { userid: string }[]>,
   maybeOtherUserid?: string,
@@ -121,7 +121,7 @@ export function chatDisplayName(args: {
   selfUserid: string;
 }): string {
   const fallback = chatTitle(args.chat);
-  if (!args.chat.directchat) return stripStudyRoomPrefix(fallback);
+  if (!args.chat.directchat) return fallback;
   const self = args.selfUserid.toLowerCase();
   const other = args.members.find(
     (member) => member.userid.toLowerCase() !== self,
@@ -135,17 +135,6 @@ export function chatDisplayName(args: {
     profile?.fullname?.trim() ||
     other.userid
   );
-}
-
-/**
- * User-visible chat name. A strict chat stores its envelope header inside the server-side name
- * (`[cc1.<base64>] Anzeigename`); the header is protocol data and must never reach the UI, so
- * only the display name part is returned. Foreign chats keep their raw name.
- */
-export function chatTitle(
-  chat: Pick<ChatRow, "id" | "name" | "directchat" | "ownerUserid" | "strictUpgrade">,
-): string {
-  return strictInfoOf(chat)?.display ?? chat.name;
 }
 
 export function describeChatActionError(

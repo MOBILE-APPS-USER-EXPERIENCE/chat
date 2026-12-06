@@ -1,30 +1,25 @@
+// src_utils_study-room-name.ts
 import { isStudyModule, type StudyModule } from "./learning-status";
 
 /*
  * Naming convention for study rooms ("Lernräume").
  *
- * A study room is an ordinary PUBLIC group chat. The server has no field for module or
- * progress (docs/openapi.yaml: a chat only has `chatname`), so everything is encoded in the name:
+ * A study room is a strict chat whose header has `kind: "study-room"` (ADR-011). The server has
+ * no field for module or progress, so everything is encoded in the header `name`:
  *
- *   [Lernraum] Musterprüfung <Nr> · <Modul> · <Stand>   (Musterprüfung optional)
- *   [Lernraum] Musterprüfung 3 · AlgoDat · Blatt 6
- *   [Lernraum] Mathe 2 · Kapitel 3 · Integrale             (no exam; the Stand may contain " · ")
+ *   Musterprüfung <Nr> · <Modul> · <Stand>   (Musterprüfung optional)
+ *   Musterprüfung 3 · AlgoDat · Blatt 6
+ *   Mathe 2 · Kapitel 3 · Integrale          (no exam; the Stand may contain " · ")
  *
- * This is a CLIENT-SIDE CONVENTION, not a rule the server enforces: anyone can create a chat
- * with any name. Everything that defines the format lives in this file, so switching to
- * another scheme later (e.g. the team's "WS26:MOD:…" names) only touches this file.
+ * `parseStudyRoomName` only looks at the name. The caller decides by the header kind whether a
+ * chat is a study room; the name alone proves nothing.
  */
 
-export const STUDY_ROOM_PREFIX = "[Lernraum]";
 export const STUDY_ROOM_SEPARATOR = " · ";
 export const EXAM_LABEL = "Musterprüfung";
 export const MAX_EXAM_NUMBER = 99;
 
-/**
- * Longest chat name the server stores unchanged.
- * TODO: Provisional value. Confirm with the length test against the real server
- * (docs/openapi.yaml does not specify a maximum, only a minimum of 2 characters).
- */
+/** Longest header name (envelope spec section 3). Same value as `MAX_CHAT_NAME_LENGTH` in `src/envelope`. */
 export const MAX_CHAT_NAME_LENGTH = 100;
 
 export type StudyRoomInfo = {
@@ -44,11 +39,11 @@ export function parseExamNumber(input: string): number | null {
   return value >= 1 && value <= MAX_EXAM_NUMBER ? value : null;
 }
 
-/** Builds the chat name. */
+/** Builds the header name of a study room. */
 export function buildStudyRoomName(info: StudyRoomInfo): string {
-  const parts = [info.module, info.progress.trim()];
+  const parts: string[] = [info.module, info.progress.trim()];
   if (info.examNumber !== null) parts.unshift(`${EXAM_LABEL} ${info.examNumber}`);
-  return `${STUDY_ROOM_PREFIX} ${parts.join(STUDY_ROOM_SEPARATOR)}`;
+  return parts.join(STUDY_ROOM_SEPARATOR);
 }
 
 /** German validation message for the form, or null when a room can be created. */
@@ -69,13 +64,9 @@ export function studyRoomInputError(input: {
   return null;
 }
 
-/** Reads exam number, module and progress from a chat name, or null when it is not a study room. */
+/** Reads exam number, module and progress from a study room name, or null when it does not fit. */
 export function parseStudyRoomName(name: string): StudyRoomInfo | null {
-  if (!name.startsWith(`${STUDY_ROOM_PREFIX} `)) return null;
-  const parts = name
-    .slice(STUDY_ROOM_PREFIX.length)
-    .trim()
-    .split(STUDY_ROOM_SEPARATOR);
+  const parts = name.trim().split(STUDY_ROOM_SEPARATOR);
   // The exam part is optional; when present it comes first and is followed by the module.
   const examMatch = EXAM_PART.exec(parts[0]?.trim() ?? "");
   let examNumber: number | null = null;
@@ -91,13 +82,6 @@ export function parseStudyRoomName(name: string): StudyRoomInfo | null {
   return { examNumber, module: studyModule, progress };
 }
 
-/** The chat name without the prefix, e.g. for chat titles. Other names are returned unchanged. */
-export function stripStudyRoomPrefix(name: string): string {
-  return parseStudyRoomName(name) === null
-    ? name
-    : name.slice(STUDY_ROOM_PREFIX.length).trim();
-}
-
 /** Short room title for lists: "Musterprüfung 3", or "Lernraum" when the room has no exam. */
 export function studyRoomTitle(info: StudyRoomInfo): string {
   return info.examNumber === null ? "Lernraum" : `${EXAM_LABEL} ${info.examNumber}`;
@@ -105,7 +89,7 @@ export function studyRoomTitle(info: StudyRoomInfo): string {
 
 export type StudyRoomKind = "Prüfungsvorbereitung" | "Lernraum";
 
-/** Label for chat lists: rooms with a sample exam vs. general study rooms; null for other chats. */
+/** Label for lists: rooms with a sample exam vs. general study rooms; null when the name does not fit. */
 export function studyRoomKind(name: string): StudyRoomKind | null {
   const info = parseStudyRoomName(name);
   if (info === null) return null;

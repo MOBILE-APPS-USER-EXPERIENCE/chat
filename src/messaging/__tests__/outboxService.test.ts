@@ -50,7 +50,7 @@ describe("OutboxService", () => {
       onInvalidToken: () => {
         invalidTokenCalls++;
       },
-      newId: () => `id-${++idCounter}`,
+      newId: () => `event-id-${++idCounter + 100}`,
       onRowChanged: (chatId) => {
         rowChanged.push(chatId);
       },
@@ -61,9 +61,17 @@ describe("OutboxService", () => {
     });
   }
 
+  async function enqueue(chatId: number, text: string): Promise<void> {
+    await storage.outbox.enqueue(
+      { chatId, text, important: false, photoUri: null, fileUri: null, position: null },
+      `id-${++idCounter}`,
+      now,
+    );
+  }
+
   it("sends an enqueued message and removes the row on success", async () => {
     const service = createService();
-    await service.enqueue(1, "hello");
+    await enqueue(1, "hello");
     expect(await storage.outbox.listByChat(1)).toHaveLength(1);
 
     await service.drain();
@@ -77,13 +85,13 @@ describe("OutboxService", () => {
 
   it("calls onSent with the chat id after a successful send, and not on a failure", async () => {
     const service = createService();
-    await service.enqueue(1, "hello");
+    await enqueue(1, "hello");
     await service.drain();
     expect(sentChats).toEqual([1]);
 
     api.failWith("postMessage", new Error("boom"));
     sentChats.length = 0;
-    await service.enqueue(2, "world");
+    await enqueue(2, "world");
     await service.drain();
     expect(sentChats).toEqual([]);
   });
@@ -91,7 +99,7 @@ describe("OutboxService", () => {
   it("leaves a failing row failed with attempts 1 and a future nextRetryAt", async () => {
     api.failWith("postMessage", new Error("server exploded"));
     const service = createService();
-    await service.enqueue(1, "hello");
+    await enqueue(1, "hello");
 
     await service.drain();
 
@@ -109,9 +117,9 @@ describe("OutboxService", () => {
     api.failWith("postMessage", new ChatNotFoundError(), { chatId: 1 });
     const onChatGone = jest.fn();
     const service = createService(api, { onChatGone });
-    await service.enqueue(1, "deleted chat");
-    await service.enqueue(1, "later row");
-    await service.enqueue(2, "other chat");
+    await enqueue(1, "deleted chat");
+    await enqueue(1, "later row");
+    await enqueue(2, "other chat");
 
     await service.drain();
 
@@ -135,7 +143,7 @@ describe("OutboxService", () => {
     const failingApi = new FakeSyncApi();
     failingApi.failWith("postMessage", new Error("boom"));
     const service1 = createService(failingApi);
-    await service1.enqueue(1, "hello");
+    await enqueue(1, "hello");
     await service1.drain();
 
     const [failedRow] = await storage.outbox.listByChat(1);
@@ -152,7 +160,7 @@ describe("OutboxService", () => {
 
   it("shows a retried failed row as sending while postMessage is held", async () => {
     const service = createService();
-    await service.enqueue(1, "hello");
+    await enqueue(1, "hello");
     await storage.outbox.markFailed("id-1", "offline", now);
     const release = api.holdPost();
     const drainPromise = service.drain();
@@ -167,7 +175,7 @@ describe("OutboxService", () => {
 
   it("does not post a due row discarded after listDue but before its turn", async () => {
     const service = createService();
-    await service.enqueue(1, "discard me");
+    await enqueue(1, "discard me");
     const originalListDue = storage.outbox.listDue.bind(storage.outbox);
     storage.outbox.listDue = async (dueNow: number) => {
       const due = await originalListDue(dueNow);
@@ -184,8 +192,8 @@ describe("OutboxService", () => {
   it("stops draining on an invalid token and calls onInvalidToken once", async () => {
     api.failWith("postMessage", new InvalidTokenError());
     const service = createService();
-    await service.enqueue(1, "first");
-    await service.enqueue(2, "second");
+    await enqueue(1, "first");
+    await enqueue(2, "second");
 
     await service.drain();
 
@@ -201,7 +209,7 @@ describe("OutboxService", () => {
   it("leaves a row failed on a network error without calling onInvalidToken", async () => {
     api.failWith("postMessage", new FakeNetworkError());
     const service = createService();
-    await service.enqueue(1, "hello");
+    await enqueue(1, "hello");
 
     await service.drain();
 
@@ -213,7 +221,7 @@ describe("OutboxService", () => {
 
   it("returns early without touching rows while access is blocked", async () => {
     const service = createService(api, { isAccessBlocked: () => true });
-    await service.enqueue(1, "hello");
+    await enqueue(1, "hello");
 
     await service.drain();
 
@@ -226,8 +234,8 @@ describe("OutboxService", () => {
   it("marks access-denied sends failed and stops before attempting other chats", async () => {
     api.failWith("postMessage", new AccessDeniedError());
     const service = createService();
-    await service.enqueue(1, "first");
-    await service.enqueue(2, "second");
+    await enqueue(1, "first");
+    await enqueue(2, "second");
 
     await service.drain();
 
@@ -248,8 +256,8 @@ describe("OutboxService", () => {
   it("stops the whole drain after the first network error", async () => {
     api.failWith("postMessage", new FakeNetworkError());
     const service = createService();
-    await service.enqueue(1, "first");
-    await service.enqueue(2, "second");
+    await enqueue(1, "first");
+    await enqueue(2, "second");
 
     await service.drain();
 
@@ -261,9 +269,9 @@ describe("OutboxService", () => {
   it("blocks later rows of one chat after a failure but continues other chats", async () => {
     api.failWith("postMessage", new Error("boom"), { chatId: 1 });
     const service = createService();
-    await service.enqueue(1, "first");
-    await service.enqueue(1, "second");
-    await service.enqueue(2, "other");
+    await enqueue(1, "first");
+    await enqueue(1, "second");
+    await enqueue(2, "other");
 
     await service.drain();
 
@@ -273,9 +281,9 @@ describe("OutboxService", () => {
 
   it("blocks later rows while an earlier row is sending or future-failed", async () => {
     const service = createService();
-    await service.enqueue(1, "sending");
+    await enqueue(1, "sending");
     await storage.outbox.markSending("id-1");
-    await service.enqueue(1, "later");
+    await enqueue(1, "later");
     await service.drain();
     expect(api.postMessageCalls).toEqual([]);
 
@@ -288,7 +296,7 @@ describe("OutboxService", () => {
 
   it("remove throwing after success leaves the row sending and does not resend it", async () => {
     const service = createService();
-    await service.enqueue(1, "hello");
+    await enqueue(1, "hello");
     const throwingOutbox = storage.outbox;
     throwingOutbox.remove = async () => {
       throw new Error("remove failed");
@@ -302,12 +310,12 @@ describe("OutboxService", () => {
 
   it("discards only a non-sending row", async () => {
     const service = createService();
-    await service.enqueue(1, "failed");
+    await enqueue(1, "failed");
     await storage.outbox.markFailed("id-1", "offline", now + 1000);
     expect(await service.discard("id-1")).toBe(true);
     expect(await storage.outbox.listByChat(1)).toEqual([]);
 
-    await service.enqueue(1, "sending");
+    await enqueue(1, "sending");
     await storage.outbox.markSending("id-2");
     expect(await service.discard("id-2")).toBe(false);
     expect((await storage.outbox.listByChat(1))[0]?.status).toBe("sending");
@@ -315,7 +323,7 @@ describe("OutboxService", () => {
 
   it("discards without writing when isCurrent() turns false mid-drain", async () => {
     const service = createService();
-    await service.enqueue(1, "hello");
+    await enqueue(1, "hello");
     api.onCall = (call) => {
       if (call.method === "postMessage") current = false;
     };
@@ -331,7 +339,7 @@ describe("OutboxService", () => {
 
   it("stays sending and does not post when alive becomes false directly before postMessage", async () => {
     const service = createService();
-    await service.enqueue(1, "hello");
+    await enqueue(1, "hello");
     const originalMarkSending = storage.outbox.markSending.bind(storage.outbox);
     storage.outbox.markSending = async (clientMessageId: string) => {
       const transitioned = await originalMarkSending(clientMessageId);
@@ -367,18 +375,12 @@ describe("OutboxService", () => {
     expect(row?.status).toBe("pending");
   });
 
-  it("rejects empty text and creates nothing", async () => {
-    const service = createService();
-    await expect(service.enqueue(1, "   ")).rejects.toThrow();
-    expect(await storage.outbox.listByChat(1)).toEqual([]);
-  });
-
   it("drains due items across chats in one call, oldest created first", async () => {
     const service = createService();
     now = 1000;
-    await service.enqueue(2, "second-chat-first-created");
+    await enqueue(2, "second-chat-first-created");
     now = 2000;
-    await service.enqueue(1, "first-chat-second-created");
+    await enqueue(1, "first-chat-second-created");
 
     await service.drain();
 
@@ -477,7 +479,7 @@ describe("OutboxService", () => {
 
     it("keeps per-chat order when a plain message was queued before", async () => {
       const service = createEventService();
-      await service.enqueue(1, "plain first");
+      await enqueue(1, "plain first");
       await service.enqueueEvent(1, {
         type: "message",
         payload: { text: "event second" },
@@ -503,44 +505,18 @@ describe("OutboxService", () => {
       return createService(api, { newId: () => `event-id-${++eventCounter}` });
     }
 
-    it("rewrites a plain row with the trimmed text in a foreign chat", async () => {
-      const service = createService();
-      await service.enqueue(1, "alt");
-
-      await expect(service.updatePendingMessage(1, "id-1", "  neu  ", false)).resolves.toBe(
-        "updated",
-      );
-
-      const [row] = await storage.outbox.listByChat(1);
-      expect(row?.text).toBe("neu");
-      expect(rowChanged).toEqual([1]);
-    });
-
-    it("rejects empty text in a foreign chat and changes nothing", async () => {
-      const service = createService();
-      await service.enqueue(1, "alt");
-
-      await expect(service.updatePendingMessage(1, "id-1", "   ", false)).rejects.toThrow(
-        "Message text must not be empty",
-      );
-      expect((await storage.outbox.listByChat(1))[0]?.text).toBe("alt");
-    });
-
-    it("rebuilds a strict message event with the same id and keeps replyTo", async () => {
+    it("rebuilds the message event with the same id, the trimmed text and the replyTo", async () => {
       const service = createEventService();
       const id = await service.enqueueEvent(1, {
         type: "message",
         payload: { text: "alt", replyTo: { eventId: "evt-1234", quote: "Zitat" } },
       });
 
-      await expect(service.updatePendingMessage(1, id, "  neu  ", true)).resolves.toBe(
-        "updated",
-      );
+      await expect(service.updatePendingMessage(1, id, "  neu  ")).resolves.toBe("updated");
 
       const [row] = await storage.outbox.listByChat(1);
       expect(row?.clientMessageId).toBe(id);
-      const decoded = decodeText(row?.text ?? "");
-      expect(decoded).toMatchObject({
+      expect(decodeText(row?.text ?? "")).toMatchObject({
         ok: true,
         event: {
           id,
@@ -548,96 +524,91 @@ describe("OutboxService", () => {
           payload: { text: "neu", replyTo: { eventId: "evt-1234", quote: "Zitat" } },
         },
       });
+      expect(rowChanged).toEqual([1]);
     });
 
-    it("keeps the event id when the text is unchanged", async () => {
+    it("keeps the row text when the text is unchanged", async () => {
       const service = createEventService();
       const id = await service.enqueueEvent(1, { type: "message", payload: { text: "alt" } });
       const [before] = await storage.outbox.listByChat(1);
-
-      await service.updatePendingMessage(1, id, "alt", true);
-
-      const [after] = await storage.outbox.listByChat(1);
-      expect(after?.text).toBe(before?.text);
+      await service.updatePendingMessage(1, id, "alt");
+      expect((await storage.outbox.listByChat(1))[0]?.text).toBe(before?.text);
     });
 
-    it("rejects a strict row that is not a message event", async () => {
+    it("rejects empty and over-long text and changes nothing", async () => {
+      const service = createEventService();
+      const id = await service.enqueueEvent(1, { type: "message", payload: { text: "alt" } });
+      const [before] = await storage.outbox.listByChat(1);
+      await expect(service.updatePendingMessage(1, id, "   ")).rejects.toThrow(
+        "Message text must not be empty",
+      );
+      await expect(service.updatePendingMessage(1, id, "x".repeat(8001))).rejects.toThrow(
+        "Message text is longer than 8000 characters",
+      );
+      expect((await storage.outbox.listByChat(1))[0]?.text).toBe(before?.text);
+    });
+
+    it("rejects a row that is not a message event", async () => {
       const service = createEventService();
       const id = await service.enqueueEvent(1, {
         type: "reaction",
         payload: { target: "evt-1234", emoji: "👍", active: true },
       });
-
-      await expect(service.updatePendingMessage(1, id, "neu", true)).rejects.toThrow(
+      await expect(service.updatePendingMessage(1, id, "neu")).rejects.toThrow(
         "Stored outbox row is not the message event of this id",
       );
     });
 
-    it("rejects a strict row whose event id differs from the clientMessageId", async () => {
-      const service = createEventService();
-      await service.enqueueEvent(1, { type: "message", payload: { text: "alt" } });
-
-      await expect(
-        service.updatePendingMessage(1, "event-id-999", "neu", true),
-      ).resolves.toBe("gone");
-    });
-
-    it("rejects a strict row that does not decode", async () => {
+    it("rejects a row that does not decode", async () => {
       const service = createService();
-      await service.enqueue(1, "kein Ereignis");
-
-      await expect(service.updatePendingMessage(1, "id-1", "neu", true)).rejects.toThrow(
+      await enqueue(1, "kein Ereignis");
+      await expect(service.updatePendingMessage(1, "id-1", "neu")).rejects.toThrow(
         "Stored outbox row is not an envelope event",
       );
     });
 
-    it("reports a sending row as busy and leaves it untouched", async () => {
-      const service = createService();
-      await service.enqueue(1, "alt");
-      await storage.outbox.markSending("id-1");
+    it("reports an unknown row as gone", async () => {
+      const service = createEventService();
+      await expect(service.updatePendingMessage(1, "unknown", "neu")).resolves.toBe("gone");
+    });
 
-      await expect(service.updatePendingMessage(1, "id-1", "neu", false)).resolves.toBe("busy");
-      expect((await storage.outbox.listByChat(1))[0]?.text).toBe("alt");
+    it("reports a sending row as busy and leaves it untouched", async () => {
+      const service = createEventService();
+      const id = await service.enqueueEvent(1, { type: "message", payload: { text: "alt" } });
+      const [before] = await storage.outbox.listByChat(1);
+      await storage.outbox.markSending(id);
+      await expect(service.updatePendingMessage(1, id, "neu")).resolves.toBe("busy");
+      expect((await storage.outbox.listByChat(1))[0]?.text).toBe(before?.text);
       expect(rowChanged).toEqual([]);
     });
 
-    it("reports an unknown row as gone", async () => {
-      const service = createService();
-      await expect(service.updatePendingMessage(1, "unknown", "neu", false)).resolves.toBe(
-        "gone",
-      );
-    });
-
     it("reports busy when the row turns sending between the read and the write", async () => {
-      const service = createService();
-      await service.enqueue(1, "alt");
+      const service = createEventService();
+      const id = await service.enqueueEvent(1, { type: "message", payload: { text: "alt" } });
       const originalListByChat = storage.outbox.listByChat.bind(storage.outbox);
       let calls = 0;
       storage.outbox.listByChat = async (chatId: number) => {
         calls += 1;
         const rows = await originalListByChat(chatId);
-        // The first read is the lookup; the row starts sending right after it.
-        if (calls === 1) await storage.outbox.markSending("id-1");
+        if (calls === 1) await storage.outbox.markSending(id);
         return rows;
       };
-
-      await expect(service.updatePendingMessage(1, "id-1", "neu", false)).resolves.toBe("busy");
+      await expect(service.updatePendingMessage(1, id, "neu")).resolves.toBe("busy");
       expect(rowChanged).toEqual([]);
     });
 
     it("reports gone when the row disappears between the read and the write", async () => {
-      const service = createService();
-      await service.enqueue(1, "alt");
+      const service = createEventService();
+      const id = await service.enqueueEvent(1, { type: "message", payload: { text: "alt" } });
       const originalListByChat = storage.outbox.listByChat.bind(storage.outbox);
       let calls = 0;
       storage.outbox.listByChat = async (chatId: number) => {
         calls += 1;
         const rows = await originalListByChat(chatId);
-        if (calls === 1) await storage.outbox.remove("id-1");
+        if (calls === 1) await storage.outbox.remove(id);
         return rows;
       };
-
-      await expect(service.updatePendingMessage(1, "id-1", "neu", false)).resolves.toBe("gone");
+      await expect(service.updatePendingMessage(1, id, "neu")).resolves.toBe("gone");
     });
   });
 });

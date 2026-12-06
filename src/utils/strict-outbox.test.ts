@@ -88,15 +88,10 @@ describe("describeSendError", () => {
     expect(describeSendError("boom")).toBe("Senden fehlgeschlagen.");
     expect(describeSendError(undefined)).toBe("Senden fehlgeschlagen.");
   });
-
-  test("explains a chat that is being upgraded", () => {
-    expect(describeSendError(new Error("Chat is upgrading"))).toBe(
-      "Der Chat wird gerade in einen strikten Chat umgewandelt. Bitte kurz warten.",
-    );
-  });
 });
 
-describe("failedNonMessageEvents", () => {  test("keeps only failed events that are not messages", () => {
+describe("failedNonMessageEvents", () => {
+  test("keeps only failed events that are not messages", () => {
     const failed = failedNonMessageEvents([
       event({ serverId: 1, eventType: "message", status: "failed" }),
       event({ serverId: 2, eventType: "reaction", status: "failed" }),

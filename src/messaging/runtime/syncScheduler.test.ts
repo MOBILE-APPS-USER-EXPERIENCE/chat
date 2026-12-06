@@ -4,12 +4,23 @@ import { MemoryAccountStorageFactory } from "../../storage/memory";
 import type { AccountStorage } from "../../storage/ports";
 import { FakeNetworkError, FakeSyncApi, isFakeNetworkError, msg, snap } from "../__tests__/fakes";
 import { ChatNotFoundError, InvalidTokenError } from "../errors";
+import { OutboxService } from "../outboxService";
+import { PROJECTION_VERSION } from "../projectionService";
+import { SyncService } from "../syncService";
 import type { ForegroundSignal } from "./foregroundSignal";
 import { StorageEvents } from "./storageEvents";
 import { SyncScheduler, type SessionLike } from "./syncScheduler";
-import { SyncService } from "../syncService";
-import { OutboxService } from "../outboxService";
-import { PROJECTION_VERSION } from "../projectionService";
+
+const selfJoined = (id = 1) =>
+  msg(id, encodeEvent({ id: `event-joined-${id}`, type: "joined", payload: {} }));
+
+const sendText = (scheduler: SyncScheduler, chatId: number, text: string) =>
+  scheduler.enqueueEvent(chatId, { type: "message", payload: { text } });
+/** The message text inside a posted envelope. */
+const postedText = (call: { text: string } | undefined): string | undefined => {
+  const decoded = decodeText(call?.text ?? "");
+  return decoded.ok ? (decoded.event.payload as { text?: string }).text : undefined;
+};
 
 type SessionState = ReturnType<SessionLike["getState"]>;
 
@@ -18,10 +29,10 @@ type SessionInput =
   | { status: "initializing" }
   | { status: "signed_out" }
   | {
-      status: "signed_in";
-      account: { id: string; userid?: string };
-      server?: { url: string };
-    };
+    status: "signed_in";
+    account: { id: string; userid?: string };
+    server?: { url: string };
+  };
 
 /** The self userid every test signs in with unless it says otherwise. */
 const SELF_USERID = "abcdit01";
@@ -45,15 +56,15 @@ class FakeSession implements SessionLike {
     this.state =
       state.status === "signed_in"
         ? {
-            ...state,
-            account: {
-              id: state.account.id,
-              userid: state.account.userid ?? SELF_USERID,
-            },
-            server: state.server ?? {
-              url: "https://www2.hs-esslingen.de/~chkohl/chat",
-            },
-          }
+          ...state,
+          account: {
+            id: state.account.id,
+            userid: state.account.userid ?? SELF_USERID,
+          },
+          server: state.server ?? {
+            url: "https://www2.hs-esslingen.de/~chkohl/chat",
+          },
+        }
         : state;
     for (const listener of [...this.listeners]) listener();
   }
@@ -89,7 +100,7 @@ async function flush(loops = 50): Promise<void> {
   for (let i = 0; i < loops; i++) await Promise.resolve();
 }
 
-function setup(intervalMs = 5000, options: { strictChatsEnabled?: boolean } = {}) {
+function setup(intervalMs = 5000) {
   const session = new FakeSession();
   const foreground = new FakeForeground();
   const events = new StorageEvents();
@@ -110,7 +121,6 @@ function setup(intervalMs = 5000, options: { strictChatsEnabled?: boolean } = {}
     isNetworkError: isFakeNetworkError,
     // Padded so the generated id also satisfies the envelope id pattern (8..64 chars).
     newId: () => `cid-${String(++idCounter).padStart(4, "0")}`,
-    strictChatsEnabled: () => options.strictChatsEnabled === true,
     onInvalidToken: () => {
       invalidTokenCalls.push(Date.now());
     },
@@ -132,7 +142,10 @@ function setup(intervalMs = 5000, options: { strictChatsEnabled?: boolean } = {}
     },
     createSyncApi: (_server: { url: string }) => api,
     createChatActionsApi: () => ({
-      createChat: async () => 42,
+      createChat: async (name: string) => {
+        api.chats = [...api.chats, snap(42, { name })];
+        return 42;
+      },
       invite: async () => undefined,
       joinChat: async () => undefined,
       rejectInvite: async () => undefined,
@@ -246,15 +259,14 @@ describe("SyncScheduler", () => {
 
   test("wires readChatName and enqueueJoined so joining a strict chat enqueues a joined event", async () => {
     const { session, scheduler, factory, api } = setup(60_000);
-    const strictName = buildChatName("Strict", { kind: "group", moderation: false });
+    const strictName = buildChatName({ kind: "group", moderation: false, name: "Strict" });
     const storage = await factory.open("acc1");
     await storage.chats.applySnapshot(
-      [snap(1, { name: strictName }), snap(2)],
+      [snap(1, { name: strictName })],
       Date.now(),
     );
-    api.chats = [snap(1, { name: strictName }), snap(2)];
+    api.chats = [snap(1, { name: strictName })];
     api.messages.set(1, []);
-    api.messages.set(2, []);
 
     session.setState({ status: "signed_in", account: { id: "acc1" } });
     scheduler.start();
@@ -272,16 +284,12 @@ describe("SyncScheduler", () => {
     expect(joined[0].chatId).toBe(1);
     const decoded = decodeText(joined[0].text);
     expect(decoded.ok && decoded.event.type).toBe("joined");
-    const afterFirstJoin = joined.length;
 
-    await expect(scheduler.joinChat(2)).resolves.toEqual({ refreshed: true });
-    await flush(200);
-    expect(api.postMessageCalls).toHaveLength(afterFirstJoin);
     scheduler.stop();
   });
 
   describe("joined self-heal", () => {
-    const strictName = buildChatName("Strict", { kind: "group", moderation: false });
+    const strictName = buildChatName({ kind: "group", moderation: false, name: "Strict" });
     const joinedRow = (id: number, userid: string) =>
       msg(id, encodeEvent({ id: `event-joined-${id}`, type: "joined", payload: {} }));
     const leftRow = (id: number, userid: string) =>
@@ -291,10 +299,10 @@ describe("SyncScheduler", () => {
     async function seed(factory: MemoryAccountStorageFactory, api: FakeSyncApi) {
       const storage = await factory.open("acc1");
       await storage.chats.applySnapshot(
-        [snap(1, { name: strictName }), snap(2)],
+        [snap(1, { name: strictName }), snap(2, { name: "Fremdes Team" })],
         Date.now(),
       );
-      api.chats = [snap(1, { name: strictName }), snap(2)];
+      api.chats = [snap(1, { name: strictName }), snap(2, { name: "Fremdes Team" })];
       api.messages.set(1, []);
       api.messages.set(2, []);
       return storage;
@@ -316,7 +324,7 @@ describe("SyncScheduler", () => {
       await flush(200);
 
       expect(joinedPosts(api)).toHaveLength(1);
-      expect(joinedPosts(api)[0].chatId).toBe(1);
+      expect(joinedPosts(api).map((call) => call.chatId)).toEqual([1])
 
       // A second ok cycle must not heal the same chat again.
       await jest.advanceTimersByTimeAsync(5000);
@@ -477,8 +485,8 @@ describe("SyncScheduler", () => {
     const storage = await factory.open("acc1");
     await storage.chats.applySnapshot([snap(1), snap(2)], Date.now());
     api.chats = [snap(1), snap(2)];
-    api.messages.set(1, []);
-    api.messages.set(2, []);
+    api.messages.set(1, [selfJoined()]);
+    api.messages.set(2, [selfJoined(2)]);
 
     scheduler.setOpenChatId(1);
     session.setState({ status: "signed_in", account: { id: "acc1" } });
@@ -572,334 +580,6 @@ describe("SyncScheduler", () => {
     scheduler.stop();
   });
 
-  test("emits emitChats when a poll stores a new upgrade", async () => {
-    const { session, scheduler, factory, api, events } = setup();
-    const storage = await factory.open("acc1");
-    await storage.chats.applySnapshot([snap(1)], Date.now());
-    api.chats = [snap(1)];
-    api.messages.set(1, [
-      {
-        ...msg(1),
-        userid: "owner",
-        text: encodeEvent({
-          id: "event-00000001",
-          type: "chat.upgrade",
-          payload: { kind: "group", moderation: false },
-        }),
-      },
-    ]);
-
-    const chatsListener = jest.fn();
-    events.subscribeChats(chatsListener);
-
-    session.setState({ status: "signed_in", account: { id: "acc1" } });
-    scheduler.start();
-    await flush();
-
-    expect(chatsListener).toHaveBeenCalled();
-    expect((await storage.chats.get(1))?.strictUpgrade).toEqual({
-      fromId: 1,
-      kind: "group",
-      moderation: false,
-    });
-    scheduler.stop();
-  });
-
-  describe("upgradeChat", () => {
-    /** Seeds one owned foreign chat (id 1) with three old plain messages. */
-    async function seedOwned(factory: MemoryAccountStorageFactory, api: FakeSyncApi) {
-      const storage = await factory.open("acc1");
-      await storage.chats.applySnapshot(
-        [snap(1, { role: "owner", ownerUserid: SELF_USERID })],
-        Date.now(),
-      );
-      api.chats = [snap(1, { role: "owner", ownerUserid: SELF_USERID })];
-      api.messages.set(1, [msg(1, "alt 1"), msg(2, "alt 2"), msg(3, "alt 3")]);
-      return storage;
-    }
-
-    test("polls before and after, posts exactly one event and emits chats", async () => {
-      const { session, scheduler, factory, api, events, postTextCalls } = setup(60_000);
-      const storage = await seedOwned(factory, api);
-      const chatsListener = jest.fn();
-      events.subscribeChats(chatsListener);
-
-      session.setState({ status: "signed_in", account: { id: "acc1" } });
-      scheduler.start();
-      await flush(200);
-      chatsListener.mockClear();
-      const pollsBefore = api.messageCalls(1).length;
-
-      await scheduler.upgradeChat(1, { moderation: false });
-      await flush(200);
-
-      // One poll before the post and one after it.
-      expect(api.messageCalls(1).length).toBe(pollsBefore + 2);
-      expect(postTextCalls).toHaveLength(1);
-      expect(postTextCalls[0].chatId).toBe(1);
-      const decoded = decodeText(postTextCalls[0].text);
-      expect(decoded.ok && decoded.event.type).toBe("chat.upgrade");
-      expect(decoded.ok && decoded.event.payload).toEqual({
-        kind: "group",
-        moderation: false,
-      });
-      expect(chatsListener).toHaveBeenCalled();
-      expect((await storage.chats.get(1))?.strictUpgrade).toMatchObject({
-        kind: "group",
-        moderation: false,
-      });
-      // The upgrade is posted directly, so no outbox row is created for it.
-      expect(await storage.outbox.listByChat(1)).toEqual([]);
-      expect(scheduler.isUpgrading(1)).toBe(false);
-      scheduler.stop();
-    });
-
-    test("refuses a chat that is not owned and posts nothing", async () => {
-      const { session, scheduler, factory, api, postTextCalls } = setup(60_000);
-      const storage = await factory.open("acc1");
-      await storage.chats.applySnapshot([snap(1)], Date.now());
-      api.chats = [snap(1)];
-      api.messages.set(1, []);
-
-      session.setState({ status: "signed_in", account: { id: "acc1" } });
-      scheduler.start();
-      await flush(200);
-
-      await expect(
-        scheduler.upgradeChat(1, { moderation: false }),
-      ).rejects.toThrow("not_owner");
-      expect(postTextCalls).toEqual([]);
-      expect((await storage.chats.get(1))?.strictUpgrade).toBeNull();
-      scheduler.stop();
-    });
-
-    test("refuses while the outbox still has rows", async () => {
-      const { session, scheduler, factory, api, postTextCalls } = setup(60_000);
-      const storage = await seedOwned(factory, api);
-      // The queued row must stay queued: a successful drain would empty the outbox before the
-      // upgrade is attempted.
-      api.failWith("postMessage", new FakeNetworkError());
-      await storage.outbox.enqueue(
-        {
-          chatId: 1,
-          text: "wartet",
-          important: false,
-          photoUri: null,
-          fileUri: null,
-          position: null,
-        },
-        "cid-waiting",
-        Date.now(),
-      );
-
-      session.setState({ status: "signed_in", account: { id: "acc1" } });
-      scheduler.start();
-      await flush(200);
-
-      await expect(
-        scheduler.upgradeChat(1, { moderation: false }),
-      ).rejects.toThrow("Outbox still has rows");
-      expect(postTextCalls).toEqual([]);
-      scheduler.stop();
-    });
-
-    test("throws before sign-in", async () => {
-      const { scheduler } = setup();
-      await expect(
-        scheduler.upgradeChat(1, { moderation: false }),
-      ).rejects.toThrow("No active account");
-    });
-
-    test("reports the flag until the poll that stores the upgrade finished", async () => {
-      const { session, scheduler, factory, api, postTextCalls } = setup(60_000);
-      await seedOwned(factory, api);
-
-      session.setState({ status: "signed_in", account: { id: "acc1" } });
-      scheduler.start();
-      await flush(200);
-
-      // Hold the poll that runs after the post, so the window between the posted event and the
-      // stored upgrade stays open.
-      let release: (() => void) | null = null;
-      api.onCall = (call) => {
-        if (call.method !== "getMessages" || call.chatId !== 1) return;
-        if (postTextCalls.length === 0) return;
-        release ??= api.holdMessages();
-      };
-
-      const pending = scheduler.upgradeChat(1, { moderation: false });
-      await flush(200);
-      expect(release).not.toBeNull();
-      expect(scheduler.isUpgrading(1)).toBe(true);
-
-      release!();
-      await pending;
-      expect(scheduler.isUpgrading(1)).toBe(false);
-      scheduler.stop();
-    });
-  });
-
-  describe("automatic upgrade of owned chats", () => {
-    /** The upgrade events among the recorded `postText` calls. */
-    function upgradesOf(postTextCalls: { chatId: number; text: string }[]) {
-      return postTextCalls.filter((call) => {
-        const decoded = decodeText(call.text);
-        return decoded.ok && decoded.event.type === "chat.upgrade";
-      });
-    }
-
-    test("upgrades an owned foreign chat once and leaves foreign chats alone", async () => {
-      const { session, scheduler, factory, api, postTextCalls } = setup(60_000, {
-        strictChatsEnabled: true,
-      });
-      const storage = await factory.open("acc1");
-      await storage.chats.applySnapshot(
-        [
-          snap(1, { role: "owner", ownerUserid: SELF_USERID }),
-          snap(2, { role: "member", ownerUserid: "owner" }),
-        ],
-        Date.now(),
-      );
-      api.chats = [
-        snap(1, { role: "owner", ownerUserid: SELF_USERID }),
-        snap(2, { role: "member", ownerUserid: "owner" }),
-      ];
-      api.messages.set(1, [msg(1, "alt")]);
-      api.messages.set(2, [msg(1, "alt")]);
-
-      session.setState({ status: "signed_in", account: { id: "acc1" } });
-      scheduler.start();
-      await flush(300);
-
-      expect(upgradesOf(postTextCalls).map((call) => call.chatId)).toEqual([1]);
-      expect((await storage.chats.get(1))?.strictUpgrade).toMatchObject({
-        kind: "group",
-        moderation: false,
-      });
-      expect((await storage.chats.get(2))?.strictUpgrade).toBeNull();
-      // The upgrade is posted directly, so it never becomes an outbox row.
-      expect(await storage.outbox.listByChat(1)).toEqual([]);
-      scheduler.stop();
-    });
-
-    test("does nothing while strict chats are disabled", async () => {
-      const { session, scheduler, factory, api, postTextCalls } = setup(60_000);
-      const storage = await factory.open("acc1");
-      await storage.chats.applySnapshot(
-        [snap(1, { role: "owner", ownerUserid: SELF_USERID })],
-        Date.now(),
-      );
-      api.chats = [snap(1, { role: "owner", ownerUserid: SELF_USERID })];
-      api.messages.set(1, [msg(1, "alt")]);
-
-      session.setState({ status: "signed_in", account: { id: "acc1" } });
-      scheduler.start();
-      await flush(300);
-
-      expect(upgradesOf(postTextCalls)).toEqual([]);
-      expect((await storage.chats.get(1))?.strictUpgrade).toBeNull();
-      scheduler.stop();
-    });
-
-    test("does not upgrade a chat that is already strict", async () => {
-      const { session, scheduler, factory, api, postTextCalls } = setup(60_000, {
-        strictChatsEnabled: true,
-      });
-      const strictName = buildChatName("Strict", { kind: "group", moderation: false });
-      const storage = await factory.open("acc1");
-      await storage.chats.applySnapshot(
-        [snap(1, { name: strictName, role: "owner", ownerUserid: SELF_USERID })],
-        Date.now(),
-      );
-      api.chats = [snap(1, { name: strictName, role: "owner", ownerUserid: SELF_USERID })];
-      api.messages.set(1, []);
-
-      session.setState({ status: "signed_in", account: { id: "acc1" } });
-      scheduler.start();
-      await flush(300);
-
-      expect(upgradesOf(postTextCalls)).toEqual([]);
-      scheduler.stop();
-    });
-
-    test("does not upgrade a chat whose outbox still has rows", async () => {
-      const { session, scheduler, factory, api, postTextCalls } = setup(60_000, {
-        strictChatsEnabled: true,
-      });
-      const storage = await factory.open("acc1");
-      await storage.chats.applySnapshot(
-        [snap(1, { role: "owner", ownerUserid: SELF_USERID })],
-        Date.now(),
-      );
-      api.chats = [snap(1, { role: "owner", ownerUserid: SELF_USERID })];
-      api.messages.set(1, []);
-      // Keep the row queued: a successful drain would empty the outbox before the pass runs.
-      api.failWith("postMessage", new FakeNetworkError());
-      await storage.outbox.enqueue(
-        {
-          chatId: 1,
-          text: "wartet",
-          important: false,
-          photoUri: null,
-          fileUri: null,
-          position: null,
-        },
-        "cid-waiting",
-        Date.now(),
-      );
-
-      session.setState({ status: "signed_in", account: { id: "acc1" } });
-      scheduler.start();
-      await flush(300);
-
-      expect(upgradesOf(postTextCalls)).toEqual([]);
-      scheduler.stop();
-    });
-
-    test("retries a chat that was skipped for a pending outbox on the next cycle", async () => {
-      jest.useFakeTimers();
-      const { session, scheduler, factory, api, postTextCalls } = setup(5000, {
-        strictChatsEnabled: true,
-      });
-      const storage = await factory.open("acc1");
-      await storage.chats.applySnapshot(
-        [snap(1, { role: "owner", ownerUserid: SELF_USERID })],
-        Date.now(),
-      );
-      api.chats = [snap(1, { role: "owner", ownerUserid: SELF_USERID })];
-      api.messages.set(1, []);
-      // The queued row cannot be sent, so it keeps the outbox non-empty for the first cycle.
-      api.failWith("postMessage", new FakeNetworkError());
-      await storage.outbox.enqueue(
-        {
-          chatId: 1,
-          text: "wartet",
-          important: false,
-          photoUri: null,
-          fileUri: null,
-          position: null,
-        },
-        "cid-waiting",
-        Date.now(),
-      );
-
-      session.setState({ status: "signed_in", account: { id: "acc1" } });
-      // The open chat is polled every cycle; other chats wait for their own interval.
-      scheduler.setOpenChatId(1);
-      scheduler.start();
-      await flush(300);
-      expect(upgradesOf(postTextCalls)).toEqual([]);
-
-      // The row is discarded, so the next cycle finds an empty outbox and upgrades the chat.
-      await storage.outbox.discard("cid-waiting");
-      await jest.advanceTimersByTimeAsync(5000);
-      await flush(300);
-
-      expect(upgradesOf(postTextCalls).map((call) => call.chatId)).toEqual([1]);
-      scheduler.stop();
-    });
-  });
-
   test("onInvalidToken is wired through to the deps callback", async () => {
     const { session, scheduler, api, invalidTokenCalls } = setup();
     api.failWith("getChats", new InvalidTokenError());
@@ -956,7 +636,7 @@ describe("SyncScheduler", () => {
     const storage = await factory.open("acc1");
     await storage.chats.applySnapshot([snap(1)], Date.now());
     api.chats = [snap(1)];
-    api.messages.set(1, []);
+    api.messages.set(1, [selfJoined()]);
     await storage.outbox.enqueue(
       {
         chatId: 1,
@@ -985,37 +665,12 @@ describe("SyncScheduler", () => {
     scheduler.stop();
   });
 
-  test("enqueueMessage stores a row, emits an outbox event, and sends it without waiting for the next tick", async () => {
-    const { session, scheduler, factory, api, events } = setup(60_000); // long interval: only flushOutbox should send it
-    const storage = await factory.open("acc1");
-    await storage.chats.applySnapshot([snap(1)], Date.now());
-    api.chats = [snap(1)];
-    api.messages.set(1, []);
-
-    const outboxListener = jest.fn();
-    events.subscribeOutbox(1, outboxListener);
-
-    session.setState({ status: "signed_in", account: { id: "acc1" } });
-    scheduler.start();
-    await flush(80);
-
-    await scheduler.enqueueMessage(1, "hello");
-    await flush(80);
-
-    expect(api.postMessageCalls).toEqual([
-      { chatId: 1, text: "hello", important: false },
-    ]);
-    expect(await storage.outbox.listByChat(1)).toEqual([]);
-    expect(outboxListener).toHaveBeenCalled();
-    scheduler.stop();
-  });
-
   test("marks a chat gone and emits chats when postMessage returns 458", async () => {
     const { session, scheduler, factory, api, events } = setup(60_000);
     const storage = await factory.open("acc1");
     await storage.chats.applySnapshot([snap(1)], Date.now());
     api.chats = [snap(1)];
-    api.messages.set(1, []);
+    api.messages.set(1, [selfJoined()]);
     api.failWith("postMessage", new ChatNotFoundError(), { chatId: 1 });
     const chatsListener = jest.fn();
     events.subscribeChats(chatsListener);
@@ -1025,7 +680,7 @@ describe("SyncScheduler", () => {
     await flush(80);
     chatsListener.mockClear();
 
-    await scheduler.enqueueMessage(1, "message to deleted chat");
+    await sendText(scheduler, 1, "message to deleted chat");
     await flush(80);
 
     expect(await storage.chats.get(1)).toMatchObject({ goneAt: expect.any(Number) });
@@ -1040,17 +695,12 @@ describe("SyncScheduler", () => {
     scheduler.stop();
   });
 
-  test("enqueueMessage throws when there is no active account", async () => {
-    const { scheduler } = setup();
-    await expect(scheduler.enqueueMessage(1, "hi")).rejects.toThrow();
-  });
-
   test("enqueueEvent stores an event row, emits an outbox event, and sends it without waiting for the next tick", async () => {
     const { session, scheduler, factory, api, events } = setup(60_000); // long interval: only flushOutbox should send it
     const storage = await factory.open("acc1");
     await storage.chats.applySnapshot([snap(1)], Date.now());
     api.chats = [snap(1)];
-    api.messages.set(1, []);
+    api.messages.set(1, [selfJoined()]);
 
     const outboxListener = jest.fn();
     events.subscribeOutbox(1, outboxListener);
@@ -1085,13 +735,12 @@ describe("SyncScheduler", () => {
     ).rejects.toThrow();
   });
 
-  test("updatePendingMessage delegates, emits the outbox event, and does not flush", async () => {
+  test("updatePendingMessage rewrites a failed message event, emits the outbox event, and does not flush", async () => {
     const { session, scheduler, factory, api, events } = setup(60_000);
     const storage = await factory.open("acc1");
     await storage.chats.applySnapshot([snap(1)], Date.now());
     api.chats = [snap(1)];
     api.messages.set(1, []);
-
     const outboxListener = jest.fn();
     events.subscribeOutbox(1, outboxListener);
 
@@ -1099,11 +748,8 @@ describe("SyncScheduler", () => {
     scheduler.start();
     await flush(80);
 
-    await scheduler.enqueueMessage(1, "alt");
-    await flush(80);
-    // The row was sent by the flush of enqueueMessage; queue a fresh one that stays pending.
     api.failWith("postMessage", new FakeNetworkError(), { chatId: 1 });
-    await scheduler.enqueueMessage(1, "alt");
+    await sendText(scheduler, 1, "alt");
     await flush(80);
     const [row] = await storage.outbox.listByChat(1);
     expect(row?.status).toBe("failed");
@@ -1111,12 +757,14 @@ describe("SyncScheduler", () => {
     const postsBefore = api.postMessageCalls.length;
 
     await expect(
-      scheduler.updatePendingMessage(1, row!.clientMessageId, "neu", false),
+      scheduler.updatePendingMessage(1, row!.clientMessageId, "neu"),
     ).resolves.toBe("updated");
 
-    expect((await storage.outbox.listByChat(1))[0]?.text).toBe("neu");
+    expect(decodeText((await storage.outbox.listByChat(1))[0]?.text ?? "")).toMatchObject({
+      ok: true,
+      event: { payload: { text: "neu" } },
+    });
     expect(outboxListener).toHaveBeenCalled();
-    // No flush: the row is not due again, so nothing is posted.
     await flush(80);
     expect(api.postMessageCalls).toHaveLength(postsBefore);
     scheduler.stop();
@@ -1125,7 +773,7 @@ describe("SyncScheduler", () => {
   test("updatePendingMessage throws when there is no active account", async () => {
     const { scheduler } = setup();
     await expect(
-      scheduler.updatePendingMessage(1, "cid-1", "neu", false),
+      scheduler.updatePendingMessage(1, "cid-1", "neu"),
     ).rejects.toThrow("No active account to update a message in");
   });
 
@@ -1143,8 +791,8 @@ describe("SyncScheduler", () => {
     session.setState({ status: "signed_out" });
     await flush();
 
-    // No active account: enqueueMessage must throw rather than silently queuing into nothing.
-    await expect(scheduler.enqueueMessage(1, "hi")).rejects.toThrow();
+    // No active account: enqueueEvent must throw rather than silently queuing into nothing.
+    await expect(sendText(scheduler, 1, "hi")).rejects.toThrow();
     scheduler.stop();
   });
 
@@ -1182,7 +830,7 @@ describe("SyncScheduler", () => {
       },
     ]);
 
-    await scheduler.enqueueMessage(1, "hello");
+    await sendText(scheduler, 1, "hello");
     await flush(80);
 
     expect(api.callsOf("getMessages").length).toBeGreaterThan(callsBeforeSend);
@@ -1195,8 +843,11 @@ describe("SyncScheduler", () => {
     const { session, scheduler, factory, api, events } = setup(60_000);
     const storage = await factory.open("acc1");
     await storage.chats.applySnapshot([snap(1)], Date.now());
+    const otherStorage = await factory.open("acc2");
+    await otherStorage.chats.applySnapshot([snap(1)], Date.now());
+    await otherStorage.messages.appendBatch(1, [selfJoined()], Date.now());
     api.chats = [snap(1)];
-    api.messages.set(1, []);
+    api.messages.set(1, [selfJoined()]);
 
     const messageListener = jest.fn();
     const outboxListener = jest.fn();
@@ -1206,9 +857,10 @@ describe("SyncScheduler", () => {
     session.setState({ status: "signed_in", account: { id: "acc1" } });
     scheduler.start();
     await flush(80);
+    messageListener.mockClear();
 
     const releasePost = api.holdPost();
-    const sendPromise = scheduler.enqueueMessage(1, "held");
+    const sendPromise = sendText(scheduler, 1, "held");
     await flush(80);
     outboxListener.mockClear();
 
@@ -1227,24 +879,21 @@ describe("SyncScheduler", () => {
     const storage = await factory.open("acc1");
     await storage.chats.applySnapshot([snap(1)], Date.now());
     api.chats = [snap(1)];
-    api.messages.set(1, []);
+    api.messages.set(1, [selfJoined()]);
 
     session.setState({ status: "signed_in", account: { id: "acc1" } });
     scheduler.start();
     await flush(80);
 
     const release = api.holdPost();
-    await scheduler.enqueueMessage(1, "first");
+    await sendText(scheduler, 1, "first");
     await flush();
-    await scheduler.enqueueMessage(1, "second");
+    await sendText(scheduler, 1, "second");
     scheduler.flushOutbox();
     release();
     await flush(80);
 
-    expect(api.postMessageCalls.map((call) => call.text)).toEqual([
-      "first",
-      "second",
-    ]);
+    expect(api.postMessageCalls.map(postedText)).toEqual(["first", "second"]);
     scheduler.stop();
   });
 
@@ -1386,7 +1035,7 @@ describe("SyncScheduler", () => {
     await flush(80);
 
     const release = api.holdMessages();
-    await scheduler.enqueueMessage(1, "hello");
+    await sendText(scheduler, 1, "hello");
     await flush();
     listener.mockClear();
 
@@ -1450,14 +1099,14 @@ describe("SyncScheduler", () => {
     const storage = await factory.open("acc1");
     await storage.chats.applySnapshot([snap(1)], Date.now());
     api.chats = [snap(1)];
-    api.messages.set(1, []);
+    api.messages.set(1, [selfJoined()]);
 
     session.setState({ status: "signed_in", account: { id: "acc1" } });
     scheduler.start();
     await flush(80);
 
     const release = api.holdPost();
-    await scheduler.enqueueMessage(1, "wrong-account");
+    await sendText(scheduler, 1, "wrong-account");
     await flush();
     session.setState({ status: "signed_in", account: { id: "acc2" } });
     await flush();
@@ -1465,9 +1114,7 @@ describe("SyncScheduler", () => {
     await flush(80);
 
     expect(openCalls).toEqual(["acc1", "acc2"]);
-    expect(api.postMessageCalls).toEqual([
-      { chatId: 1, text: "wrong-account", important: false },
-    ]);
+    expect(api.postMessageCalls.map((call) => [call.chatId, postedText(call)])).toEqual([[1, "wrong-account"]]);
     scheduler.stop();
   });
 
@@ -1477,7 +1124,7 @@ describe("SyncScheduler", () => {
     const storage = await factory.open("acc1");
     await storage.chats.applySnapshot([snap(1)], Date.now());
     api.chats = [snap(1)];
-    api.messages.set(1, []);
+    api.messages.set(1, [selfJoined()]);
     const runCycleSpy = jest.spyOn(SyncService.prototype, "runCycle");
 
     session.setState({ status: "signed_in", account: { id: "acc1" } });
@@ -1509,7 +1156,7 @@ describe("SyncScheduler", () => {
   });
 
   describe("projection triggers", () => {
-    const strictName = buildChatName("Strict", { kind: "group", moderation: false });
+    const strictName = buildChatName({ kind: "group", moderation: false, name: "Strict" });
     const messageEvent = "event-msg-0001";
 
     /** A strict chat log: two joins, one message, one reaction and one tag on it. */
@@ -1553,12 +1200,15 @@ describe("SyncScheduler", () => {
         { userid: SELF_USERID, role: "owner" as const },
       ];
       await storage.chats.applySnapshot(
-        [strictSnap(members), snap(2, { ownerUserid: SELF_USERID })],
+        [strictSnap(members), snap(2, { name: "Fremdes Team" })],
         Date.now(),
       );
       const stored = rows.slice(0, options.storedRows ?? 0);
       if (stored.length > 0) await storage.messages.appendBatch(1, stored, Date.now());
-      api.chats = [strictSnap(members), snap(2, { ownerUserid: SELF_USERID })];
+      api.chats = [
+        strictSnap(members),
+        snap(2, { name: "Fremdes Team", ownerUserid: SELF_USERID }),
+      ];
       api.messages.set(1, rows);
       api.messages.set(2, [msg(1, "fremd")]);
       return storage;
@@ -1581,7 +1231,6 @@ describe("SyncScheduler", () => {
           target: messageEvent,
           tagKey: "prüfung",
           display: "Prüfung",
-          origin: "event",
           updatedAt: expect.any(Number),
         },
       ]);
@@ -1595,17 +1244,10 @@ describe("SyncScheduler", () => {
       scheduler.stop();
     });
 
-    test("never projects a foreign chat and leaves its local tags alone", async () => {
+    test("never projects a chat without a header", async () => {
       jest.useFakeTimers();
       const { session, scheduler, factory, api } = setup(60_000);
       const storage = await seed(factory, api);
-      await storage.messageTags.replaceForTarget(
-        2,
-        "m1",
-        [{ tagKey: "lokal", display: "Lokal" }],
-        "local",
-        Date.now(),
-      );
 
       session.setState({ status: "signed_in", account: { id: "acc1" } });
       scheduler.start();
@@ -1613,16 +1255,7 @@ describe("SyncScheduler", () => {
       await jest.advanceTimersByTimeAsync(250);
       await flush(300);
 
-      expect(await storage.messageTags.listByChat(2)).toEqual([
-        {
-          chatId: 2,
-          target: "m1",
-          tagKey: "lokal",
-          display: "Lokal",
-          origin: "local",
-          updatedAt: expect.any(Number),
-        },
-      ]);
+      expect(await storage.messageTags.listByChat(2)).toEqual([]);
       expect(await storage.chatProjections.get(2)).toBeNull();
       scheduler.stop();
     });

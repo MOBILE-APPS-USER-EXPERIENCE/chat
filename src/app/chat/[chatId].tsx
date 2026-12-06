@@ -1,90 +1,46 @@
+// src_app_chat_[chatId].tsx
 import { Button, TextArea } from "@/components/controls";
 import type { TamaguiElement } from "@tamagui/web";
 import { router, useLocalSearchParams } from "expo-router";
-import { memo, useCallback, useMemo, useRef, useState } from "react";
-import {
-  FlatList,
-  Image,
-  KeyboardAvoidingView,
-  type ImageStyle,
-} from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Image, KeyboardAvoidingView, type ImageStyle } from "react-native";
 import { isWeb, Spinner, Text, XStack, YStack } from "tamagui";
 
 import { openChatInfo } from "@/components/chat-row-actions";
 import ConfirmDialog from "@/components/confirm-dialog";
 import EditMessageBanner from "@/components/edit-message-banner";
 import Header from "@/components/header";
-import {
-  Check,
-  ClockFading,
-  CloudUpload,
-  OctagonX,
-  SendHorizontal,
-  UserPlus,
-} from "@/components/icons";
-import MessageMarkdown from "@/components/message-markdown";
-import MessageOptionsButton from "@/components/message-options-button";
-import MessageReactionPicker, {
-  reactionLabel,
-} from "@/components/message-reaction-picker";
-import {
-  ChatSearchNavigation,
-  MessageSearchInput,
-} from "@/components/message-search";
-import {
-  MessageTagEditor,
-  MessageTagFilter,
-} from "@/components/message-tag-controls";
+import { SendHorizontal, UserPlus } from "@/components/icons";
+import MessageReactionPicker from "@/components/message-reaction-picker";
+import { ChatSearchNavigation, MessageSearchInput } from "@/components/message-search";
+import { MessageTagEditor, MessageTagFilter } from "@/components/message-tag-controls";
 import QuestionPin from "@/components/question-pin";
 import StrictTimeline from "@/components/strict-timeline";
 import { Spacing } from "@/config/layout";
 import type { TimelineItem } from "@/envelope";
-import { legacyReference, strictInfoOf } from "@/envelope";
 import { useAppearance } from "@/hooks/use-appearance";
 import { useChat } from "@/hooks/use-chat";
-import { useChatData } from "@/hooks/use-chat-data";
 import { useChatMembers } from "@/hooks/use-chat-members";
 import { useChatTimeline } from "@/hooks/use-chat-timeline";
-import { useChatUpgrade } from "@/hooks/use-chat-upgrade";
-import { useMenuAccessibility } from "@/hooks/use-menu-accessibility";
 import { useMessageDelete } from "@/hooks/use-message-delete";
 import { useMessageEdit } from "@/hooks/use-message-edit";
 import { useMessageSearch } from "@/hooks/use-message-search";
-import { useMessageSwipe } from "@/hooks/use-message-swipe";
-import { useMessages, useTaggedMessages } from "@/hooks/use-messages";
 import { useOutbox } from "@/hooks/use-outbox";
 import { useProfileImages } from "@/hooks/use-profile-images";
 import { useProfiles } from "@/hooks/use-profiles";
 import { PendingOutboxError } from "@/messaging/errors";
 import { isPrivateChat, setForwardSource } from "@/messaging/forward-message";
-import { chatWriter, localData, syncRuntime } from "@/messaging/runtime";
+import { chatWriter, syncRuntime } from "@/messaging/runtime";
 import { useSession } from "@/session/useSession";
-import type { OutboxRow, RawMessage } from "@/storage/types";
 import { chatAccess } from "@/utils/chat-access";
-import {
-  chatDisplayName,
-  chatTitle,
-  describeChatActionError,
-} from "@/utils/chat-actions";
-import {
-  chatTagList,
-  messageIdsWithTag,
-  reactionsByMessageId,
-  tagsByMessageId,
-  type ReactionSummary,
-} from "@/utils/chat-data-view";
-import { formatClock } from "@/utils/format-date-times";
+import { chatDisplayName, describeChatActionError } from "@/utils/chat-actions";
+import { chatHeader, chatKind } from "@/utils/chat-header";
 import {
   formatMessageSelection,
   type MessageFormat,
   type MessageSelection,
 } from "@/utils/format-message-selection";
-import {
-  canForwardText,
-  forwardDisplayText,
-  isForwardedText,
-  parseForwardText,
-} from "@/utils/forward-text";
+import { canForwardText } from "@/utils/forward-text";
 import {
   canDeleteStrictItem,
   canEditStrictItem,
@@ -93,8 +49,6 @@ import {
   isEditChange,
   type EditTarget,
 } from "@/utils/message-actions";
-import { replyPreview, replyText } from "@/utils/message-reply";
-import { displayMessageText } from "@/utils/message-text";
 import {
   describeOutboxError,
   describeSendError,
@@ -108,391 +62,21 @@ import {
   strictTarget,
   tagDisplays,
 } from "@/utils/strict-timeline";
-import { parseStudyRoomName } from "@/utils/study-room-name";
-import {
-  questionSummaries,
-  type QuestionSummary,
-} from "@/utils/study-room-questions";
+import { questionSummaries, type QuestionSummary } from "@/utils/study-room-questions";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-const GROUP_GAP_MS = 5 * 60 * 1000; // 5 minutes
-/** Maximum length of one message text in a strict chat (envelope spec section 4). */
-const STRICT_MAX_MESSAGE_LENGTH = 8000;
+/** Maximum length of one message text (envelope spec section 4). */
+const MAX_MESSAGE_LENGTH = 8000;
 const NO_TAGS: string[] = [];
 const NO_EMOJI: string[] = [];
-const NO_REACTIONS: ReactionSummary[] = [];
 
-function getAuthorId(entry: ListEntry | undefined, currentUserId: string) {
-  if (!entry || entry.kind === "day") return undefined;
-  return entry.kind === "message" ? entry.message.userid : currentUserId;
-}
+/** The reply draft of the composer; `target` is the envelope reference of the quoted message. */
+type ReplyDraft = { author: string; text: string; target: string };
 
-function getTimestamp(entry: ListEntry | undefined): number | undefined {
-  if (!entry || entry.kind === "day") return undefined;
-  return entry.kind === "message"
-    ? (entry.message.sentAt ?? entry.message.receivedAt)
-    : entry.row.createdAt;
-}
+/** The message whose tags the tag editor is editing. */
+type TagTarget = { target: string; currentDisplays: string[] };
 
-function Bubble({
-  isOwn,
-  isGroupStart,
-  isNewest,
-  children,
-  gestureSurface,
-  offset,
-  above,
-  ...rest
-}: Readonly<{
-  isOwn: boolean;
-  isGroupStart: boolean;
-  isNewest: boolean;
-  children: React.ReactNode;
-  gestureSurface?: React.ComponentProps<typeof YStack>;
-  offset?: number;
-  /** Shown above the bubble, e.g. "↪ Weitergeleitet von …" (ADR-010). */
-  above?: React.ReactNode;
-}> &
-  React.ComponentProps<typeof YStack>) {
-  return (
-    <YStack
-      w="100%"
-      px={Spacing.three}
-      mb={isNewest ? Spacing.two : 0}
-      mt={isGroupStart ? Spacing.two : Spacing.one}
-      items={isOwn ? "flex-end" : "flex-start"}
-    >
-      {above}
-      <YStack maxW="90%" {...gestureSurface}>
-        <YStack
-          gap={Spacing.one}
-          px={Spacing.three}
-          py={Spacing.two}
-          x={offset}
-          {...rest}
-        >
-          {children}
-        </YStack>
-      </YStack>
-    </YStack>
-  );
-}
-
-const MessageRow = memo(function MessageRow({
-  message,
-  isOwn,
-  isGroupStart,
-  isNewest,
-  tags,
-  onOpenMenu,
-  onEditTags,
-  reactions,
-  onReact,
-  onReply,
-  highlighted,
-  onForward,
-}: Readonly<{
-  message: RawMessage;
-  isOwn: boolean;
-  isGroupStart: boolean;
-  isNewest: boolean;
-  tags: readonly string[];
-  onOpenMenu: (message: RawMessage) => void;
-  onEditTags?: (id: number) => void;
-  reactions: readonly ReactionSummary[];
-  onReact: (id: number, emoji: string) => void;
-  onReply: (message: RawMessage) => void;
-  highlighted: boolean;
-  /** ADR-010: forwards the message; offered only for messages with text. */
-  onForward?: (message: RawMessage) => void;
-}>) {
-  const {
-    settings: {
-      surfaces: { bubbleRadius },
-    },
-  } = useAppearance();
-  const topLeftRadius = !isGroupStart || isOwn ? bubbleRadius : 0;
-  const topRightRadius = !isGroupStart || !isOwn ? bubbleRadius : 0;
-  const openMenu = useCallback(
-    () => onOpenMenu(message),
-    [message, onOpenMenu],
-  );
-  const reply = useCallback(() => onReply(message), [message, onReply]);
-  const gesture = useMessageSwipe(reply, openMenu);
-  const menuA11y = useMenuAccessibility(openMenu);
-  const forward = parseForwardText(displayMessageText(message));
-
-  return (
-    <Bubble
-      above={
-        forward === null ? undefined : (
-          <Text
-            fontSize={11}
-            color="textSecondary"
-          >{`↪ Weitergeleitet von ${forward.author}`}</Text>
-        )
-      }
-      onLongPress={gesture.onLongPress}
-      {...menuA11y}
-      gestureSurface={gesture.surface}
-      offset={gesture.offset}
-      className="message-with-options"
-      isOwn={isOwn}
-      isGroupStart={isGroupStart}
-      isNewest={isNewest}
-      borderTopLeftRadius={topLeftRadius}
-      borderTopRightRadius={topRightRadius}
-      borderBottomLeftRadius={bubbleRadius}
-      borderBottomRightRadius={bubbleRadius}
-      backgroundColor={
-        forward !== null
-          ? isOwn
-            ? "forwardedBubbleOwn"
-            : "forwardedBubble"
-          : isOwn
-            ? "backgroundSelected"
-            : "backgroundElement"
-      }
-      borderWidth={highlighted ? 2 : 0}
-      borderColor="accent"
-    >
-      {isGroupStart && !isOwn && (
-        <Text fontWeight="600" color="text">
-          {message.userNick ?? message.userFullname ?? message.userid}
-        </Text>
-      )}
-      <MessageMarkdown text={forwardDisplayText(displayMessageText(message))} />
-      {reactions.length > 0 && (
-        <XStack gap={Spacing.one} flexWrap="wrap">
-          {reactions.map(({ emoji, count, mine }) => (
-            <Text
-              key={emoji}
-              self="flex-start"
-              color="text"
-              backgroundColor={
-                mine ? "backgroundSelected" : "backgroundSecondary"
-              }
-              rounded={bubbleRadius}
-              px={Spacing.two}
-              py={Spacing.one}
-              aria-label={`Reaktion: ${reactionLabel(emoji)}`}
-            >
-              {count > 1 ? `${emoji} ${count}` : emoji}
-            </Text>
-          ))}
-        </XStack>
-      )}
-      {tags.length > 0 && (
-        <XStack gap={Spacing.one} flexWrap="wrap">
-          {tags.map((tag) => (
-            <Text
-              key={tag}
-              color="text"
-              backgroundColor="backgroundSecondary"
-              px={Spacing.two}
-              py={Spacing.one}
-              rounded={bubbleRadius}
-              overflowWrap="anywhere"
-            >
-              {tag}
-            </Text>
-          ))}
-        </XStack>
-      )}
-
-      <XStack
-        gap={Spacing.two}
-        items="center"
-        justify="space-between"
-        mr={-Spacing.two}
-      >
-        {onEditTags && (
-          <MessageOptionsButton
-            messageId={message.id}
-            onEditTags={() => onEditTags(message.id)}
-            reactions={reactions.map(({ emoji }) => emoji)}
-            onReact={(emoji) => onReact(message.id, emoji)}
-            onReply={reply}
-            shared={false}
-            onForward={
-              onForward && canForwardText(displayMessageText(message))
-                ? () => onForward(message)
-                : undefined
-            }
-          />
-        )}
-        <XStack gap={Spacing.two} items="center" justify="flex-end">
-          <Text color="textSecondary" fontSize={11} self="flex-end">
-            {formatClock(message.sentAt ?? message.receivedAt)}
-          </Text>
-          {isOwn && <Check color="textSecondary" size={12} />}
-        </XStack>
-      </XStack>
-    </Bubble>
-  );
-});
-
-function PendingRow({
-  row,
-  isGroupStart,
-  isNewest,
-  isReadOnly,
-  onDiscard,
-  onEdit,
-}: Readonly<{
-  row: OutboxRow;
-  isGroupStart: boolean;
-  isNewest: boolean;
-  isReadOnly: boolean;
-  onDiscard: (row: OutboxRow) => void;
-  onEdit: (row: OutboxRow) => void;
-}>) {
-  const {
-    settings: {
-      surfaces: { bubbleRadius },
-    },
-  } = useAppearance();
-  return (
-    <Bubble
-      isOwn
-      isGroupStart={isGroupStart}
-      isNewest={isNewest}
-      borderTopLeftRadius={bubbleRadius}
-      borderTopRightRadius={isGroupStart ? 0 : bubbleRadius}
-      borderBottomLeftRadius={bubbleRadius}
-      borderBottomRightRadius={bubbleRadius}
-      backgroundColor={
-        isForwardedText(row.text) ? "forwardedBubbleOwn" : "backgroundSelected"
-      }
-      above={
-        parseForwardText(row.text) === null ? undefined : (
-          <Text
-            fontSize={11}
-            color="textSecondary"
-          >{`↪ Weitergeleitet von ${parseForwardText(row.text)?.author ?? ""}`}</Text>
-        )
-      }
-    >
-      <MessageMarkdown text={forwardDisplayText(row.text)} />
-
-      <XStack
-        gap={Spacing.two}
-        items="center"
-        justify="flex-end"
-        mr={-Spacing.two}
-      >
-        {row.status !== "sending" &&
-          (row.status === "failed" || isReadOnly) && (
-            <Text color="error" fontSize={12}>
-              {describeOutboxError(row.lastError)}
-            </Text>
-          )}
-        <Text color="textSecondary" fontSize={11} self="flex-end">
-          {formatClock(row.createdAt)}
-        </Text>
-        {row.status === "pending" && (
-          <ClockFading
-            color="textSecondary"
-            size={12}
-            aria-label="Wird gesendet"
-          />
-        )}
-        {row.status === "sending" && (
-          <CloudUpload
-            color="textSecondary"
-            size={12}
-            aria-label="Wird gerade gesendet"
-          />
-        )}
-        {row.status === "failed" && row.lastError !== "offline" ? (
-          <OctagonX
-            color="textSecondary"
-            size={12}
-            aria-label="Senden fehlgeschlagen"
-          />
-        ) : (
-          row.status === "failed" && (
-            <ClockFading
-              color="textSecondary"
-              size={12}
-              aria-label="Keine Verbindung"
-            />
-          )
-        )}
-      </XStack>
-      {row.status === "failed" && (
-        <Button
-          py={Spacing.one}
-          px={Spacing.two}
-          self="flex-end"
-          backgroundColor="error"
-          color="errorText"
-          onPress={() => onDiscard(row)}
-        >
-          Verwerfen
-        </Button>
-      )}
-      {/* A row that is being sent right now cannot be changed; the outbox reports "busy". */}
-      {/* ADR-010: a forwarded message cannot be edited. */}
-      {!isReadOnly &&
-        (row.status === "pending" || row.status === "failed") &&
-        !isForwardedText(row.text) && (
-          <Button
-            py={Spacing.one}
-            px={Spacing.two}
-            self="flex-end"
-            variant="quiet"
-            onPress={() => onEdit(row)}
-          >
-            Bearbeiten
-          </Button>
-        )}
-    </Bubble>
-  );
-}
-
-function SystemMessageRow({ text }: { text: string }) {
-  const {
-    settings: {
-      surfaces: { bubbleRadius },
-    },
-  } = useAppearance();
-  return (
-    <YStack w="100%" px={Spacing.three} my={Spacing.two} items="center">
-      <YStack
-        maxW="90%"
-        gap={Spacing.one}
-        rounded={bubbleRadius}
-        px={Spacing.three}
-        py={Spacing.two}
-        backgroundColor="backgroundSecondary"
-        color="textSecondary"
-      >
-        <Text fontSize={12}>{text}</Text>
-      </YStack>
-    </YStack>
-  );
-}
-
-type ListEntry =
-  | { kind: "message"; message: RawMessage }
-  | { kind: "pending"; row: OutboxRow }
-  | { kind: "day"; text: string };
-
-/**
- * The reply draft of the composer. `target` is the envelope reference of the quoted message and
- * is only set in a strict chat, where the quote travels as a structured `replyTo` instead of the
- * markdown quote of a foreign chat.
- */
-type ReplyDraft = { author: string; text: string; target: string | null };
-
-/** The message whose tags the strict tag editor is editing. */
-type StrictTagTarget = { target: string; currentDisplays: string[] };
-
-/** The message the options menu belongs to: a foreign row or a strict timeline item. */
-type MenuTarget =
-  | { kind: "foreign"; message: RawMessage }
-  | { kind: "strict"; item: TimelineItem };
+const chatBackgroundStyle: ImageStyle = { width: "100%", height: "100%" };
 
 export default function ChatScreen() {
   const { chatId: chatIdParam, messageId } = useLocalSearchParams<{
@@ -501,8 +85,7 @@ export default function ChatScreen() {
   }>();
   const chatId = Number(chatIdParam);
   const target = Number(messageId);
-  const initialTargetId =
-    Number.isSafeInteger(target) && target > 0 ? target : null;
+  const initialTargetId = Number.isSafeInteger(target) && target > 0 ? target : null;
   const session = useSession();
   if (session.status !== "signed_in") return null;
   return (
@@ -515,8 +98,6 @@ export default function ChatScreen() {
     />
   );
 }
-
-const chatBackgroundStyle: ImageStyle = { width: "100%", height: "100%" };
 
 function ChatContent({
   chatId,
@@ -532,7 +113,6 @@ function ChatContent({
   const { chat, loading: chatLoading } = useChat(chatId);
   const { background } = useProfileImages(accountId);
   const { font } = useAppearance();
-  const { upgrading } = useChatUpgrade(chatId);
   const access = chat === null ? null : chatAccess(chat);
   const isReadOnly = access !== null && access !== "active";
   const readOnlyNotice =
@@ -550,45 +130,34 @@ function ChatContent({
     selfUserid: currentUserId,
   });
   const searchCount = searchResult?.hits.length;
-  const activeIndex = Math.min(
-    searchIndex,
-    Math.max(0, (searchCount ?? 0) - 1),
-  );
+  const activeIndex = Math.min(searchIndex, Math.max(0, (searchCount ?? 0) - 1));
   const activeTargetId =
-    (searching ? searchResult?.hits[activeIndex]?.message.id : undefined) ??
-    targetId;
-  const { messages, loading, loadOlder } = useMessages(chatId, {
-    targetId: activeTargetId,
-  });
+    (searching ? searchResult?.hits[activeIndex]?.message.id : undefined) ?? targetId;
   const outbox = useOutbox(chatId);
   const timeline = useChatTimeline(chatId, currentUserId, outbox.pending);
+  const { discard } = outbox;
 
-  const strict =
-    timeline.strict || (chat !== null && strictInfoOf(chat) !== null);
-  // ADR-009: questions and upvotes only in study rooms, and only as events of a strict chat.
-  const isStudyRoom =
-    strict && chat !== null && parseStudyRoomName(chatTitle(chat)) !== null;
-  const { sending, send, discard } = outbox;
-  const pending = outbox.pending;
+  useEffect(() => {
+    syncRuntime.setOpenChatId(chatId);
+    void syncRuntime.pollNow(chatId);
+    return () => syncRuntime.setOpenChatId(null);
+  }, [chatId]);
+
+  // ADR-009: questions and upvotes only in study rooms (header kind, ADR-011).
+  const isStudyRoom = chat !== null && chatKind(chat) === "study-room";
   const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
   const inputRef = useRef<TamaguiElement>(null);
   const [selection, setSelection] = useState<MessageSelection>();
-  const [restoredSelection, setRestoredSelection] =
-    useState<MessageSelection>();
+  const [restoredSelection, setRestoredSelection] = useState<MessageSelection>();
   const [error, setError] = useState<string>();
   const [inputHeight, setInputHeight] = useState(44);
-  const [discardClientMessageId, setDiscardClientMessageId] = useState<
-    string | null
-  >(null);
-  const chatData = useChatData(chatId);
+  const [discardClientMessageId, setDiscardClientMessageId] = useState<string | null>(null);
   const [reactionError, setReactionError] = useState<string>();
   const [quote, setQuote] = useState<ReplyDraft | null>(null);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
-  const [editingTarget, setEditingTarget] = useState<StrictTagTarget | null>(
-    null,
-  );
-  const [menu, setMenu] = useState<MenuTarget | null>(null);
+  const [editingTarget, setEditingTarget] = useState<TagTarget | null>(null);
+  const [menu, setMenu] = useState<TimelineItem | null>(null);
   const [discardFailedVisible, setDiscardFailedVisible] = useState(false);
   const [leaveVisible, setLeaveVisible] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -615,26 +184,14 @@ function ChatContent({
   const { members } = useChatMembers(chatId);
   const insets = useSafeAreaInsets();
 
-  const tagsByMessage = useMemo(
-    () => tagsByMessageId(chatData.tags),
-    [chatData.tags],
+  const header = chat === null ? null : chatHeader(chat);
+  const strictTags = useMemo(
+    () => (timeline.projection === null ? [] : projectionTagList(timeline.projection)),
+    [timeline.projection],
   );
-  const reactionsByMessage = useMemo(
-    () => reactionsByMessageId(chatData.reactions, currentUserId),
-    [chatData.reactions, currentUserId],
-  );
-  const chatTags = useMemo(() => chatTagList(chatData.tags), [chatData.tags]);
   // A tag that no longer exists (its last message lost it) falls back to "Alle Nachrichten".
   const activeTag =
-    selectedTag !== null && chatTags.includes(selectedTag) ? selectedTag : null;
-  const taggedIds = useMemo(
-    () =>
-      searching || activeTag === null
-        ? null
-        : messageIdsWithTag(chatData.tags, activeTag),
-    [searching, activeTag, chatData.tags],
-  );
-  const taggedResult = useTaggedMessages(chatId, taggedIds);
+    selectedTag !== null && strictTags.includes(selectedTag) ? selectedTag : null;
 
   /** Leaves edit mode and puts the draft back that was in the composer before it started. */
   const cancelEdit = useCallback(() => {
@@ -651,7 +208,6 @@ function ChatContent({
     (next: EditTarget) => {
       draftBeforeEdit.current = text;
       beginEdit(next);
-      setEditingMessageId(null);
       setEditingTarget(null);
       setText(next.text);
       setSelection(undefined);
@@ -661,29 +217,14 @@ function ChatContent({
     [beginEdit, text],
   );
 
-  const startStrictEdit = useCallback(
-    (item: TimelineItem) => {
-      startEdit(editTargetOf(item, timeline.pending[item.serverId]));
-    },
+  const startEditItem = useCallback(
+    (item: TimelineItem) => startEdit(editTargetOf(item, timeline.pending[item.serverId])),
     [startEdit, timeline.pending],
   );
 
-  const startPendingEdit = useCallback(
-    (row: OutboxRow) => {
-      startEdit({
-        kind: "pending",
-        clientMessageId: row.clientMessageId,
-        text: row.text ?? "",
-      });
-    },
-    [startEdit],
-  );
-
-  const startStrictDelete = useCallback(
+  const startDeleteItem = useCallback(
     (item: TimelineItem) => {
-      requestDelete(
-        deleteTargetOf(item, timeline.pending[item.serverId], currentUserId),
-      );
+      requestDelete(deleteTargetOf(item, timeline.pending[item.serverId], currentUserId));
     },
     [requestDelete, timeline.pending, currentUserId],
   );
@@ -699,41 +240,6 @@ function ChatContent({
   }
 
   const startReply = useCallback(
-    (message: RawMessage) => {
-      setQuote({ ...replyPreview(message, currentUserId), target: null });
-      setEditingMessageId(null);
-      cancelEdit();
-      requestAnimationFrame(() => inputRef.current?.focus());
-    },
-    [currentUserId, cancelEdit],
-  );
-
-  const reactToMessage = useCallback(
-    (id: number, emoji: string) => {
-      setReactionError(undefined);
-      void localData
-        .toggleReaction(chatId, legacyReference(id), emoji)
-        .catch(() => {
-          setReactionError("Reaktion konnte nicht gespeichert werden.");
-        });
-    },
-    [chatId],
-  );
-
-  const strictTags = useMemo(
-    () =>
-      timeline.projection === null
-        ? []
-        : projectionTagList(timeline.projection),
-    [timeline.projection],
-  );
-  // A tag that no longer exists (its last message lost it) falls back to "Alle Nachrichten".
-  const activeStrictTag =
-    selectedTag !== null && strictTags.includes(selectedTag)
-      ? selectedTag
-      : null;
-
-  const startStrictReply = useCallback(
     (item: TimelineItem) => {
       setQuote(strictReplyPreview(item, profiles, currentUserId));
       setEditingTarget(null);
@@ -743,14 +249,12 @@ function ChatContent({
     [profiles, currentUserId, cancelEdit],
   );
 
-  const reactToStrictMessage = useCallback(
+  const reactToMessage = useCallback(
     (target: string, emoji: string, currentlyActive: boolean) => {
       setReactionError(undefined);
-      void chatWriter
-        .toggleReaction(chatId, target, emoji, currentlyActive)
-        .catch(() => {
-          setReactionError("Aktion konnte nicht gespeichert werden.");
-        });
+      void chatWriter.toggleReaction(chatId, target, emoji, currentlyActive).catch(() => {
+        setReactionError("Aktion konnte nicht gespeichert werden.");
+      });
     },
     [chatId],
   );
@@ -763,18 +267,15 @@ function ChatContent({
     [isStudyRoom, timeline.projection, currentUserId],
   );
   const questionsByTarget = useMemo(
-    () =>
-      new Map(studyQuestions.map((question) => [question.target, question])),
+    () => new Map(studyQuestions.map((question) => [question.target, question])),
     [studyQuestions],
   );
   const toggleVote = useCallback(
     (question: QuestionSummary) => {
       setReactionError(undefined);
-      void chatWriter
-        .setVote(chatId, question.target, !question.votedBySelf)
-        .catch(() => {
-          setReactionError("Stimme konnte nicht gespeichert werden.");
-        });
+      void chatWriter.setVote(chatId, question.target, !question.votedBySelf).catch(() => {
+        setReactionError("Stimme konnte nicht gespeichert werden.");
+      });
     },
     [chatId],
   );
@@ -782,11 +283,9 @@ function ChatContent({
     (item: TimelineItem) => {
       setReactionError(undefined);
       const target = strictTarget(item);
-      void chatWriter
-        .setQuestion(chatId, target, !questionsByTarget.has(target))
-        .catch(() => {
-          setReactionError("Frage konnte nicht gespeichert werden.");
-        });
+      void chatWriter.setQuestion(chatId, target, !questionsByTarget.has(target)).catch(() => {
+        setReactionError("Frage konnte nicht gespeichert werden.");
+      });
     },
     [chatId, questionsByTarget],
   );
@@ -803,79 +302,37 @@ function ChatContent({
     () =>
       isStudyRoom
         ? {
-            byTarget: questionsByTarget,
-            onToggleVote: toggleVote,
-            onToggleQuestion: toggleQuestion,
-            canMark: canMarkQuestion,
-          }
+          byTarget: questionsByTarget,
+          onToggleVote: toggleVote,
+          onToggleQuestion: toggleQuestion,
+          canMark: canMarkQuestion,
+        }
         : undefined,
-    [
-      isStudyRoom,
-      questionsByTarget,
-      toggleVote,
-      toggleQuestion,
-      canMarkQuestion,
-    ],
+    [isStudyRoom, questionsByTarget, toggleVote, toggleQuestion, canMarkQuestion],
   );
 
-  const editStrictTags = useCallback(
+  const editTags = useCallback(
     (target: string, currentDisplays: string[]) => {
-      setEditingMessageId(null);
       setEditingTarget({ target, currentDisplays });
       cancelEdit();
     },
     [cancelEdit],
   );
 
-  /** Opens the tag editor of a foreign message; edit mode ends and the draft comes back. */
-  const editForeignTags = useCallback(
-    (id: number) => {
-      setEditingTarget(null);
-      setEditingMessageId(id);
-      cancelEdit();
-    },
-    [cancelEdit],
-  );
-
   /** ADR-010: remembers the message and opens "Weiterleiten an …". */
-  const openForward = useCallback(
-    (author: string, text: string) => {
+  const forwardItem = useCallback(
+    (item: TimelineItem) => {
       if (chat === null) return;
       setForwardSource({
         sourceChatId: chatId,
         sourceIsPrivate: isPrivateChat(chat),
-        author,
-        text,
+        author: profileName(item.author, profiles),
+        text: item.text ?? "",
       });
       router.push("/forward");
     },
-    [chat, chatId],
+    [chat, chatId, profiles],
   );
-  const forwardStrictItem = useCallback(
-    (item: TimelineItem) =>
-      openForward(profileName(item.author, profiles), item.text ?? ""),
-    [openForward, profiles],
-  );
-  const forwardForeignMessage = useCallback(
-    (message: RawMessage) =>
-      openForward(
-        message.userNick ?? message.userFullname ?? message.userid,
-        displayMessageText(message),
-      ),
-    [openForward],
-  );
-
-  const openStrictMenu = useCallback((item: TimelineItem) => {
-    setMenu({ kind: "strict", item });
-  }, []);
-
-  const openForeignMenu = useCallback((message: RawMessage) => {
-    setMenu({ kind: "foreign", message });
-  }, []);
-
-  const discardStrictMessage = useCallback((clientMessageId: string) => {
-    setDiscardClientMessageId(clientMessageId);
-  }, []);
 
   const failedEvents = useMemo(
     () => failedNonMessageEvents(Object.values(timeline.pending)),
@@ -884,177 +341,42 @@ function ChatContent({
 
   /** The emoji the signed-in user has active on the message of the open menu. */
   const menuReactions = useMemo(() => {
-    if (menu === null) return NO_EMOJI;
-    if (menu.kind === "foreign") {
-      return (reactionsByMessage.get(menu.message.id) ?? NO_REACTIONS)
-        .filter(({ mine }) => mine)
-        .map(({ emoji }) => emoji);
-    }
-    if (timeline.projection === null) return NO_EMOJI;
-    return reactionSummaries(
-      timeline.projection,
-      strictTarget(menu.item),
-      currentUserId,
-    )
+    if (menu === null || timeline.projection === null) return NO_EMOJI;
+    return reactionSummaries(timeline.projection, strictTarget(menu), currentUserId)
       .filter(({ mine }) => mine)
       .map(({ emoji }) => emoji);
-  }, [menu, reactionsByMessage, timeline.projection, currentUserId]);
+  }, [menu, timeline.projection, currentUserId]);
 
   const discardFailedEvents = useCallback(() => {
     setDiscardFailedVisible(false);
     setError(undefined);
-    void Promise.all(
-      failedEvents.map((event) => discard(event.clientMessageId)),
-    ).catch((caughtError) => {
-      setError(describeSendError(caughtError));
-    });
+    void Promise.all(failedEvents.map((event) => discard(event.clientMessageId))).catch(
+      (caughtError) => {
+        setError(describeSendError(caughtError));
+      },
+    );
   }, [failedEvents, discard]);
 
-  // `messages` is newest-first (for the inverted list); `pending` is oldest-first (the
-  // repository's contract). Pending rows are always newer than any confirmed message, so they
-  // go first in the combined, newest-first array — reversed, so the most recently typed
-  // message renders closest to the input box at the bottom of the inverted list.
-  const entries = useMemo<ListEntry[]>(() => {
-    const combined: ListEntry[] =
-      taggedIds !== null
-        ? (taggedResult?.messages ?? []).map((message) => ({
-            kind: "message",
-            message,
-          }))
-        : [
-            ...(activeTargetId === null ? [...pending] : [])
-              .reverse()
-              .map((row): ListEntry => ({ kind: "pending", row })),
-            ...messages.map(
-              (message): ListEntry => ({ kind: "message", message }),
-            ),
-          ];
-
-    const withSeparators: ListEntry[] = [];
-
-    combined.forEach((entry, index) => {
-      const time = getTimestamp(entry);
-      const olderEntry = combined[index + 1];
-      const olderTime = getTimestamp(olderEntry);
-
-      // Push the entry first, so that the day separator appears *after* the last message of the
-      // previous day, and before the first message of the new day. (list is inverted, so the
-      // "first" message is the newest one, at the bottom of the list.)
-      withSeparators.push(entry);
-
-      if (
-        time !== undefined &&
-        (olderTime === undefined ||
-          new Date(time).toDateString() !== new Date(olderTime).toDateString())
-      ) {
-        withSeparators.push({
-          kind: "day",
-          text: new Date(time).toLocaleDateString(),
-        });
-      }
-    });
-
-    return withSeparators;
-  }, [messages, pending, taggedIds, taggedResult, activeTargetId]);
-
-  const renderItem = useCallback(
-    ({ item, index }: { item: ListEntry; index: number }) => {
-      const prev = entries[index + 1];
-      const previousAuthor = getAuthorId(prev, currentUserId);
-      const prevTime = getTimestamp(prev);
-      const time = getTimestamp(item);
-
-      if (item.kind === "day") {
-        return <SystemMessageRow text={item.text} />;
-      }
-
-      const sameAuthor =
-        (item.kind === "pending" ? currentUserId : item.message.userid) ===
-        previousAuthor;
-      const closeInTime =
-        prevTime !== undefined &&
-        time !== undefined &&
-        time - prevTime < GROUP_GAP_MS;
-      const isGroupStart = !(sameAuthor && closeInTime);
-
-      const isNewest = index === 0; // the list is inverted, so index 0 is the newest message
-
-      if (item.kind === "pending")
-        return (
-          <PendingRow
-            row={item.row}
-            isGroupStart={isGroupStart}
-            isNewest={isNewest}
-            isReadOnly={isReadOnly}
-            onDiscard={(row) => setDiscardClientMessageId(row.clientMessageId)}
-            onEdit={startPendingEdit}
-          />
-        );
-
-      return (
-        <MessageRow
-          message={item.message}
-          isOwn={item.message.userid === currentUserId}
-          isGroupStart={isGroupStart}
-          isNewest={isNewest}
-          tags={tagsByMessage.get(item.message.id) ?? NO_TAGS}
-          onOpenMenu={openForeignMenu}
-          onEditTags={chatData.loading ? undefined : editForeignTags}
-          reactions={reactionsByMessage.get(item.message.id) ?? NO_REACTIONS}
-          onReact={reactToMessage}
-          onReply={startReply}
-          highlighted={item.message.id === activeTargetId}
-          onForward={isReadOnly ? undefined : forwardForeignMessage}
-        />
-      );
-    },
-    [
-      entries,
-      currentUserId,
-      tagsByMessage,
-      reactionsByMessage,
-      chatData.loading,
-      activeTargetId,
-      reactToMessage,
-      startReply,
-      isReadOnly,
-      openForeignMenu,
-      startPendingEdit,
-      editForeignTags,
-      forwardForeignMessage,
-    ],
-  );
-
   const editing = editTarget !== null;
-  const canSaveEdit =
-    editTarget !== null && isEditChange(editTarget.text, text) && !editSaving;
-  const canSend =
-    !isReadOnly && !upgrading && !editing && text.trim().length > 0 && !sending;
-  const selectedText = selection
-    ? text.slice(selection.start, selection.end).trim()
-    : "";
+  const canSaveEdit = editTarget !== null && isEditChange(editTarget.text, text) && !editSaving;
+  const canSend = !isReadOnly && !editing && text.trim().length > 0 && !sending;
+  const selectedText = selection ? text.slice(selection.start, selection.end).trim() : "";
   const displayName =
     chat === null
       ? "…"
-      : (timeline.projection?.displayName ??
-        chatDisplayName({
-          chat,
-          members,
-          profiles,
-          selfUserid: currentUserId,
-        }));
+      : chat.directchat
+        ? chatDisplayName({ chat, members, profiles, selfUserid: currentUserId })
+        : (timeline.projection?.displayName ??
+          chatDisplayName({ chat, members, profiles, selfUserid: currentUserId }));
 
   async function handleSend() {
-    // A strict chat sends the quote as a structured `replyTo`; a foreign chat keeps the markdown
-    // quote, because the server has no reply field there.
-    const toSend = strict ? text : replyText(text, quote);
     setError(undefined);
+    setSending(true);
     try {
-      await send(
-        toSend,
-        strict && quote !== null && quote.target !== null
-          ? { target: quote.target, quote: quote.text }
-          : undefined,
+      await chatWriter.sendMessage(
+        chatId,
+        text,
+        quote === null ? undefined : { target: quote.target, quote: quote.text },
       );
       setSelectedTag(null);
       setTargetId(null);
@@ -1064,6 +386,8 @@ function ChatContent({
       setRestoredSelection(undefined);
     } catch (caughtError) {
       setError(describeSendError(caughtError));
+    } finally {
+      setSending(false);
     }
   }
 
@@ -1071,7 +395,6 @@ function ChatContent({
     if (!selection) return;
     const formatted = formatMessageSelection(text, selection, format);
     if (!formatted) return;
-
     inputRef.current?.focus();
     setText(formatted.text);
     setSelection(formatted.selection);
@@ -1115,11 +438,8 @@ function ChatContent({
     setLeaving(true);
     try {
       await syncRuntime.leaveChat(chatId);
-      if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.push("/");
-      }
+      if (router.canGoBack()) router.back();
+      else router.push("/");
     } catch (caughtError) {
       setError(
         caughtError instanceof PendingOutboxError
@@ -1131,23 +451,12 @@ function ChatContent({
     }
   }
 
-  const canLeave =
-    chat !== null &&
-    access === "active" &&
-    chat.role !== "owner" &&
-    chat.id !== 0;
+  const canLeave = chat !== null && access === "active" && chat.role !== "owner";
   // Moderation is a client convention (ADR-008): the owner of a chat whose header says
   // `moderation: true` may delete foreign messages. The projector checks the same rule.
-  const canModerate =
-    chat !== null &&
-    chat.role === "owner" &&
-    strictInfoOf(chat)?.header.moderation === true;
+  const canModerate = chat !== null && chat.role === "owner" && header?.moderation === true;
   const canInvite =
-    chat !== null &&
-    access === "active" &&
-    chat.role === "owner" &&
-    !chat.directchat &&
-    chat.id !== 0;
+    chat !== null && access === "active" && chat.role === "owner" && !chat.directchat;
 
   return (
     <YStack flex={1} backgroundColor="background" pb={insets.bottom}>
@@ -1158,11 +467,7 @@ function ChatContent({
           placeholder: displayName[0]?.toUpperCase() ?? "A",
         }}
         showBackButton={true}
-        onTitlePress={
-          chat !== null && chat.id !== 0
-            ? () => openChatInfo(chat.id)
-            : undefined
-        }
+        onTitlePress={chat !== null ? () => openChatInfo(chat.id) : undefined}
         titleLabel="Chat-Infos öffnen"
         action={
           canInvite || canLeave ? (
@@ -1205,11 +510,7 @@ function ChatContent({
           chatOnly
         />
         {isStudyRoom && !searching && (
-          <QuestionPin
-            questions={studyQuestions}
-            profiles={profiles}
-            onOpen={setTargetId}
-          />
+          <QuestionPin questions={studyQuestions} profiles={profiles} onOpen={setTargetId} />
         )}
         {searching && (
           <ChatSearchNavigation
@@ -1219,9 +520,9 @@ function ChatContent({
             onNavigate={setSearchIndex}
           />
         )}
-        {!searching && !strict && chatTags.length > 0 && (
+        {!searching && strictTags.length > 0 && (
           <MessageTagFilter
-            tags={chatTags}
+            tags={strictTags}
             selected={activeTag}
             onSelect={(tag) => {
               setTargetId(null);
@@ -1229,53 +530,14 @@ function ChatContent({
             }}
           />
         )}
-        {!searching && strict && strictTags.length > 0 && (
-          <MessageTagFilter
-            tags={strictTags}
-            selected={activeStrictTag}
-            onSelect={(tag) => {
-              setTargetId(null);
-              setSelectedTag(tag);
-            }}
-          />
-        )}
-        {!strict && chatData.error && (
-          <Text color="error" px={Spacing.three}>
-            Tags und Reaktionen konnten nicht geladen werden.
-          </Text>
-        )}
         {reactionError && (
           <Text color="error" px={Spacing.three}>
             {reactionError}
           </Text>
         )}
-        {!searching && targetId !== null && !strict && (
-          <YStack px={Spacing.three} pb={Spacing.two} gap={Spacing.one}>
-            <Button
-              size="sm"
-              self="flex-start"
-              onPress={() => setTargetId(null)}
-            >
-              Zu den neuesten Nachrichten
-            </Button>
-            {!loading && !messages.some(({ id }) => id === targetId) && (
-              <Text color="textSecondary">
-                Diese Nachricht ist lokal nicht verfügbar.
-              </Text>
-            )}
-          </YStack>
-        )}
         <YStack flex={1} position="relative" overflow="hidden">
           {background && (
-            <YStack
-              position="absolute"
-              t={0}
-              r={0}
-              b={0}
-              l={0}
-              z={0}
-              pointerEvents="none"
-            >
+            <YStack position="absolute" t={0} r={0} b={0} l={0} z={0} pointerEvents="none">
               <Image
                 source={{ uri: background.source }}
                 style={chatBackgroundStyle}
@@ -1284,80 +546,38 @@ function ChatContent({
             </YStack>
           )}
           <YStack flex={1} position="relative" z={1}>
-            {strict ? (
+            {!chatLoading && chat === null ? (
+              <YStack flex={1} items="center" justify="center">
+                <Text color="textSecondary">Dieser Chat ist nicht verfügbar.</Text>
+              </YStack>
+            ) : (
               <StrictTimeline
                 projection={timeline.projection}
                 times={timeline.times}
                 selfUserid={currentUserId}
                 profiles={profiles}
-                loading={timeline.loading}
+                loading={chatLoading || timeline.loading}
                 error={timeline.error}
                 highlightedId={activeTargetId}
                 pending={timeline.pending}
                 readOnly={isReadOnly}
                 ownerUserid={chat?.ownerUserid ?? null}
                 canModerate={canModerate}
-                tagFilter={activeStrictTag}
-                onReact={reactToStrictMessage}
-                onEditTags={editStrictTags}
-                onReply={startStrictReply}
-                onOpenMenu={openStrictMenu}
-                onDiscard={discardStrictMessage}
-                onEdit={startStrictEdit}
-                onDelete={startStrictDelete}
+                tagFilter={activeTag}
+                onReact={reactToMessage}
+                onEditTags={editTags}
+                onReply={startReply}
+                onOpenMenu={setMenu}
+                onDiscard={setDiscardClientMessageId}
+                onEdit={startEditItem}
+                onDelete={startDeleteItem}
                 questions={timelineQuestions}
-                onForward={forwardStrictItem}
-              />
-            ) : chatLoading || (chat === null && timeline.loading) ? (
-              <YStack flex={1} items="center" justify="center">
-                <Spinner size="large" color="accent" />
-              </YStack>
-            ) : (taggedIds !== null ? !taggedResult : loading) ? (
-              <YStack flex={1} items="center" justify="center">
-                <Spinner size="large" color="accent" />
-              </YStack>
-            ) : entries.length === 0 ? (
-              <YStack flex={1} items="center" justify="center">
-                <Text color="textSecondary">Keine Nachrichten</Text>
-              </YStack>
-            ) : (
-              <FlatList
-                key={activeTargetId ?? "latest"}
-                data={entries}
-                keyExtractor={(entry) =>
-                  entry.kind === "day"
-                    ? `day-${entry.text}`
-                    : entry.kind === "message"
-                      ? `m-${entry.message.id}`
-                      : `p-${entry.row.clientMessageId}`
-                }
-                renderItem={renderItem}
-                ListEmptyComponent={
-                  taggedIds === null ? undefined : (
-                    <Text
-                      color={taggedResult?.error ? "error" : "textSecondary"}
-                      px={Spacing.three}
-                      py={Spacing.two}
-                    >
-                      {taggedResult?.error
-                        ? "Markierte Nachrichten konnten nicht geladen werden."
-                        : "Keine gespeicherten Nachrichten mit diesem Tag."}
-                    </Text>
-                  )
-                }
-                inverted
-                // `entries` is newest-first; `inverted` renders index 0 at the bottom (newest), so the
-                // list's "end" (its last data item) is the oldest loaded message, rendered at the top —
-                // exactly where more history should be fetched from.
-                onEndReached={() => {
-                  if (taggedIds === null) void loadOlder();
-                }}
-                onEndReachedThreshold={0.5}
+                onForward={forwardItem}
               />
             )}
           </YStack>
         </YStack>
-        {strict && failedEvents.length > 0 && (
+        {failedEvents.length > 0 && (
           <XStack
             gap={Spacing.two}
             items="center"
@@ -1387,7 +607,7 @@ function ChatContent({
       ) : (
         !searching && (
           <KeyboardAvoidingView behavior="padding">
-            {strict && editingTarget !== null && (
+            {editingTarget !== null && (
               <MessageTagEditor
                 key={editingTarget.target}
                 initialTags={editingTarget.currentDisplays}
@@ -1406,30 +626,8 @@ function ChatContent({
                 }}
               />
             )}
-            {!strict && editingMessageId !== null && (
-              <MessageTagEditor
-                key={editingMessageId}
-                initialTags={tagsByMessage.get(editingMessageId) ?? NO_TAGS}
-                availableTags={chatTags}
-                onCancel={() => setEditingMessageId(null)}
-                onSave={async (tags) => {
-                  await localData.setMessageTags(
-                    chatId,
-                    legacyReference(editingMessageId),
-                    tags,
-                  );
-                  setEditingMessageId((current) =>
-                    current === editingMessageId ? null : current,
-                  );
-                }}
-              />
-            )}
             <YStack
-              display={
-                (strict ? editingTarget === null : editingMessageId === null)
-                  ? "flex"
-                  : "none"
-              }
+              display={editingTarget === null ? "flex" : "none"}
               gap={Spacing.one}
               px={Spacing.three}
               py={Spacing.three}
@@ -1482,15 +680,12 @@ function ChatContent({
                     setRestoredSelection(undefined);
                   }}
                   selection={restoredSelection}
-                  onSelectionChange={({ nativeEvent }) =>
-                    updateSelection(nativeEvent.selection)
-                  }
+                  onSelectionChange={({ nativeEvent }) => updateSelection(nativeEvent.selection)}
                   onKeyUp={syncBrowserSelection}
                   onClick={syncBrowserSelection}
                   placeholder="Nachricht…"
                   fontSize={font(16)}
-                  maxLength={strict ? STRICT_MAX_MESSAGE_LENGTH : undefined}
-                  disabled={upgrading}
+                  maxLength={MAX_MESSAGE_LENGTH}
                   borderColor="backgroundSelected"
                   color="text"
                   backgroundColor="backgroundElement"
@@ -1519,42 +714,27 @@ function ChatContent({
                     setInputHeight(
                       Math.min(
                         Spacing.maxNewMessageHeight,
-                        Math.max(
-                          Spacing.inputHeight,
-                          e.nativeEvent.contentSize.height,
-                        ),
+                        Math.max(Spacing.inputHeight, e.nativeEvent.contentSize.height),
                       ),
                     )
                   }
                 />
                 <Button
                   disabled={editing ? !canSaveEdit : !canSend}
-                  onPress={() =>
-                    void (editing ? handleSaveEdit() : handleSend())
-                  }
+                  onPress={() => void (editing ? handleSaveEdit() : handleSend())}
                   circular
                   size="lg"
                   mb={2}
                   backgroundColor={
-                    (editing ? canSaveEdit : canSend)
-                      ? "accent"
-                      : "backgroundSelected"
+                    (editing ? canSaveEdit : canSend) ? "accent" : "backgroundSelected"
                   }
                 >
-                  {sending || editSaving ? (
-                    <Spinner color="text" />
-                  ) : (
-                    <SendHorizontal color="text" />
-                  )}
+                  {sending || editSaving ? <Spinner color="text" /> : <SendHorizontal color="text" />}
                 </Button>
               </XStack>
 
               {!!selectedText && (
-                <XStack
-                  role="group"
-                  aria-label="Text formatieren"
-                  gap={Spacing.two}
-                >
+                <XStack role="group" aria-label="Text formatieren" gap={Spacing.two}>
                   <Button
                     size="sm"
                     onMouseDown={(event) => event.preventDefault()}
@@ -1588,9 +768,6 @@ function ChatContent({
               )}
 
               {!!error && <Text color="error">{error}</Text>}
-              {upgrading && (
-                <Text color="textSecondary">Wird umgewandelt…</Text>
-              )}
             </YStack>
           </KeyboardAvoidingView>
         )
@@ -1598,22 +775,17 @@ function ChatContent({
       <ConfirmDialog
         visible={menu !== null}
         title="Nachrichtenoptionen"
-        message={
-          menu?.kind === "strict"
-            ? "Sichtbar für alle Mitglieder dieses Chats, nicht abgesichert."
-            : "Reaktionen bleiben auf diesem Gerät."
-        }
+        message="Sichtbar für alle Mitglieder dieses Chats, nicht abgesichert."
         confirmLabel="Tags bearbeiten"
         cancelLabel="Schließen"
         destructive={false}
         onConfirm={() => {
-          if (menu?.kind === "foreign") editForeignTags(menu.message.id);
-          if (menu?.kind === "strict") {
-            editStrictTags(
-              strictTarget(menu.item),
+          if (menu !== null) {
+            editTags(
+              strictTarget(menu),
               timeline.projection === null
                 ? NO_TAGS
-                : tagDisplays(timeline.projection, strictTarget(menu.item)),
+                : tagDisplays(timeline.projection, strictTarget(menu)),
             );
           }
           setMenu(null);
@@ -1623,14 +795,8 @@ function ChatContent({
         <MessageReactionPicker
           selected={menuReactions}
           onSelect={(emoji) => {
-            if (menu?.kind === "foreign")
-              reactToMessage(menu.message.id, emoji);
-            if (menu?.kind === "strict") {
-              reactToStrictMessage(
-                strictTarget(menu.item),
-                emoji,
-                menuReactions.includes(emoji),
-              );
+            if (menu !== null) {
+              reactToMessage(strictTarget(menu), emoji, menuReactions.includes(emoji));
             }
             setMenu(null);
           }}
@@ -1639,25 +805,20 @@ function ChatContent({
           size="sm"
           variant="quiet"
           onPress={() => {
-            if (menu?.kind === "foreign") startReply(menu.message);
-            if (menu?.kind === "strict") startStrictReply(menu.item);
+            if (menu !== null) startReply(menu);
             setMenu(null);
           }}
         >
           Antworten
         </Button>
         {!isReadOnly &&
-          (menu?.kind === "strict"
-            ? canForwardText(menu.item.text, menu.item.deleted === true)
-            : menu?.kind === "foreign" &&
-              canForwardText(displayMessageText(menu.message))) && (
+          menu !== null &&
+          canForwardText(menu.text, menu.deleted === true) && (
             <Button
               size="sm"
               variant="quiet"
               onPress={() => {
-                if (menu?.kind === "strict") forwardStrictItem(menu.item);
-                if (menu?.kind === "foreign")
-                  forwardForeignMessage(menu.message);
+                forwardItem(menu);
                 setMenu(null);
               }}
             >
@@ -1666,62 +827,55 @@ function ChatContent({
           )}
         {/* The native options menu has no own component, so the edit and delete entries live
             here. The web popover renders the same two entries itself. */}
-        {menu?.kind === "strict" &&
-          canEditStrictItem(
-            menu.item,
-            currentUserId,
-            timeline.pending[menu.item.serverId],
-          ) && (
+        {menu !== null &&
+          canEditStrictItem(menu, currentUserId, timeline.pending[menu.serverId]) && (
             <Button
               size="sm"
               variant="quiet"
               onPress={() => {
-                startStrictEdit(menu.item);
+                startEditItem(menu);
                 setMenu(null);
               }}
             >
               Nachricht bearbeiten
             </Button>
           )}
-        {menu?.kind === "strict" &&
+        {menu !== null &&
           canDeleteStrictItem(
-            menu.item,
+            menu,
             {
               selfUserid: currentUserId,
               ownerUserid: chat?.ownerUserid ?? null,
               moderation: canModerate,
             },
-            timeline.pending[menu.item.serverId],
+            timeline.pending[menu.serverId],
           ) && (
             <Button
               size="sm"
               variant="quiet"
               color="error"
               onPress={() => {
-                startStrictDelete(menu.item);
+                startDeleteItem(menu);
                 setMenu(null);
               }}
             >
               Nachricht löschen
             </Button>
           )}
-        {menu?.kind === "strict" &&
-          isStudyRoom &&
-          !isReadOnly &&
-          canMarkQuestion(menu.item) && (
-            <Button
-              size="sm"
-              variant="quiet"
-              onPress={() => {
-                toggleQuestion(menu.item);
-                setMenu(null);
-              }}
-            >
-              {questionsByTarget.has(strictTarget(menu.item))
-                ? "Frage zurücknehmen"
-                : "Als Frage markieren"}
-            </Button>
-          )}
+        {menu !== null && isStudyRoom && !isReadOnly && canMarkQuestion(menu) && (
+          <Button
+            size="sm"
+            variant="quiet"
+            onPress={() => {
+              toggleQuestion(menu);
+              setMenu(null);
+            }}
+          >
+            {questionsByTarget.has(strictTarget(menu))
+              ? "Frage zurücknehmen"
+              : "Als Frage markieren"}
+          </Button>
+        )}
       </ConfirmDialog>
       <ConfirmDialog
         visible={deleteTarget !== null}

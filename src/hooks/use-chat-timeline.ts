@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { projectChat, strictInfoOf } from "../envelope";
 import type { ProjectChatResult } from "../envelope";
-import { appendPendingRows, toProjectionInput } from "../messaging/strictChat";
-import type { PendingEvent } from "../messaging/strictChat";
+import { projectChat } from "../envelope";
 import { storageEvents, syncRuntime } from "../messaging/runtime";
+import type { PendingEvent } from "../messaging/strictChat";
+import { appendPendingRows, toProjectionInput } from "../messaging/strictChat";
 import type { ChatRow, OutboxRow, RawMessage } from "../storage/types";
 import { keepIfEqual } from "../utils/keep-if-equal";
 import { outboxKey } from "../utils/strict-outbox";
@@ -28,10 +28,8 @@ const EMPTY_STATE: TimelineState = {
 };
 
 /**
- * Read-only projection of a strict chat (ADR-007). Foreign chats never load rows here: they keep
- * the paged message path. A strict chat loads its whole log, because the projection needs every
- * event in order; that is acceptable for the current chat sizes and documented in
- * docs/ai-use/local-storage-and-messaging.md.
+ * Read-only projection of a chat (ADR-007, ADR-011). The whole log is loaded, because the
+ * projection needs every event in order; that is acceptable for the current chat sizes.
  *
  * The outbox rows of the chat are appended to the projection input as virtual rows of the sender
  * (`appendPendingRows`), so a pending message, reaction or tag shows up before the server echoes
@@ -42,7 +40,6 @@ export function useChatTimeline(
   selfUserid: string,
   outbox: readonly OutboxRow[],
 ): {
-  strict: boolean;
   projection: ProjectChatResult | null;
   /** Display time per server id: the server timestamp, else the local receive time. */
   times: Record<number, number>;
@@ -57,32 +54,25 @@ export function useChatTimeline(
   useEffect(() => {
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    // Foreign chats keep the paged message path, so message events must not trigger a reload here.
-    let strictChat = false;
 
     const load = (): void => {
       const storage = syncRuntime.getAccountStorage();
       if (storage === null) {
         if (!cancelled) {
           setState(EMPTY_STATE);
-          // Storage opens asynchronously right after sign-in; retry briefly until it is ready.
           retryTimer = setTimeout(load, STORAGE_RETRY_MS);
         }
         return;
       }
       const id = ++requestId.current;
-      let readStage = "chat";
       void storage.chats
         .get(chatId)
         .then(async (chat) => {
           if (cancelled || id !== requestId.current) return;
-          if (chat === null || strictInfoOf(chat) === null) {
-            strictChat = false;
-            setState({ chat, members: [], rows: [], loading: false, error: false });
+          if (chat === null) {
+            setState({ chat: null, members: [], rows: [], loading: false, error: false });
             return;
           }
-          strictChat = true;
-          readStage = "members/messages";
           const [members, rows] = await Promise.all([
             storage.chats.listMembers(chatId),
             storage.messages.listAll(chatId),
@@ -99,12 +89,7 @@ export function useChatTimeline(
         .catch((caughtError: unknown) => {
           // Keeps the previous projection on a read error; the next event or retry tries again.
           if (!cancelled && id === requestId.current) {
-            if (__DEV__) {
-              console.warn(
-                `Loading strict chat ${chatId} failed during ${readStage}.`,
-                caughtError,
-              );
-            }
+            if (__DEV__) console.warn(`Loading chat ${chatId} failed.`, caughtError);
             setState((previous) => ({ ...previous, loading: false, error: true }));
           }
         });
@@ -112,9 +97,7 @@ export function useChatTimeline(
 
     load();
     const unsubscribeChats = storageEvents.subscribeChats(load);
-    const unsubscribeMessages = storageEvents.subscribeMessages(chatId, () => {
-      if (strictChat) load();
-    });
+    const unsubscribeMessages = storageEvents.subscribeMessages(chatId, load);
     return () => {
       cancelled = true;
       if (retryTimer !== null) clearTimeout(retryTimer);
@@ -123,20 +106,14 @@ export function useChatTimeline(
     };
   }, [chatId]);
 
-  const strict = state.chat !== null && strictInfoOf(state.chat) !== null;
   const chatName = state.chat?.name ?? "";
-  // The upgrade identity: a newly detected upgrade changes the strict start and the header, so
-  // the projection must be rebuilt even when the rows did not change.
-  const upgradeKey = state.chat?.strictUpgrade?.fromId ?? 0;
   const membersKey = JSON.stringify(state.members);
   const rowCount = state.rows.length;
   const maxRowId = rowCount === 0 ? 0 : state.rows[rowCount - 1].id;
-  // Compact identity of the outbox rows: the projection needs to know which events are queued,
-  // in which state, and with which text (an edit rewrites the text of an unsent row in place).
   const outboxRowsKey = outboxKey(outbox);
 
   const projected = useMemo(() => {
-    if (!strict || state.chat === null) return null;
+    if (state.chat === null) return null;
     const input = toProjectionInput({
       chat: state.chat,
       members: state.members,
@@ -148,13 +125,10 @@ export function useChatTimeline(
       projection: projectChat({ ...input, rows: appended.rows }),
       pending: appended.pending,
     };
-    // The projection only depends on the chat name, the member list, the loaded rows and the
-    // outbox rows; the row count plus the highest id identify the row set without hashing every
-    // text, and the outbox key identifies the queued events. The upgrade identity is part of the
-    // key because a detected upgrade changes the strict start without changing any row. The state
-    // fields are read through the closure, so they are intentionally not dependencies.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by name, upgrade, members JSON, row count, max id and outbox key
-  }, [strict, chatName, upgradeKey, membersKey, rowCount, maxRowId, outboxRowsKey, selfUserid]);
+    // Keyed by name, members JSON, row count, max id and outbox key; the state fields are read
+    // through the closure, so they are intentionally not dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
+  }, [chatName, membersKey, rowCount, maxRowId, outboxRowsKey, selfUserid]);
 
   const projection = projected?.projection ?? null;
 
@@ -171,12 +145,5 @@ export function useChatTimeline(
     return result;
   }, [state.rows, projected]);
 
-  return {
-    strict,
-    projection,
-    times,
-    pending,
-    loading: state.loading,
-    error: state.error,
-  };
+  return { projection, times, pending, loading: state.loading, error: state.error };
 }

@@ -105,7 +105,7 @@ function input(rows: ProjectionRow[]): ProjectChatInput {
   return {
     chat: {
       id: 17,
-      name: buildChatName("Bench", { kind: "group", moderation: false }),
+      name: buildChatName({ kind: "group", moderation: false, name: "Bench" }),
       ownerUserid: "owner",
       directchat: false,
       visibility: "private",
@@ -129,7 +129,7 @@ describeBench("projectChat benchmark", () => {
       const startedAt = performance.now();
       const result = projectChat(projectionInput);
       samples.push(performance.now() - startedAt);
-      expect(result.mode).toBe("strict");
+      expect(result.header).not.toBeNull();
       expect(result.timeline.length).toBeGreaterThan(0);
     }
     samples.sort((left, right) => left - right);

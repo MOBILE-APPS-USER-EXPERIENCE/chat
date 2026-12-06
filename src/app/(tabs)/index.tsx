@@ -19,7 +19,6 @@ import {
 } from "@/components/message-search";
 import { config } from "@/config/config";
 import { Spacing } from "@/config/layout";
-import { strictInfoOf } from "@/envelope";
 import { useAccessTokenState } from "@/hooks/use-access-token-state";
 import { useAppearance } from "@/hooks/use-appearance";
 import { useChatMarks } from "@/hooks/use-chat-marks";
@@ -35,14 +34,13 @@ import { useNow } from "@/hooks/use-now";
 import { useProfiles } from "@/hooks/use-profiles";
 import { useSyncStatus } from "@/hooks/use-sync-status";
 import { useSession } from "@/session";
-import type { ChatRow, RawMessage } from "@/storage/types";
+import type { ChatRow, ProfileRow } from "@/storage/types";
 import { chatAccess } from "@/utils/chat-access";
 import { chatDisplayName } from "@/utils/chat-actions";
 import {
   chatActivityTime,
   chatListName,
   formatChatListTime,
-  previewText,
   sortChatsByActivity,
   strictPreview,
   type StrictChatPreview,
@@ -53,18 +51,16 @@ function ChatListItem({
   chat,
   profiles,
   selfUserid,
-  latest,
-  strictChatPreview,
+  preview,
   nowMs,
   open,
   onOpenChange,
   membership,
 }: Readonly<{
   chat: ChatRow;
-  profiles: import("@/storage/types").ProfileRow[];
+  profiles: ProfileRow[];
   selfUserid: string;
-  latest: RawMessage | undefined;
-  strictChatPreview: StrictChatPreview | null | undefined;
+  preview: StrictChatPreview | null | undefined;
   nowMs: number;
   open: boolean;
   onOpenChange: (chatId: number | null) => void;
@@ -72,38 +68,16 @@ function ChatListItem({
 }>) {
   const { members } = useChatMembers(chat.id, chat.directchat);
   const { font } = useAppearance();
-  const strict = strictInfoOf(chat) !== null;
   const displayName = chatListName(
-    strict,
-    strictChatPreview,
-    chatDisplayName({
-      chat,
-      members,
-      profiles,
-      selfUserid,
-    }),
+    chat.directchat,
+    preview,
+    chatDisplayName({ chat, members, profiles, selfUserid }),
   );
   const access = chatAccess(chat);
   const accessLabel =
-    access === "removed"
-      ? "Nicht mehr Mitglied"
-      : access === "deleted"
-        ? "Gelöscht"
-        : null;
-  const time = strict
-    ? chatActivityTime(chat, latest, strictChatPreview ?? null)
-    : chatActivityTime(chat, latest);
-  const preview = strict
-    ? strictPreview(
-      strictChatPreview ?? null,
-      selfUserid,
-      chat.directchat,
-      profiles,
-    )
-    : latest
-      ? previewText(latest, selfUserid, chat.directchat) ||
-      "Noch keine Nachrichten"
-      : "Noch keine Nachrichten";
+    access === "removed" ? "Nicht mehr Mitglied" : access === "deleted" ? "Gelöscht" : null;
+  const time = chatActivityTime(chat, preview ?? null);
+  const previewLine = strictPreview(preview ?? null, selfUserid, chat.directchat, profiles);
   return (
     <ChatRowActions
       chat={chat}
@@ -163,7 +137,7 @@ function ChatListItem({
               fontSize={font(14)}
               numberOfLines={1}
             >
-              {preview}
+              {previewLine}
             </Text>
           </YStack>
         </XStack>
@@ -177,16 +151,14 @@ function ChatListBody({
   chats,
   profiles,
   selfUserid,
-  latestByChat,
-  strictPreviewByChat,
+  previewByChat,
   nowMs,
 }: Readonly<{
   loading: boolean;
   chats: ChatRow[];
-  profiles: import("@/storage/types").ProfileRow[];
+  profiles: ProfileRow[];
   selfUserid: string;
-  latestByChat: Record<number, RawMessage>;
-  strictPreviewByChat: Record<number, StrictChatPreview | null>;
+  previewByChat: Record<number, StrictChatPreview | null>;
   nowMs: number;
 }>) {
   const [openRowId, setOpenRowId] = useState<number | null>(null);
@@ -216,8 +188,7 @@ function ChatListBody({
             chat={item}
             profiles={profiles}
             selfUserid={selfUserid}
-            latest={latestByChat[item.id]}
-            strictChatPreview={strictPreviewByChat[item.id]}
+            preview={previewByChat[item.id]}
             nowMs={nowMs}
             open={openRowId === item.id}
             onOpenChange={setOpenRowId}
@@ -277,33 +248,14 @@ export default function Index() {
   const sortedChats = useMemo(
     // "Chat löschen" hides a chat on this device until a newer message arrives.
     () =>
-      sortChatsByActivity(
-        chats,
-        previews.latestByChat,
-        previews.strictPreviewByChat,
-      ).filter((chat) =>
+      sortChatsByActivity(chats, previews.previewByChat).filter((chat) =>
         showInChatList(
           chat,
-          {
-            left: leftChats.get(chat.id) ?? null,
-            hidden: hiddenChats.get(chat.id) ?? null,
-          },
-          strictInfoOf(chat) !== null
-            ? chatActivityTime(
-              chat,
-              previews.latestByChat[chat.id],
-              previews.strictPreviewByChat[chat.id] ?? null,
-            )
-            : chatActivityTime(chat, previews.latestByChat[chat.id]),
+          { left: leftChats.get(chat.id) ?? null, hidden: hiddenChats.get(chat.id) ?? null },
+          chatActivityTime(chat, previews.previewByChat[chat.id] ?? null),
         ),
       ),
-    [
-      chats,
-      previews.latestByChat,
-      previews.strictPreviewByChat,
-      leftChats,
-      hiddenChats,
-    ],
+    [chats, previews.previewByChat, leftChats, hiddenChats],
   );
   const nowMs = useNow(60_000);
 
@@ -366,8 +318,7 @@ export default function Index() {
               chats={sortedChats}
               profiles={profiles}
               selfUserid={selfUserid}
-              latestByChat={previews.latestByChat}
-              strictPreviewByChat={previews.strictPreviewByChat}
+              previewByChat={previews.previewByChat}
               nowMs={nowMs}
             />
           </>

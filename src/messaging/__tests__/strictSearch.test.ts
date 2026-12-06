@@ -13,7 +13,7 @@ const outsider = "ijklit03";
 
 const chat: ChatRow = {
   id: 42,
-  name: buildChatName("Seed Strict", { kind: "group", moderation: false }),
+  name: buildChatName({ kind: "group", moderation: false, name: "Seed Strict" }),
   visibility: "private",
   directchat: false,
   role: "owner",
@@ -22,7 +22,6 @@ const chat: ChatRow = {
   firstSeenAt: 1,
   missingSince: null,
   goneAt: null,
-  strictUpgrade: null,
   syncedAt: 1,
   polledUpTo: 0,
   lastPolledAt: null,
@@ -83,7 +82,6 @@ function tagRow(target: string, display: string): MessageTagRow {
     target,
     tagKey: display.toLowerCase(),
     display,
-    origin: "event",
     updatedAt: 0,
   };
 }
@@ -149,11 +147,6 @@ describe("searchStrictChat", () => {
     expect(search(withEvent, "prüfung")).toEqual([]);
   });
 
-  test("maps an m<serverId> tag target to its message", () => {
-    const rows = [...joined, row(3, member, "Plain Nachricht")];
-    const hits = search(rows, "prüfung", [tagRow("m3", "Prüfung")]);
-    expect(hits.map((hit) => [hit.message.id, hit.tags])).toEqual([[3, ["Prüfung"]]]);
-  });
 
   test("ignores a tag row of a deleted message", () => {
     const rows = [
@@ -169,22 +162,6 @@ describe("searchStrictChat", () => {
     expect(search(rows, "prüfung", [tagRow("event-outsider2", "Prüfung")])).toEqual([]);
   });
 
-  test("ignores a local tag row of a chat that became strict", () => {
-    const rows = [
-      ...joined,
-      row(3, member, event("event-msg-0008", "message", { text: "Ohne Stichwort" })),
-    ];
-    const local: MessageTagRow = {
-      chatId: chat.id,
-      target: "event-msg-0008",
-      tagKey: "prüfung",
-      display: "Prüfung",
-      origin: "local",
-      updatedAt: 0,
-    };
-    expect(search(rows, "prüfung", [local])).toEqual([]);
-  });
-
   test("merges a text hit and a tag hit of the same message", () => {
     const rows = [
       ...joined,
@@ -196,10 +173,9 @@ describe("searchStrictChat", () => {
     ]);
   });
 
-  test("matches a plain row of another client", () => {
+  test("hides a plain row of another client", () => {
     const rows = [...joined, row(3, member, "Plain Nachricht")];
-    const hits = search(rows, "plain");
-    expect(hits.map((hit) => [hit.message.id, hit.body])).toEqual([[3, "Plain Nachricht"]]);
+    expect(search(rows, "plain")).toEqual([]);
   });
 
   test("does not match an outsider", () => {

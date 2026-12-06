@@ -1,14 +1,12 @@
-import { strictInfoOf } from "../envelope";
 import type { TimelineItem } from "../envelope";
-import type { ChatRow, ProfileRow, RawMessage } from "../storage/types";
+import type { ChatRow, ProfileRow } from "../storage/types";
 import { formatClock } from "./format-date-times";
 import { forwardDisplayText } from "./forward-text";
-import { displayMessageText } from "./message-text";
 
 /**
- * The chat-list preview of a strict chat, derived from the stored projection state row
- * (ADR-007 section 7). `displayName` is the projected name (a `chat.rename` event changes it
- * without changing the server-side chat name) and is null when the state row has none.
+ * The chat-list preview of a chat, derived from the stored projection state row (ADR-007
+ * section 7). `displayName` is the projected name (a `chat.rename` event changes it without
+ * changing the server-side name) and is null when the state row has none.
  */
 export type StrictChatPreview = {
   text: string;
@@ -18,88 +16,43 @@ export type StrictChatPreview = {
 };
 
 /**
- * The name shown in the chat list. A strict chat prefers the projected display name, because a
- * `chat.rename` event changes it without changing the server-side chat name; without a state row
- * (or for a foreign chat) the caller's fallback wins.
+ * The name shown in the chat list. A direct chat always shows the fallback (the other member);
+ * other chats prefer the projected display name.
  */
 export function chatListName(
-  strict: boolean,
-  strictPreview: StrictChatPreview | null | undefined,
+  isDirect: boolean,
+  preview: StrictChatPreview | null | undefined,
   fallback: string,
 ): string {
-  if (!strict) return fallback;
-  return strictPreview?.displayName ?? fallback;
+  if (isDirect) return fallback;
+  return preview?.displayName ?? fallback;
 }
 
-/**
- * The time a chat sorts by. The third argument marks a strict chat: `undefined` means "foreign chat,
- * use the newest raw row", `null` means "strict chat without a visible message, use firstSeenAt".
- */
+/** The time a chat sorts by: the projected preview time, else `firstSeenAt`. */
 export function chatActivityTime(
   chat: ChatRow,
-  latest: RawMessage | undefined,
-  strictPreview?: StrictChatPreview | null,
+  preview?: StrictChatPreview | null,
 ): number {
-  if (strictPreview !== undefined) return strictPreview?.time ?? chat.firstSeenAt;
-  if (!latest) return chat.firstSeenAt;
-  return latest.sentAt ?? latest.receivedAt;
+  return preview?.time ?? chat.firstSeenAt;
 }
 
 export function sortChatsByActivity(
   chats: readonly ChatRow[],
-  latestByChat: Record<number, RawMessage>,
-  strictPreviewByChat: Record<number, StrictChatPreview | null> = {},
+  previewByChat: Record<number, StrictChatPreview | null> = {},
 ): ChatRow[] {
-  // A strict chat sorts by its projection time (or firstSeenAt), never by its newest raw row: that
-  // row may be a reaction or a system event and must not move the chat to the top. The times are
-  // computed once, because `strictInfoOf` decodes the chat-name header.
-  const timeByChat = new Map<number, number>();
-  for (const chat of chats) {
-    timeByChat.set(
-      chat.id,
-      strictInfoOf(chat) === null
-        ? chatActivityTime(chat, latestByChat[chat.id])
-        : chatActivityTime(chat, latestByChat[chat.id], strictPreviewByChat[chat.id] ?? null),
-    );
-  }
+  // Sorting by the projection time (never by the newest raw row) keeps reactions and system
+  // events from moving a chat to the top.
   return [...chats].sort((a, b) => {
-    const activityDiff = (timeByChat.get(b.id) ?? 0) - (timeByChat.get(a.id) ?? 0);
-    if (activityDiff !== 0) return activityDiff;
-    return b.id - a.id;
+    const diff =
+      chatActivityTime(b, previewByChat[b.id]) - chatActivityTime(a, previewByChat[a.id]);
+    return diff !== 0 ? diff : b.id - a.id;
   });
 }
 
-export function previewText(
-  message: RawMessage,
-  selfUserid: string,
-  isDirect: boolean,
-): string {
-  const body = plainPreviewBody(message);
-  if (body.length === 0) return "";
-
-  if (message.userid.toLowerCase() === selfUserid.trim().toLowerCase()) {
-    return `Du: ${body}`;
-  }
-  if (!isDirect) {
-    const author = message.userNick?.trim() || message.userid;
-    return `${author}: ${body}`;
-  }
-  return body;
-}
-
-function plainPreviewBody(message: RawMessage): string {
-  // ADR-010: never show the forward prefix in a preview.
-  const text = forwardDisplayText(displayMessageText(message)).replace(/\s+/g, " ").trim();
-  if (text.length > 0) return text;
-  if (message.photoId) return "Foto";
-  if (message.fileId) return "Datei";
-  return "";
-}
-
 /**
- * Preview line of a strict chat (ADR-007). The text comes from the projection, never from the raw
- * row, so a reaction, edit or system event cannot become the preview. Own messages are prefixed
- * with "Du: ", other authors in a group chat with their name; a direct chat shows the text only.
+ * Preview line of a chat. The text comes from the projection, never from the raw row. Own
+ * messages are prefixed with "Du: ", other authors in a group with their name; a direct chat
+ * shows the text only.
  */
 export function strictPreview(
   item: Pick<TimelineItem, "author" | "text"> | null,

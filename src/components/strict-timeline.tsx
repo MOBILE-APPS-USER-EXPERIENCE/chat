@@ -7,7 +7,6 @@ import { Spacing } from "@/config/layout";
 import type { ProjectChatResult, TimelineItem } from "@/envelope";
 import type { PendingEvent } from "@/messaging/strictChat";
 import type { ProfileRow } from "@/storage/types";
-import type { QuestionSummary } from "@/utils/study-room-questions";
 import { canDeleteStrictItem, canEditStrictItem } from "@/utils/message-actions";
 import {
   buildStrictEntries,
@@ -17,6 +16,7 @@ import {
   strictTarget,
   type StrictEntry,
 } from "@/utils/strict-timeline";
+import type { QuestionSummary } from "@/utils/study-room-questions";
 
 const GROUP_GAP_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -226,8 +226,9 @@ export default function StrictTimeline({
     }
 
     const sameAuthor =
-      older !== undefined && older.kind === "item" && older.item.author === timelineItem.author;
+      older?.kind === "item" && older.item.author === timelineItem.author;
     const closeInTime = older !== undefined && time - older.time < GROUP_GAP_MS;
+    const isGroupStart = !(sameAuthor && closeInTime && older.item.kind === "message");
     return (
       <StrictMessageRow
         item={timelineItem}
@@ -236,7 +237,7 @@ export default function StrictTimeline({
         selfUserid={selfUserid}
         profiles={profiles}
         isOwn={timelineItem.author.toLowerCase() === selfUserid.toLowerCase()}
-        isGroupStart={!(sameAuthor && closeInTime)}
+        isGroupStart={isGroupStart}
         isNewest={isNewest}
         highlighted={timelineItem.serverId === highlightedId}
         pending={pending[timelineItem.serverId]}

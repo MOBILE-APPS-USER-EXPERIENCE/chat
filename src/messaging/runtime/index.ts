@@ -2,6 +2,7 @@
 // src/messaging/apiAdapter: this is the composition root. Importing it has no side effects
 // beyond constructing these two objects; `_layout.tsx` calls `syncRuntime.start()` explicitly.
 import { session } from "../../session";
+import { serverTimeZoneForUrl } from "../../session/serverTimeZone";
 import { newId } from "../../storage";
 import { accountStorage } from "../../storage/accountStorage";
 import {
@@ -9,13 +10,12 @@ import {
   createSyncApi,
   isNetworkError,
 } from "../apiAdapter";
-import { LocalDataService } from "../localData";
 import { ChatWriter } from "../chatWriter";
+import { LocalDataService } from "../localData";
+import { RequestGate } from "../requestGate";
 import { createForegroundSignal } from "./foregroundSignal";
 import { StorageEvents } from "./storageEvents";
 import { SyncScheduler } from "./syncScheduler";
-import { serverTimeZoneForUrl } from "../../session/serverTimeZone";
-import { RequestGate } from "../requestGate";
 
 export const storageEvents = new StorageEvents();
 const requestGate = new RequestGate();
@@ -47,11 +47,11 @@ export const syncRuntime = new SyncScheduler({
 export { SyncScheduler } from "./syncScheduler";
 export type {
   SyncRuntimeStatus,
-  SyncRuntimeStatusValue,
+  SyncRuntimeStatusValue
 } from "./syncScheduler";
 
 /**
- * Writes the client-side data of ADR-006 (local tags, local reactions, account settings).
+ * Writes the client-side data of ADR-006 (account settings).
  * Storage and the self userid are read lazily, so the instance is safe to construct before the
  * session is restored.
  */
@@ -72,10 +72,7 @@ export const localData = new LocalDataService({
  */
 export const chatWriter = new ChatWriter({
   getStorage: () => syncRuntime.getAccountStorage(),
-  sendPlain: (chatId, text) => syncRuntime.enqueueMessage(chatId, text),
   sendEvent: (chatId, event) => syncRuntime.enqueueEvent(chatId, event),
-  updatePending: (chatId, clientMessageId, text, strict) =>
-    syncRuntime.updatePendingMessage(chatId, clientMessageId, text, strict),
-  local: localData,
-  isUpgrading: (chatId) => syncRuntime.isUpgrading(chatId),
+  updatePending: (chatId, clientMessageId, text) =>
+    syncRuntime.updatePendingMessage(chatId, clientMessageId, text),
 });

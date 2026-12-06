@@ -16,7 +16,6 @@ const knownEvents: NewEnvelopeEvent[] = [
   { type: "joined", payload: {} },
   { type: "left", payload: {} },
   { type: "chat.rename", payload: { name: "Neuer Name" } },
-  { type: "chat.upgrade", payload: { kind: "group", moderation: false } },
   { type: "preference.set", payload: { key: "mute", value: true } },
 ];
 
@@ -55,24 +54,21 @@ describe("buildEventText", () => {
 
   test("rejects a tag whose normalised length is 0 or 41", () => {
     expect(() =>
-      buildEventText(id, { type: "tag", payload: { target: "m1", tag: "   ", active: true } }),
+      buildEventText(id, { type: "tag", payload: { target: "event-0002", tag: "   ", active: true } }),
     ).toThrow("Invalid envelope event");
     expect(() =>
-      buildEventText(id, { type: "tag", payload: { target: "m1", tag: "a".repeat(41), active: true } }),
+      buildEventText(id, { type: "tag", payload: { target: "event-0002", tag: "a".repeat(41), active: true } }),
     ).toThrow("Invalid envelope event");
   });
 
   test("rejects an emoji of 17 units", () => {
     expect(() =>
-      buildEventText(id, { type: "reaction", payload: { target: "m1", emoji: "x".repeat(17), active: true } }),
+      buildEventText(id, { type: "reaction", payload: { target: "event-0002", emoji: "x".repeat(17), active: true } }),
     ).toThrow("Invalid envelope event");
   });
 
   test("rejects an id shorter than 8 characters and an id of the form m<digits>", () => {
     expect(() => buildEventText("short", { type: "message", payload: { text: "Hallo" } })).toThrow(
-      "Invalid envelope event",
-    );
-    expect(() => buildEventText("m123", { type: "message", payload: { text: "Hallo" } })).toThrow(
       "Invalid envelope event",
     );
   });
@@ -97,5 +93,11 @@ describe("buildEventText", () => {
       expect((error as Error).message).toBe("Invalid envelope event");
       expect((error as Error).message).not.toContain(secret);
     }
+  });
+
+  test("rejects a legacy m<n> reference", () => {
+    expect(() =>
+      buildEventText(id, { type: "reaction", payload: { target: "m42", emoji: "👍", active: true } }),
+    ).toThrow("Invalid envelope event");
   });
 });

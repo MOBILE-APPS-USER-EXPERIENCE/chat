@@ -9,7 +9,6 @@ function item(serverId: number, author: string, patch: Partial<TimelineItem> = {
     kind: "message",
     author,
     eventId: `event-${String(serverId).padStart(8, "0")}`,
-    source: "event",
     participation: "verified",
     text: `Frage ${serverId}`,
     ...patch,
@@ -18,9 +17,7 @@ function item(serverId: number, author: string, patch: Partial<TimelineItem> = {
 
 function projection(patch: Partial<ProjectChatResult>): ProjectChatResult {
   return {
-    mode: "strict",
-    header: { kind: "group", moderation: false },
-    startServerId: 1,
+    header: { kind: "group", moderation: false, name: "Test" },
     displayName: "[Lernraum] AlgoDat · Blatt 3",
     timeline: [],
     reactions: {},
@@ -28,7 +25,7 @@ function projection(patch: Partial<ProjectChatResult>): ProjectChatResult {
     questions: [],
     votes: {},
     preferences: {},
-    counters: { undecodable: 0, newerVersion: 0, unknownType: 0, rejected: 0, duplicates: 0 },
+    counters: { undecodable: 0, newerVersion: 0, unknownType: 0, rejected: 0, duplicates: 0, plain: 0 },
     ...patch,
   };
 }

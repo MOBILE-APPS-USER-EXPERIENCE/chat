@@ -55,5 +55,5 @@ git-log.txt
 greps.txt
 merge-diff*.txt
 prune.sh
-keep.txt
 make-context.sh
+keep.txt

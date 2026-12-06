@@ -9,7 +9,6 @@ import type {
   RawMessage,
   SettingRow,
 } from "../types";
-import type { ChatKind } from "../../envelope";
 import type {
   accountSettings,
   chatMembers,
@@ -51,15 +50,6 @@ export function toChatRow(row: ChatRowDb): ChatRow {
     firstSeenAt: row.firstSeenAt,
     missingSince: row.missingSince,
     goneAt: row.goneAt,
-    // Null unless all three columns are set: a half-written upgrade is not an upgrade.
-    strictUpgrade:
-      row.strictFromId === null || row.strictKind === null || row.strictModeration === null
-        ? null
-        : {
-            fromId: row.strictFromId,
-            kind: row.strictKind as ChatKind,
-            moderation: row.strictModeration,
-          },
     syncedAt: row.syncedAt,
     polledUpTo: row.polledUpTo,
     lastPolledAt: row.lastPolledAt,
@@ -139,7 +129,6 @@ export function toMessageTagRow(row: MessageTagRowDb): MessageTagRow {
     target: row.target,
     tagKey: row.tagKey,
     display: row.display,
-    origin: row.origin,
     updatedAt: row.updatedAt,
   };
 }
@@ -152,7 +141,6 @@ export function toMessageReactionRow(
     target: row.target,
     userid: row.userid,
     emoji: row.emoji,
-    origin: row.origin,
     updatedAt: row.updatedAt,
   };
 }
