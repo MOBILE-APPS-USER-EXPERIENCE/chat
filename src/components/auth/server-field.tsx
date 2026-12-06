@@ -225,7 +225,11 @@ export function ServerField({ disabled }: Readonly<Props>) {
           px={Spacing.three}
           disabled={blocked || servers.length === 0}
         >
-          <Select.Value placeholder="Server auswählen" />
+          <Select.Value placeholder="Server auswählen">
+            {sessionState.status === "signed_out"
+              ? sessionState.selectedServer?.name
+              : undefined}
+          </Select.Value>
         </Select.Trigger>
 
         <Adapt when="max-md" platform="touch">
