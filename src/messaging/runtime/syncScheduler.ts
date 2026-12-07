@@ -47,6 +47,7 @@ export type SchedulerDeps = {
   newId: () => string;
   intervalMs?: number;
   syncConfig?: Partial<SyncConfig>;
+  enableSystemChats?: boolean;
 };
 
 /**
@@ -571,6 +572,7 @@ export class SyncScheduler {
       }
       const accountStorage = storage;
       const api = this.deps.createSyncApi(state.server);
+      const chatActionsApi = this.deps.createChatActionsApi();
       const serviceDeps: SyncDeps = {
         api,
         storage,
@@ -578,6 +580,7 @@ export class SyncScheduler {
         isCurrent: () => this.isCurrentAccount(accountId, generation),
         isNetworkError: this.deps.isNetworkError,
         onInvalidToken: this.deps.onInvalidToken,
+        chatActions: this.deps.enableSystemChats === false ? undefined : chatActionsApi,
       };
       if (this.deps.syncConfig !== undefined)
         serviceDeps.config = this.deps.syncConfig;
@@ -628,6 +631,11 @@ export class SyncScheduler {
         },
       };
       const outboxService = new OutboxService(outboxDeps);
+      serviceDeps.enqueueJoined = async (chatId) => {
+        await outboxService.enqueueEvent(chatId, { type: "joined", payload: {} });
+        this.deps.events.emitOutbox(chatId);
+        this.flushOutbox(chatId);
+      };
       const projectionService = new ProjectionService({
         storage,
         selfUserid: state.account.userid,
@@ -638,7 +646,7 @@ export class SyncScheduler {
         onRebuilt: (chatId) => this.deps.events.emitChatData(chatId),
       });
       const chatActions = new ChatActions({
-        api: this.deps.createChatActionsApi(),
+        api: chatActionsApi,
         refreshChats: async () => {
           const result = await syncService.refreshChats();
           if (result === "updated") this.deps.events.emitChats();

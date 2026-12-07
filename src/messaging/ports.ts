@@ -39,6 +39,10 @@ export type SyncDeps = {
   isNetworkError: (error: unknown) => boolean;
   onInvalidToken?: () => void;
   config?: Partial<SyncConfig>;
+  /** Existing chat actions API for system-chat join/create/delete reconciliation. */
+  chatActions?: ChatActionsApi;
+  /** Enqueues the joined event through the account outbox. */
+  enqueueJoined?: (chatId: number) => Promise<void>;
 };
 
 export type PollResult =

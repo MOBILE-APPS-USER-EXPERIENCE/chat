@@ -8,6 +8,7 @@ export type ResolvedSystemChats = Record<SystemPurpose, ChatSnapshot | null>;
 export function resolveSystemChats(chats: readonly ChatSnapshot[]): ResolvedSystemChats {
   const result: ResolvedSystemChats = { admin: null, profiles: null };
   for (const chat of chats) {
+    if (chat.id === 0 || chat.directchat) continue;
     const header = chatHeader(chat);
     if (header?.kind !== "system" || header.purpose === undefined) continue;
     const current = result[header.purpose];
