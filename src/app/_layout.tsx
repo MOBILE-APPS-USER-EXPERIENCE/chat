@@ -33,6 +33,21 @@ function RootNavigation() {
   const navigationTheme = mode === "dark" ? DarkTheme : DefaultTheme;
 
   useEffect(() => {
+    if (
+      __DEV__ ||
+      typeof window === "undefined" ||
+      !window.isSecureContext ||
+      !("serviceWorker" in navigator)
+    ) {
+      return;
+    }
+
+    void navigator.serviceWorker.register("/service-worker.js").catch((error) => {
+      console.error("Offline app shell registration failed.", error);
+    });
+  }, []);
+
+  useEffect(() => {
     session
       .init()
       .then(() => {
