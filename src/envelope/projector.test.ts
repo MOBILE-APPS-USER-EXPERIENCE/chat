@@ -248,6 +248,45 @@ describe("projectChat questions and votes (ADR-009)", () => {
   });
 });
 
+describe("projectChat reminders (ADR-013)", () => {
+  const rid = "reminder-0001";
+  const due = Date.UTC(2026, 11, 12, 13, 0);
+  const reminder = (patch: Record<string, unknown> = {}) => ({ rid, title: "Abgabe Versuch 2", due, state: "open", ...patch });
+
+  test("every participant may change a reminder and the last event wins", () => {
+    const result = projectChat(input([
+      row(1, member, wire(1, "reminder", reminder({ note: "Raum B 104" }))),
+      row(2, owner, wire(2, "reminder", reminder({ title: "Abgabe Versuch 2 (neu)", state: "done" }))),
+      row(3, outsider, wire(3, "reminder", reminder({ state: "deleted" }))),
+    ]));
+    expect(result.reminders).toEqual([{
+      rid, title: "Abgabe Versuch 2 (neu)", due, note: null, done: true, createdBy: member, changedBy: owner,
+    }]);
+    expect(result.counters.rejected).toBe(1);
+    expect(result.timeline).toEqual([]);
+  });
+
+  test("hides deleted reminders and sorts the rest by due time", () => {
+    const result = projectChat(input([
+      row(1, member, wire(1, "reminder", reminder({ rid: "later-0001", due: due + 1000 }))),
+      row(2, member, wire(2, "reminder", reminder())),
+      row(3, member, wire(3, "reminder", reminder({ rid: "gone-00001" }))),
+      row(4, owner, wire(4, "reminder", reminder({ rid: "gone-00001", state: "deleted" }))),
+    ]));
+    expect(result.reminders.map((entry) => entry.rid)).toEqual([rid, "later-0001"]);
+  });
+
+  test("rejects malformed reminders", () => {
+    const result = projectChat(input([
+      row(1, member, wire(1, "reminder", reminder({ title: "  " }))),
+      row(2, member, wire(2, "reminder", reminder({ due: 1.5 }))),
+      row(3, member, wire(3, "reminder", reminder({ state: "later" }))),
+      row(4, member, wire(4, "reminder", reminder({ note: "x".repeat(301) }))),
+    ]));
+    expect(result.reminders).toEqual([]);
+  });
+});
+
 describe("projectChat reactions and tags", () => {
   test("reaction on/off is last-event-wins, supports several emoji, and rejects outsiders", () => {
     const target = "react-target";

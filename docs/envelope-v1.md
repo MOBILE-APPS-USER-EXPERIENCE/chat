@@ -98,6 +98,7 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 | `tag` | `target: Reference`, `tag` (1..40 after normalisation), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, tag key)`. The last event wins. At most 20 active tags per target; an activation that would exceed the limit is rejected and counted as `rejected`. The `moderation` flag never affects tags. |
 | `question` | `target: Reference`, `active: boolean` | target is a message row with lower id | author equals the target's author | Marks or unmarks the target as a question (ADR-009). The last event wins. A deleted target is no question. |
 | `vote` | `target: Reference`, `active: boolean` | target is a message row with lower id | participant at row, not the target's author | Sets the vote of `(target, author)` (ADR-009). The last event wins. |
+| `reminder` | `rid: Reference`, `title` (1..80, not whitespace-only), `due` (integer Unix ms, ≥ 0), optional `note` (up to 300), `state: "open" \| "done" \| "deleted"` | fields valid | participant at row | Sets the whole state of reminder `rid` in this chat (ADR-013). The last event wins; `deleted` removes it. Never shown in the timeline. |
 | `joined`, `left` | none | | none (see 6.2) | Opens or closes a membership interval of the author. |
 | `chat.rename` | `name` (2..100 after trim) | | author is the owner | Display-name override. The last one wins. |
 | `preference.set` | `key`, optional `chatId` (integer), `value` (JSON, at most 2000 characters serialised) | `key` is registered | personal chat only, author is the owner and is the current user | Last wins per `(key, chatId)`. Keys: `learning_status`, `mute`, `read_marker`. |
@@ -170,7 +171,7 @@ current owner and members, from `getchats`, invited users excluded); `selfUserid
 5. Compute membership intervals, then apply events in ascending order. Authority failures are
    hidden and counted as `rejected`. A `preference.set` outside a personal chat is the exception:
    it is ignored silently and not counted.
-6. Output: the timeline, reaction and tag state, questions and votes, the display name, `counters`,
+6. Output: the timeline, reaction and tag state, questions and votes, reminders, the display name, `counters`,
    and for the personal chat the preference map.
 
 ### 6.2 Participants

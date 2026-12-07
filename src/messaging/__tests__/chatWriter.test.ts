@@ -188,6 +188,24 @@ describe("ChatWriter", () => {
     });
   });
 
+  describe("setReminder (ADR-013)", () => {
+    it("trims title and note and drops an empty note", async () => {
+      await seed([snap(1)]);
+      await writer.setReminder(1, { rid: "rem-00001", title: " Abgabe ", due: 5, note: " Raum B ", state: "open" });
+      await writer.setReminder(1, { rid: "rem-00001", title: "Abgabe", due: 5, note: "  ", state: "done" });
+      expect(events.map((entry) => entry.event)).toEqual([
+        { type: "reminder", payload: { rid: "rem-00001", title: "Abgabe", due: 5, note: "Raum B", state: "open" } },
+        { type: "reminder", payload: { rid: "rem-00001", title: "Abgabe", due: 5, state: "done" } },
+      ]);
+    });
+
+    it("refuses an empty title", async () => {
+      await seed([snap(1)]);
+      await expect(writer.setReminder(1, { rid: "rem-00001", title: " ", due: 5, state: "open" })).rejects.toThrow();
+      expect(events).toEqual([]);
+    });
+  });
+
   describe("setTags", () => {
     it("sends removals first, then additions", async () => {
       await seed([snap(1)]);

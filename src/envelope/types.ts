@@ -53,6 +53,32 @@ export interface VotePayload {
   active: boolean;
 }
 
+/** ADR-013: a deadline in a chat (lab chats in the UI). The last event per `rid` wins. */
+export interface ReminderPayload {
+  /** Stable id of the reminder; every change repeats it. */
+  rid: Reference;
+  /** 1 to 80 UTF-16 units. */
+  title: string;
+  /** Due time in Unix milliseconds. */
+  due: number;
+  /** Optional note, at most 300 UTF-16 units. */
+  note?: string;
+  state: "open" | "done" | "deleted";
+}
+
+/** ADR-013: the current state of one reminder after all its events. */
+export interface ReminderState {
+  rid: string;
+  title: string;
+  due: number;
+  note: string | null;
+  done: boolean;
+  /** Author of the first event, i.e. who created the reminder. */
+  createdBy: string;
+  /** Author of the last event. */
+  changedBy: string;
+}
+
 export interface ChatRenamePayload {
   name: string;
 }
@@ -73,6 +99,7 @@ export type KnownEventType =
   | "tag"
   | "question"
   | "vote"
+  | "reminder"
   | "joined"
   | "left"
   | "chat.rename"
@@ -87,6 +114,7 @@ export type KnownEventPayload =
   | TagPayload
   | QuestionPayload
   | VotePayload
+  | ReminderPayload
   | Record<string, never>
   | ChatRenamePayload
   | PreferenceSetPayload;
@@ -106,6 +134,7 @@ export type KnownEnvelopeEvent =
   | EnvelopeEvent<"tag", TagPayload>
   | EnvelopeEvent<"question", QuestionPayload>
   | EnvelopeEvent<"vote", VotePayload>
+  | EnvelopeEvent<"reminder", ReminderPayload>
   | EnvelopeEvent<"joined" | "left", Record<string, never>>
   | EnvelopeEvent<"chat.rename", ChatRenamePayload>
   | EnvelopeEvent<"preference.set", PreferenceSetPayload>;
@@ -206,6 +235,8 @@ export interface ProjectChatResult {
   questions: string[];
   /** ADR-009: authors with an active vote, per target. */
   votes: Record<string, string[]>;
+  /** ADR-013: reminders that are not deleted, by due time. */
+  reminders: ReminderState[];
   preferences: Record<string, Record<string, unknown>>;
   counters: {
     undecodable: number;
