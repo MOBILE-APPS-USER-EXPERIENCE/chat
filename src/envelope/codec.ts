@@ -1,19 +1,17 @@
 import { decodeBase64Url, encodeBase64Url } from "./base64url";
-import { decodeUtf8, encodeUtf8 } from "./utf8";
 import type {
-  ChatKind,
   DecodeResult,
   DecodedEnvelopeEvent,
   EnvelopeEvent,
-  KnownEventType,
   KnownEnvelopeEvent,
+  KnownEventType,
   ValidationResult,
 } from "./types";
+import { decodeUtf8, encodeUtf8 } from "./utf8";
 
 const maximumTextLength = 48_000;
 const maximumPayloadDepth = 8;
 const idPattern = /^[A-Za-z0-9-]{8,64}$/;
-const reservedIdPattern = /^m\d+$/;
 const typePattern = /^[a-z][a-z0-9.]{0,31}$/;
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -27,11 +25,11 @@ function hasForbiddenKey(value: unknown, depth = 0): boolean {
 }
 
 function validId(value: unknown): value is string {
-  return typeof value === "string" && idPattern.test(value) && !reservedIdPattern.test(value);
+  return typeof value === "string" && idPattern.test(value);
 }
 
 function validReference(value: unknown): value is string {
-  return typeof value === "string" && (validId(value) || /^m\d+$/.test(value));
+  return validId(value);
 }
 
 function validText(value: unknown, allowBlank: boolean): value is string {
@@ -41,110 +39,112 @@ function validText(value: unknown, allowBlank: boolean): value is string {
     (allowBlank || value.trim().length > 0);
 }
 
-function validKind(value: unknown): value is ChatKind {
-  return value === "group" || value === "direct" || value === "personal" || value === "system";
-}
-
 function isKnownType(type: string): type is KnownEventType {
   return type === "message" || type === "edit" || type === "delete" || type === "reaction" ||
-    type === "tag" || type === "question" || type === "vote" || type === "joined" || type === "left" || type === "chat.rename" ||
-    type === "chat.upgrade" || type === "preference.set";
+    type === "tag" || type === "question" || type === "vote" || type === "joined" ||
+    type === "left" || type === "chat.rename" || type === "preference.set";
+}
+
+function validMessagePayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  if (!validText(payload.text, false)) return null;
+  let replyTo: { eventId: string; quote: string } | undefined;
+  if (payload.replyTo !== undefined) {
+    if (!isRecord(payload.replyTo) || !validReference(payload.replyTo.eventId)) return null;
+    if (typeof payload.replyTo.quote !== "string" || payload.replyTo.quote.length > 200) return null;
+    replyTo = { eventId: payload.replyTo.eventId, quote: payload.replyTo.quote };
+  }
+  return {
+    id: "",
+    type: "message",
+    payload: replyTo === undefined ? { text: payload.text } : { text: payload.text, replyTo },
+  };
+}
+
+function validEditPayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  return validReference(payload.target) && validText(payload.text, true)
+    ? { id: "", type: "edit", payload: { target: payload.target, text: payload.text } }
+    : null;
+}
+
+function validDeletePayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  return validReference(payload.target)
+    ? { id: "", type: "delete", payload: { target: payload.target } }
+    : null;
+}
+
+function validReactionPayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  return validReference(payload.target) &&
+    typeof payload.emoji === "string" &&
+    payload.emoji.length >= 1 &&
+    payload.emoji.length <= 16 &&
+    typeof payload.active === "boolean"
+    ? { id: "", type: "reaction", payload: { target: payload.target, emoji: payload.emoji, active: payload.active } }
+    : null;
+}
+
+function validTogglePayload(type: "question" | "vote", payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  return validReference(payload.target) && typeof payload.active === "boolean"
+    ? { id: "", type, payload: { target: payload.target, active: payload.active } }
+    : null;
+}
+
+function validTagPayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  if (!validReference(payload.target) || typeof payload.tag !== "string" || typeof payload.active !== "boolean") {
+    return null;
+  }
+  const display = payload.tag.trim().normalize("NFC").replace(/\s+/g, " ");
+  return display.length >= 1 && display.length <= 40
+    ? { id: "", type: "tag", payload: { target: payload.target, tag: display, active: payload.active } }
+    : null;
+}
+
+function validRenamePayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  if (typeof payload.name !== "string") return null;
+  const name = payload.name.trim();
+  return name.length >= 2 && name.length <= 100
+    ? { id: "", type: "chat.rename", payload: { name } }
+    : null;
+}
+
+function validPreferencePayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  const key = payload.key;
+  if (
+    (key !== "learning_status" && key !== "mute" && key !== "read_marker") ||
+    (payload.chatId !== undefined && (!Number.isInteger(payload.chatId) || typeof payload.chatId !== "number")) ||
+    !Object.hasOwn(payload, "value")
+  ) {
+    return null;
+  }
+  let serialized: string | undefined;
+  try {
+    serialized = JSON.stringify(payload.value);
+  } catch {
+    return null;
+  }
+  if (serialized === undefined || serialized.length > 2000) return null;
+  return {
+    id: "",
+    type: "preference.set",
+    payload: payload.chatId === undefined
+      ? { key, value: payload.value }
+      : { key, chatId: payload.chatId, value: payload.value },
+  };
 }
 
 function validPayload(type: KnownEventType, payload: Record<string, unknown>): KnownEnvelopeEvent | null {
-  const id = "";
   switch (type) {
-    case "message": {
-      if (!validText(payload.text, false)) return null;
-      let replyTo: { eventId: string; quote: string } | undefined;
-      if (payload.replyTo !== undefined) {
-        if (!isRecord(payload.replyTo) || !validReference(payload.replyTo.eventId)) return null;
-        if (typeof payload.replyTo.quote !== "string" || payload.replyTo.quote.length > 200) return null;
-        replyTo = { eventId: payload.replyTo.eventId, quote: payload.replyTo.quote };
-      }
-      return {
-        id,
-        type,
-        payload: replyTo === undefined ? { text: payload.text } : { text: payload.text, replyTo },
-      };
-    }
-    case "edit":
-      return validReference(payload.target) && validText(payload.text, true)
-        ? { id, type, payload: { target: payload.target, text: payload.text } }
-        : null;
-    case "delete":
-      return validReference(payload.target) ? { id, type, payload: { target: payload.target } } : null;
-    case "reaction":
-      return validReference(payload.target) &&
-        typeof payload.emoji === "string" &&
-        payload.emoji.length >= 1 &&
-        payload.emoji.length <= 16 &&
-        typeof payload.active === "boolean"
-        ? { id, type, payload: { target: payload.target, emoji: payload.emoji, active: payload.active } }
-        : null;
+    case "message": return validMessagePayload(payload);
+    case "edit": return validEditPayload(payload);
+    case "delete": return validDeletePayload(payload);
+    case "reaction": return validReactionPayload(payload);
     case "question":
-      return validReference(payload.target) && typeof payload.active === "boolean"
-        ? { id, type, payload: { target: payload.target, active: payload.active } }
-        : null;
-    case "vote":
-      return validReference(payload.target) && typeof payload.active === "boolean"
-        ? { id, type, payload: { target: payload.target, active: payload.active } }
-        : null;
-    case "tag": {
-      if (!validReference(payload.target) || typeof payload.tag !== "string" || typeof payload.active !== "boolean") {
-        return null;
-      }
-      const display = payload.tag.trim().normalize("NFC").replace(/\s+/g, " ");
-      return display.length >= 1 && display.length <= 40
-        ? { id, type, payload: { target: payload.target, tag: display, active: payload.active } }
-        : null;
-    }
+    case "vote": return validTogglePayload(type, payload);
+    case "tag": return validTagPayload(payload);
     case "joined":
-    case "left":
-      return { id, type, payload: {} };
-    case "chat.rename": {
-      if (typeof payload.name !== "string") return null;
-      const name = payload.name.trim();
-      return name.length >= 2 && name.length <= 100
-        ? { id, type, payload: { name } }
-        : null;
-    }
-    case "chat.upgrade":
-      return validKind(payload.kind) && (payload.moderation === undefined || typeof payload.moderation === "boolean")
-        ? {
-            id,
-            type,
-            payload: payload.moderation === undefined
-              ? { kind: payload.kind }
-              : { kind: payload.kind, moderation: payload.moderation },
-          }
-        : null;
-    case "preference.set": {
-      const key = payload.key;
-      if (
-        (key !== "learning_status" && key !== "mute" && key !== "read_marker") ||
-        (payload.chatId !== undefined && (!Number.isInteger(payload.chatId) || typeof payload.chatId !== "number")) ||
-        !Object.prototype.hasOwnProperty.call(payload, "value")
-      ) {
-        return null;
-      }
-      let serialized: string | undefined;
-      try {
-        serialized = JSON.stringify(payload.value);
-      } catch {
-        return null;
-      }
-      if (serialized === undefined || serialized.length > 2000) return null;
-      return {
-        id,
-        type,
-        payload: payload.chatId === undefined
-          ? { key, value: payload.value }
-          : { key, chatId: payload.chatId, value: payload.value },
-      };
-    }
-    default:
-      return null;
+    case "left": return { id: "", type, payload: {} };
+    case "chat.rename": return validRenamePayload(payload);
+    case "preference.set": return validPreferencePayload(payload);
+    default: return null;
   }
 }
 

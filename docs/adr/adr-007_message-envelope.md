@@ -1,6 +1,8 @@
 # ADR-007: Message envelope (client-side events in message text)
 
-- Status: Accepted
+- Status: Accepted, partially superseded by ADR-011 (decisions 2 and 5, the upgrade, the header
+  format and every foreign-chat or legacy path). The "Implementation status" list below describes
+  the state before ADR-011.
 - Related: ADR-004, ADR-005, ADR-006, `docs/envelope-v1.md`, `docs/envelope/`
 
 ## Context

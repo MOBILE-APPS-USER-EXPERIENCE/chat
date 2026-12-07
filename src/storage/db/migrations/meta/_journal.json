@@ -5,50 +5,8 @@
     {
       "idx": 0,
       "version": "6",
-      "when": 1795121678841,
+      "when": 1796253449509,
       "tag": "0000_account-db",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "6",
-      "when": 1795290436925,
-      "tag": "0001_outbox",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "6",
-      "when": 1795414409014,
-      "tag": "0002_sent_at",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "6",
-      "when": 1795828553171,
-      "tag": "0003_chat_gone_at",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "6",
-      "when": 1795881420742,
-      "tag": "0004_local_data_tables",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "6",
-      "when": 1796008006500,
-      "tag": "0005_chat_strict_upgrade",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "6",
-      "when": 1796015298872,
-      "tag": "0006_chat_projection",
       "breakpoints": true
     }
   ]

@@ -1,5 +1,5 @@
 import type { ChatRow } from "../storage/types";
-import { chatTitle } from "./chat-actions";
+import { chatKind, chatTitle } from "./chat-header";
 import type { StudyModule } from "./learning-status";
 import {
   isSameProgress,
@@ -16,8 +16,8 @@ export type StudyRoom = {
 };
 
 /**
- * Public study rooms for one module, rooms with the same progress first, then newest first.
- * Joined rooms are kept (shown with "Öffnen"); direct chats, the main chat, chats that
+ * Public study rooms (header kind `study-room`, ADR-011) for one module, rooms with the same
+ * progress first, then newest first. Joined rooms are kept (shown with "Öffnen"); chats that
  * disappeared from the server and deleted chats are left out.
  */
 export function selectStudyRooms(
@@ -28,18 +28,15 @@ export function selectStudyRooms(
   const rooms: StudyRoom[] = [];
   for (const chat of chats) {
     if (
+      chatKind(chat) !== "study-room" ||
       chat.visibility !== "public" ||
-      chat.directchat ||
-      chat.id === 0 ||
       chat.missingSince !== null ||
       chat.goneAt !== null
     ) {
       continue;
     }
-    // A strict chat stores its envelope header inside the server-side name, so the study-room
-    // convention lives in the display name (`chatTitle`), not in the raw name.
     const info = parseStudyRoomName(chatTitle(chat));
-    if (info === null || info.module !== module) continue;
+    if (info?.module !== module) continue;
     rooms.push({
       chat,
       info,

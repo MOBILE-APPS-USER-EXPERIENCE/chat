@@ -1,6 +1,5 @@
 /** @jest-environment node */
 
-import { buildChatName, encodeEvent } from '../../envelope';
 import { MemoryAccountStorageFactory } from '../../storage/memory';
 import { pollChat } from '../pollChat';
 import { FakeSyncApi, msg, snap } from './fakes';
@@ -155,76 +154,5 @@ describe('pollChat', () => {
         expect(await pollChat(1, t.deps)).toEqual({ status: 'aborted' });
         expect((await t.storage.messages.get(1, 1))?.text).toBe('old1');
         expect(await t.storage.chats.get(1)).toMatchObject({ polledUpTo: 2 });
-    });
-});
-
-describe('pollChat upgrade detection', () => {
-    const owner = 'owner';
-    const wire = (id: number, type: string, payload: Record<string, unknown> = {}) =>
-        encodeEvent({ id: `event-${String(id).padStart(8, '0')}`, type, payload });
-    const upgrade = (id: number, payload: Record<string, unknown> = { kind: 'group' }) =>
-        msg(id, wire(id, 'chat.upgrade', payload));
-    const ownerUpgrade = (id: number, payload: Record<string, unknown> = { kind: 'group' }) =>
-        ({ ...upgrade(id, payload), userid: owner });
-
-    it('detects an owner upgrade on the first poll and reports it', async () => {
-        const t = await setup();
-        t.api.messages.set(1, [ownerUpgrade(1), msg(2)]);
-        expect(await pollChat(1, t.deps)).toEqual({ status: 'ok', inserted: 2, upgraded: true });
-        expect((await t.storage.chats.get(1))?.strictUpgrade).toEqual({
-            fromId: 1, kind: 'group', moderation: false,
-        });
-    });
-
-    it('detects an upgrade that arrives on a later incremental poll', async () => {
-        const t = await setup();
-        t.api.messages.set(1, [msg(1), msg(2)]);
-        expect(await pollChat(1, t.deps)).toEqual({ status: 'ok', inserted: 2 });
-        expect((await t.storage.chats.get(1))?.strictUpgrade).toBeNull();
-        t.api.messages.set(1, [msg(1), msg(2), ownerUpgrade(3)]);
-        expect(await pollChat(1, t.deps)).toEqual({ status: 'ok', inserted: 1, upgraded: true });
-        expect((await t.storage.chats.get(1))?.strictUpgrade).toMatchObject({ fromId: 3 });
-    });
-
-    it('detects an upgrade in the rebuild path', async () => {
-        const t = await setup();
-        t.api.messages.set(1, [msg(1, 'old1'), msg(2, 'old2')]);
-        await pollChat(1, t.deps);
-        t.api.messages.set(1, [ownerUpgrade(1), msg(2, 'n2'), msg(3, 'n3')]);
-        expect(await pollChat(1, t.deps)).toEqual({ status: 'reset', inserted: 3, upgraded: true });
-        expect((await t.storage.chats.get(1))?.strictUpgrade).toMatchObject({ fromId: 1 });
-    });
-
-    it('ignores a non-owner upgrade and a wrong-kind upgrade', async () => {
-        const t = await setup();
-        t.api.messages.set(1, [
-            upgrade(1, { kind: 'group' }),          // author is abcdit01, not the owner
-            ownerUpgrade(2, { kind: 'direct' }),    // owner, but directchat is false
-        ]);
-        expect(await pollChat(1, t.deps)).toEqual({ status: 'ok', inserted: 2 });
-        expect((await t.storage.chats.get(1))?.strictUpgrade).toBeNull();
-    });
-
-    it('does not scan a chat that already has a name header', async () => {
-        const t = await setup([snap(1, {
-            name: buildChatName('Team', { kind: 'group', moderation: false }),
-        })]);
-        t.api.messages.set(1, [ownerUpgrade(1)]);
-        expect(await pollChat(1, t.deps)).toEqual({ status: 'ok', inserted: 1 });
-        expect((await t.storage.chats.get(1))?.strictUpgrade).toBeNull();
-    });
-
-    it('keeps the first upgrade when a later poll sees a different one', async () => {
-        const t = await setup();
-        t.api.messages.set(1, [ownerUpgrade(1, { kind: 'group', moderation: false })]);
-        await pollChat(1, t.deps);
-        t.api.messages.set(1, [
-            ownerUpgrade(1, { kind: 'group', moderation: false }),
-            ownerUpgrade(2, { kind: 'group', moderation: true }),
-        ]);
-        expect(await pollChat(1, t.deps)).toEqual({ status: 'ok', inserted: 1 });
-        expect((await t.storage.chats.get(1))?.strictUpgrade).toEqual({
-            fromId: 1, kind: 'group', moderation: false,
-        });
     });
 });

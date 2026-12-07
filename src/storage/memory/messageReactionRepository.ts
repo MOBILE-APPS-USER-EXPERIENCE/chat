@@ -1,9 +1,5 @@
 import type { MessageReactionRepository } from "../ports";
-import type {
-  ClientDataOrigin,
-  MessageReactionRow,
-  ProjectedReactionInput,
-} from "../types";
+import type { MessageReactionRow, ProjectedReactionInput } from "../types";
 import {
   MemoryDb,
   clientDataKey,
@@ -16,7 +12,6 @@ function copyReaction(row: MessageReactionRow): MessageReactionRow {
     target: row.target,
     userid: row.userid,
     emoji: row.emoji,
-    origin: row.origin,
     updatedAt: row.updatedAt,
   };
 }
@@ -36,9 +31,8 @@ function compareReactions(
 
 /** Memory implementation of `MessageReactionRepository`. */
 export class MemoryMessageReactionRepository
-  implements MessageReactionRepository
-{
-  constructor(private readonly db: MemoryDb) {}
+  implements MessageReactionRepository {
+  constructor(private readonly db: MemoryDb) { }
 
   async listByChat(chatId: number): Promise<MessageReactionRow[]> {
     return [...(this.db.messageReactions.get(chatId)?.values() ?? [])]
@@ -53,31 +47,6 @@ export class MemoryMessageReactionRepository
       .map(copyReaction);
   }
 
-  async setReaction(
-    chatId: number,
-    target: string,
-    userid: string,
-    emoji: string,
-    active: boolean,
-    origin: ClientDataOrigin,
-    now: number,
-  ): Promise<void> {
-    if (!this.db.chats.has(chatId)) {
-      throw new Error(`FOREIGN KEY: unknown chat ${chatId}`);
-    }
-    const bucket =
-      this.db.messageReactions.get(chatId) ??
-      new Map<string, MessageReactionRow>();
-    this.db.messageReactions.set(chatId, bucket);
-    const key = clientDataKey(target, userid, emoji);
-    if (active) {
-      bucket.set(key, { chatId, target, userid, emoji, origin, updatedAt: now });
-    } else {
-      bucket.delete(key);
-    }
-    if (bucket.size === 0) this.db.messageReactions.delete(chatId);
-  }
-
   async replaceProjected(
     chatId: number,
     rows: readonly ProjectedReactionInput[],
@@ -86,12 +55,7 @@ export class MemoryMessageReactionRepository
     if (rows.length > 0 && !this.db.chats.has(chatId)) {
       throw new Error(`FOREIGN KEY: unknown chat ${chatId}`);
     }
-    // Build the next state first and swap it in at the end, so a rejected batch leaves the
-    // previous rows untouched (the SQLite implementation gets this from its transaction).
     const next = new Map<string, MessageReactionRow>();
-    for (const [key, row] of this.db.messageReactions.get(chatId) ?? []) {
-      if (row.origin === "local") next.set(key, row);
-    }
     for (const row of rows) {
       const key = clientDataKey(row.target, row.userid, row.emoji);
       if (next.has(key)) {
@@ -102,7 +66,6 @@ export class MemoryMessageReactionRepository
         target: row.target,
         userid: row.userid,
         emoji: row.emoji,
-        origin: "event",
         updatedAt: now,
       });
     }

@@ -92,18 +92,28 @@ describe("fatal UTF-8 decoding", () => {
 describe("question and vote events (ADR-009)", () => {
   test("accept a reference and a boolean active flag", () => {
     for (const type of ["question", "vote"]) {
-      const result = validateEvent({ id: "event-00000001", type, payload: { target: "m3", active: true } });
+      const result = validateEvent({ id: "event-00000001", type, payload: { target: "event-00000003", active: true } });
       expect(result).toEqual({
         ok: true,
         known: true,
-        event: { id: "event-00000001", type, payload: { target: "m3", active: true } },
+        event: { id: "event-00000001", type, payload: { target: "event-00000003", active: true } },
       });
     }
   });
 
-  test("reject a missing target or a non-boolean active flag", () => {
+  test("reject a missing target, a legacy m<n> target or a non-boolean active flag", () => {
     expect(validateEvent({ id: "event-00000001", type: "question", payload: { active: true } }).ok).toBe(false);
-    expect(validateEvent({ id: "event-00000001", type: "vote", payload: { target: "m3", active: "yes" } }).ok)
+    expect(validateEvent({ id: "event-00000001", type: "question", payload: { target: "m3", active: true } }).ok)
       .toBe(false);
+    expect(
+      validateEvent({ id: "event-00000001", type: "vote", payload: { target: "event-00000003", active: "yes" } }).ok,
+    ).toBe(false);
+  });
+});
+
+describe("removed event types", () => {
+  test("chat.upgrade is an unknown type now", () => {
+    const result = validateEvent({ id: "event-00000001", type: "chat.upgrade", payload: { kind: "group" } });
+    expect(result).toMatchObject({ ok: true, known: false });
   });
 });

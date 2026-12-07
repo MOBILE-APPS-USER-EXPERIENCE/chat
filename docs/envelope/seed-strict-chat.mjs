@@ -97,6 +97,8 @@ function event(type, payload) {
     return { id, text: `cc1.${b64(JSON.stringify(body))}` };
 }
 
+const headerName = (kind, name) => `cc1.${b64(JSON.stringify({ kind, moderation: false, name }))}`;
+
 const login = async (account) => {
     const result = await get(null, "login", account);
     return { token: result.token, hash: result.hash };
@@ -136,7 +138,7 @@ async function bulk(rowCount, existingChatId) {
     const b = await login(B);
     let chatId = existingChatId;
     if (chatId === undefined) {
-        const name = `[cc1.${b64(JSON.stringify({ kind: "group", moderation: false }))}] Seed Bulk ${rowCount}`;
+        const name = headerName("group", `Seed Bulk ${rowCount}`);
         const created = await get(a.token, "createchat", { chatname: name, ispublic: false, directchat: false });
         chatId = created.chatid;
         const stored = (await get(a.token, "getchats")).chats.find((chat) => chat.chatid === chatId)?.chatname;
@@ -235,7 +237,7 @@ if (process.argv[2] === "bulk") {
 const a = await login(A);
 const b = await login(B);
 
-const name = `[cc1.${b64(JSON.stringify({ kind: "group", moderation: false }))}] Seed Strict`;
+const name = headerName("group", "Seed Strict");
 const created = await get(a.token, "createchat", { chatname: name, ispublic: false, directchat: false });
 const chatId = created.chatid;
 const stored = (await get(a.token, "getchats")).chats.find((chat) => chat.chatid === chatId)?.chatname;

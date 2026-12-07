@@ -27,7 +27,6 @@ function chat(patch: Partial<ChatRow> = {}): ChatRow {
     firstSeenAt: 1,
     missingSince: null,
     goneAt: null,
-    strictUpgrade: null,
     syncedAt: 1,
     polledUpTo: 0,
     lastPolledAt: null,
@@ -91,7 +90,11 @@ describe("findMainCourseChat", () => {
   });
 
   it("reads the display name of strict chats", () => {
-    const name = buildChatName("[Labor] SWB · AlgoDat", { kind: "group", moderation: false });
+    const name = buildChatName({
+      kind: "group",
+      moderation: false,
+      name: "[Labor] SWB · AlgoDat",
+    });
     expect(findMainCourseChat([chat({ id: 7, name })], "labor", algoDat)?.id).toBe(7);
   });
 });

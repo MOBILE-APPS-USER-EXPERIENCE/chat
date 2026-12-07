@@ -1,7 +1,7 @@
 /** @jest-environment node */
-import { ACCESS_DENIED_BACKOFF_MS } from "../config/network";
-import { AccessDeniedError } from "./errors";
-import { RequestGate } from "./requestGate";
+import { ACCESS_DENIED_BACKOFF_MS } from "../../config/network";
+import { AccessDeniedError } from "../errors";
+import { RequestGate } from "../requestGate";
 
 function fakeClock() {
   let time = 0;
