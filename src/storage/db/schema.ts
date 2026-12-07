@@ -206,6 +206,8 @@ export const chatProjection = sqliteTable("chat_projection", {
   version: integer("version").notNull(),
   /** Highest server message id that was projected. */
   upToId: integer("up_to_id").notNull(),
+  /** Visible incoming messages after the signed-in user's read position. */
+  unreadCount: integer("unread_count").notNull().default(0),
   /** Stable key of the member list the projection was built from. */
   membersKey: text("members_key").notNull(),
   displayName: text("display_name"),

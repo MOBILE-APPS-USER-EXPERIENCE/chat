@@ -1,3 +1,5 @@
+import type { ProjectChatResult } from "../envelope";
+
 export const READ_MARKER_DEBOUNCE_MS = 10_000;
 
 export function isReadByAll(
@@ -7,4 +9,19 @@ export function isReadByAll(
 ): boolean {
   return currentMemberIds.length > 0 &&
     currentMemberIds.every((userid) => (readMarkers[userid.toLowerCase()] ?? 0) >= messageServerId);
+}
+
+export function unreadMessageCount(
+  projection: Pick<ProjectChatResult, "timeline" | "readMarkers">,
+  selfUserid: string,
+): number {
+  const self = selfUserid.toLowerCase();
+  const readThrough = projection.readMarkers[self] ?? 0;
+  return projection.timeline.filter((item) =>
+    item.kind === "message" &&
+    item.deleted !== true &&
+    item.participation !== "outsider" &&
+    item.author.toLowerCase() !== self &&
+    item.serverId > readThrough
+  ).length;
 }

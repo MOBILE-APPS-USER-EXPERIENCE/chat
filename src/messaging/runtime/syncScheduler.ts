@@ -555,7 +555,11 @@ export class SyncScheduler {
     if (accountId === null || this.stopped || generation !== this.generation)
       return false;
     const state = this.deps.session.getState();
-    if (state.status !== "signed_in" || state.server === undefined) return false;
+    if (
+      state.status !== "signed_in" ||
+      state.server === undefined ||
+      state.account === undefined
+    ) return false;
     let storage: AccountStorage | null = null;
     try {
       storage = await this.deps.openAccountStorage(accountId);
@@ -626,6 +630,7 @@ export class SyncScheduler {
       const outboxService = new OutboxService(outboxDeps);
       const projectionService = new ProjectionService({
         storage,
+        selfUserid: state.account.userid,
         now: this.deps.now,
         isCurrent: () => this.isCurrentAccount(accountId, generation),
         // The chat list and the account-wide search read the projection tables; a finished

@@ -109,6 +109,7 @@ async function harness(
   const state = { time: 5_000, current: true };
   const service = new ProjectionService({
     storage,
+    selfUserid: owner,
     now: () => state.time,
     isCurrent: () => state.current,
     ...(options.debounceMs === undefined ? {} : { debounceMs: options.debounceMs }),
@@ -197,6 +198,7 @@ describe.each(backends)("ProjectionService (%s storage)", (_name, makeStorage) =
       chatId: 1,
       version: PROJECTION_VERSION,
       upToId: 5,
+      unreadCount: 0,
       membersKey: membersKeyOf([
         { userid: owner, role: "owner" },
         { userid: member, role: "member" },
@@ -208,6 +210,21 @@ describe.each(backends)("ProjectionService (%s storage)", (_name, makeStorage) =
       lastTime: 1_003,
       updatedAt: 5_000,
     });
+  });
+
+  it("stores the number of visible incoming messages after this account's read position", async () => {
+    const { storage, service } = await harness(makeStorage);
+    await seed(storage, [
+      row(1, owner, event("event-joined-a1", "joined")),
+      row(2, member, event("event-joined-b1", "joined")),
+      row(3, member, event("event-member-01", "message", { text: "read" })),
+      row(4, member, event("event-member-02", "message", { text: "unread" })),
+      row(5, owner, event("event-read-0001", "read", { target: "event-member-01" })),
+    ]);
+
+    await service.rebuildChat(1);
+
+    expect((await storage.chatProjections.get(1))?.unreadCount).toBe(1);
   });
 
   it("never projects a foreign chat into the tables", async () => {
@@ -301,6 +318,7 @@ describe.each(backends)("ProjectionService (%s storage)", (_name, makeStorage) =
     };
     const broken = new ProjectionService({
       storage: failing,
+      selfUserid: owner,
       now: () => 5_000,
       isCurrent: () => true,
     });

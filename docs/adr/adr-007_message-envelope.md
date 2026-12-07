@@ -55,9 +55,9 @@ Done:
 - Self-heal: `needsJoinedEvent` (`src/messaging/strictChat.ts`) is applied by `SyncScheduler` after
   every successful cycle for strict chats polled at least once, at most once per chat and account
   session.
-- Strict preview, sort and search: `ProjectionService` writes the active tags and reactions into
-  `message_tags`/`message_reactions` (`origin = 'event'`) and one state row per chat into
-  `chat_projection`; `use-chat-previews` reads that row (preview text, author, time, display name)
+- Strict preview, sort, search and unread counts: `ProjectionService` writes the active tags and
+  reactions into `message_tags`/`message_reactions` (`origin = 'event'`) and one state row per chat
+  into `chat_projection`; `use-chat-previews` reads that row (preview, display name, unread count)
   instead of projecting, `sortChatsByActivity` sorts by its time, and `searchStrictChat` takes tag
   hits from `message_tags` and text hits from the projection. `src/messaging/projectionMemo.ts`
   keeps an LRU of about 8 projections for the account-wide search and the `joined` self-heal, so a

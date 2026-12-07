@@ -30,6 +30,7 @@ export function chatProjectionRepositoryContract(
       chatId,
       version: 1,
       upToId: 10,
+      unreadCount: 2,
       membersKey: "owner,member",
       displayName: "Chat",
       lastVisibleId: 10,

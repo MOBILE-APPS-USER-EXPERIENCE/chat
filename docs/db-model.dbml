@@ -193,6 +193,7 @@ Table chat_projection {
   chat_id integer [pk, not null]
   version integer [not null, note: 'PROJECTION_VERSION of the code that wrote the row']
   up_to_id integer [not null, note: 'highest projected server message id']
+  unread_count integer [not null, default: 0, note: 'visible incoming messages after this account read position']
   members_key text [not null, note: 'stable key of the member list the projection was built from']
   display_name text [note: 'projected chat display name; null when unknown']
   last_visible_id integer [note: 'server id of the newest visible message; null when none']
