@@ -41,6 +41,7 @@ export function useChatTimeline(
   outbox: readonly OutboxRow[],
 ): {
   projection: ProjectChatResult | null;
+  members: TimelineState["members"];
   /** Display time per server id: the server timestamp, else the local receive time. */
   times: Record<number, number>;
   /** Outbox state per virtual server id of the projection input. */
@@ -145,5 +146,5 @@ export function useChatTimeline(
     return result;
   }, [state.rows, projected]);
 
-  return { projection, times, pending, loading: state.loading, error: state.error };
+  return { projection, members: state.members, times, pending, loading: state.loading, error: state.error };
 }

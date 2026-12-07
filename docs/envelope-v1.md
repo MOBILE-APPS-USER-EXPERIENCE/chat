@@ -94,6 +94,7 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 | `edit` | `target: Reference`, `text` (1..8000) | target is a message row with lower id | author equals the target's author | Replaces the shown text. The highest server id wins. Ignored after a delete. |
 | `delete` | `target: Reference` | target is a message row with lower id | author equals the target's author, or author is the owner and the header has `moderation: true` | Hides the target. Final. |
 | `reaction` | `target: Reference`, `emoji` (1..16), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, author, emoji)`. The last event wins. |
+| `read` | `target: Reference` | target is a message row with lower id | participant at row | Advances the author's shared read position through the target message. Sending a message or reaction also advances the author's position through that event. |
 | `tag` | `target: Reference`, `tag` (1..40 after normalisation), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, tag key)`. The last event wins. At most 20 active tags per target; an activation that would exceed the limit is rejected and counted as `rejected`. The `moderation` flag never affects tags. |
 | `question` | `target: Reference`, `active: boolean` | target is a message row with lower id | author equals the target's author | Marks or unmarks the target as a question (ADR-009). The last event wins. A deleted target is no question. |
 | `vote` | `target: Reference`, `active: boolean` | target is a message row with lower id | participant at row, not the target's author | Sets the vote of `(target, author)` (ADR-009). The last event wins. |
@@ -101,7 +102,7 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 | `chat.rename` | `name` (2..100 after trim) | | author is the owner | Display-name override. The last one wins. |
 | `preference.set` | `key`, optional `chatId` (integer), `value` (JSON, at most 2000 characters serialised) | `key` is registered | personal chat only, author is the owner and is the current user | Last wins per `(key, chatId)`. Keys: `learning_status`, `mute`, `read_marker`. |
 
-Reserved and treated as unknown: `read`, `pin`, `broadcast`, `role.*`, `registry.*`, `avatar`,
+Reserved and treated as unknown: `pin`, `broadcast`, `role.*`, `registry.*`, `avatar`,
 `thread.*`, `chat.upgrade`. Unknown types are valid envelopes. They are hidden and counted.
 
 In a `personal` chat only `preference.set` is interpreted. In a personal chat every other known

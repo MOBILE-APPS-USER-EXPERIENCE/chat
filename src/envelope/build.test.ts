@@ -12,6 +12,7 @@ const knownEvents: NewEnvelopeEvent[] = [
   { type: "edit", payload: { target: "event-0002", text: "Hallo (bearbeitet)" } },
   { type: "delete", payload: { target: "event-0002" } },
   { type: "reaction", payload: { target: "event-0002", emoji: "👍", active: true } },
+  { type: "read", payload: { target: "event-0002" } },
   { type: "tag", payload: { target: "event-0002", tag: "Prüfung", active: true } },
   { type: "joined", payload: {} },
   { type: "left", payload: {} },

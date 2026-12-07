@@ -1,7 +1,7 @@
 import { memo, useCallback } from "react";
 import { Button, Text, XStack, YStack } from "tamagui";
 
-import { ClockFading, CloudUpload, OctagonX } from "@/components/icons";
+import { Check, ClockFading, CloudUpload, OctagonX } from "@/components/icons";
 import MessageMarkdown from "@/components/message-markdown";
 import MessageOptionsButton from "@/components/message-options-button";
 import { reactionLabel } from "@/components/message-reaction-picker";
@@ -132,6 +132,7 @@ const StrictMessageRow = memo(function StrictMessageRow({
   isGroupStart,
   isNewest,
   highlighted,
+  readByAll,
   pending,
   readOnly,
   canEdit,
@@ -157,6 +158,7 @@ const StrictMessageRow = memo(function StrictMessageRow({
   isGroupStart: boolean;
   isNewest: boolean;
   highlighted: boolean;
+  readByAll: boolean;
   pending: PendingEvent | undefined;
   /** True when the chat is left or gone: no menu, no swipe, no reaction toggle. */
   readOnly: boolean;
@@ -296,9 +298,19 @@ const StrictMessageRow = memo(function StrictMessageRow({
           />
         )}
         {outbox === undefined ? (
-          <Text color="textSecondary" fontSize={11} self="flex-end">
-            {formatClock(time)}
-          </Text>
+
+          <XStack gap={Spacing.two} items="center" justify="flex-end">
+            <Text color="textSecondary" fontSize={11} self="flex-end">
+              {formatClock(time)}
+            </Text>
+            {isOwn && (
+              <Check
+                color={readByAll ? "accent" : "textSecondary"}
+                size={12}
+                aria-label={readByAll ? "Gelesen" : "Gesendet"}
+              />
+            )}
+          </XStack>
         ) : (
           <PendingStatus pending={outbox} />
         )}

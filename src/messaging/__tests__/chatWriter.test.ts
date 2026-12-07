@@ -139,6 +139,7 @@ describe("ChatWriter", () => {
     it("throws for every write path in a read-only chat", async () => {
       await seed([readOnly(1)]);
       await expect(writer.toggleReaction(1, "evt-1234", "👍", false)).rejects.toThrow("Chat is read-only");
+      await expect(writer.markRead(1, "evt-1234")).rejects.toThrow("Chat is read-only");
       await expect(writer.setTags(1, "evt-1234", ["a"], [])).rejects.toThrow("Chat is read-only");
       await expect(writer.setQuestion(1, "evt-1234", true)).rejects.toThrow("Chat is read-only");
       await expect(writer.editMessage(1, "evt-1234", "neu")).rejects.toThrow("Chat is read-only");
@@ -156,6 +157,22 @@ describe("ChatWriter", () => {
         { type: "reaction", payload: { target: "evt-1234", emoji: "👍", active: false } },
         { type: "reaction", payload: { target: "evt-1234", emoji: "👍", active: true } },
       ]);
+    });
+  });
+
+  describe("markRead", () => {
+    it("sends a read event for the last message the user has seen", async () => {
+      await seed([snap(1)]);
+      await writer.markRead(1, "evt-1234");
+      expect(events).toEqual([
+        { chatId: 1, event: { type: "read", payload: { target: "evt-1234" } } },
+      ]);
+    });
+
+    it("rejects an invalid target", async () => {
+      await seed([snap(1)]);
+      await expect(writer.markRead(1, "nope")).rejects.toThrow("Only messages with an event id can be changed");
+      expect(events).toEqual([]);
     });
   });
 

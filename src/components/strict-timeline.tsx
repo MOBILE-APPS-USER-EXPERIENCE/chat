@@ -8,6 +8,7 @@ import type { ProjectChatResult, TimelineItem } from "@/envelope";
 import type { PendingEvent } from "@/messaging/strictChat";
 import type { ProfileRow } from "@/storage/types";
 import { canDeleteStrictItem, canEditStrictItem } from "@/utils/message-actions";
+import { isReadByAll } from "@/utils/read-marker";
 import {
   buildStrictEntries,
   filterTimelineByTag,
@@ -56,6 +57,7 @@ export default function StrictTimeline({
   pending,
   readOnly,
   ownerUserid,
+  currentMemberIds,
   canModerate,
   tagFilter,
   onReact,
@@ -81,6 +83,8 @@ export default function StrictTimeline({
   readOnly: boolean;
   /** The owner of the chat, for the moderation delete rule. */
   ownerUserid: string | null;
+  /** Current owners and members, excluding invitees. */
+  currentMemberIds: readonly string[];
   /** True when the signed-in user owns a moderated chat and may delete foreign messages. */
   canModerate: boolean;
   /** Active tag filter of the chat, or null for "Alle Nachrichten". */
@@ -191,6 +195,7 @@ export default function StrictTimeline({
               isGroupStart
               isNewest={false}
               highlighted={outsiderItem.serverId === highlightedId}
+              readByAll={false}
               pending={pending[outsiderItem.serverId]}
               readOnly={readOnly}
               canEdit={editAllowed(outsiderItem)}
@@ -240,6 +245,7 @@ export default function StrictTimeline({
         isGroupStart={isGroupStart}
         isNewest={isNewest}
         highlighted={timelineItem.serverId === highlightedId}
+        readByAll={isReadByAll(projection.readMarkers, timelineItem.serverId, currentMemberIds)}
         pending={pending[timelineItem.serverId]}
         readOnly={readOnly}
         canEdit={editAllowed(timelineItem)}

@@ -47,6 +47,7 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       displayName: input.chat.name,
       timeline: [],
       reactions: {},
+      readMarkers: {},
       tags: {},
       questions: [],
       votes: {},
@@ -154,6 +155,10 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
   };
 
   const reactionsState = new Map<string, Map<string, Map<string, boolean>>>();
+  const readMarkers: Record<string, number> = {};
+  const advanceReadMarker = (author: string, serverId: number): void => {
+    readMarkers[author] = Math.max(readMarkers[author] ?? 0, serverId);
+  };
   const tagsState = new Map<string, Map<string, { display: string; active: boolean }>>();
   const questionsState = new Map<string, { active: boolean; message: MessageState; serverId: number }>();
   const votesState = new Map<string, Map<string, boolean>>();
@@ -202,12 +207,13 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       };
       timeline.push(item);
       messages.set(row.serverId, { item, author, deleted: false });
+      if (participation !== "outsider") advanceReadMarker(author, row.serverId);
       continue;
     }
 
     if (
       event.type === "edit" || event.type === "delete" || event.type === "reaction" ||
-      event.type === "tag" || event.type === "question" || event.type === "vote"
+      event.type === "read" || event.type === "tag" || event.type === "question" || event.type === "vote"
     ) {
       const reference = event.payload.target;
       const target = resolveTarget(reference, row.serverId);
@@ -242,6 +248,13 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
         byEmoji.set(event.payload.emoji, event.payload.active);
         byAuthor.set(author, byEmoji);
         reactionsState.set(reference, byAuthor);
+        advanceReadMarker(author, row.serverId);
+      } else if (event.type === "read") {
+        if (participation === "outsider") {
+          counters.rejected += 1;
+          continue;
+        }
+        advanceReadMarker(author, target.serverId);
       } else if (event.type === "question") {
         // ADR-009: only the author marks their own message; a deleted message is no question.
         if (message.author !== author || message.deleted) {
@@ -360,6 +373,7 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
     displayName: latestOwnerName ?? header.name,
     timeline,
     reactions,
+    readMarkers,
     tags,
     questions,
     votes,

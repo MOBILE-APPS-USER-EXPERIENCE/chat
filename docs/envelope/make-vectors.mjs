@@ -99,6 +99,7 @@ valid("message with characters servers mangle", {
 });
 valid("message reply", { id: id(3), type: "message", payload: { text: "ok", replyTo: { eventId: id(1), quote: "hello" } } });
 valid("reaction", { id: id(4), type: "reaction", payload: { target: id(1), emoji: "👍", active: true } });
+valid("read marker", { id: id(8), type: "read", payload: { target: id(1) } });
 valid("tag", { id: id(5), type: "tag", payload: { target: id(1), tag: "Projekt A", active: true } });
 valid("joined without payload", { id: id(6), type: "joined" });
 valid("unknown fields are kept in the payload, the envelope ignores extras", { id: id(7), type: "future.type", payload: { anything: [1, 2, { deep: true }] } });

@@ -31,6 +31,10 @@ export interface ReactionPayload {
   active: boolean;
 }
 
+export interface ReadPayload {
+  target: Reference;
+}
+
 export interface TagPayload {
   target: Reference;
   tag: string;
@@ -65,6 +69,7 @@ export type KnownEventType =
   | "edit"
   | "delete"
   | "reaction"
+  | "read"
   | "tag"
   | "question"
   | "vote"
@@ -78,6 +83,7 @@ export type KnownEventPayload =
   | EditPayload
   | DeletePayload
   | ReactionPayload
+  | ReadPayload
   | TagPayload
   | QuestionPayload
   | VotePayload
@@ -96,6 +102,7 @@ export type KnownEnvelopeEvent =
   | EnvelopeEvent<"edit", EditPayload>
   | EnvelopeEvent<"delete", DeletePayload>
   | EnvelopeEvent<"reaction", ReactionPayload>
+  | EnvelopeEvent<"read", ReadPayload>
   | EnvelopeEvent<"tag", TagPayload>
   | EnvelopeEvent<"question", QuestionPayload>
   | EnvelopeEvent<"vote", VotePayload>
@@ -192,6 +199,8 @@ export interface ProjectChatResult {
   displayName: string;
   timeline: TimelineItem[];
   reactions: Record<string, Record<string, string[]>>;
+  /** Highest message server id each author has read in this chat. */
+  readMarkers: Record<string, number>;
   tags: Record<string, { key: string; display: string }[]>;
   /** ADR-009: targets that are active questions, oldest first. */
   questions: string[];

@@ -111,6 +111,26 @@ describe("question and vote events (ADR-009)", () => {
   });
 });
 
+describe("read events", () => {
+  test("accept a message reference and reject missing or malformed references", () => {
+    expect(validateEvent({
+      id: "event-00000001",
+      type: "read",
+      payload: { target: "event-00000002" },
+    })).toMatchObject({
+      ok: true,
+      known: true,
+      event: { type: "read", payload: { target: "event-00000002" } },
+    });
+    expect(validateEvent({ id: "event-00000001", type: "read", payload: {} }).ok).toBe(false);
+    expect(validateEvent({
+      id: "event-00000001",
+      type: "read",
+      payload: { target: "m2" },
+    }).ok).toBe(false);
+  });
+});
+
 describe("removed event types", () => {
   test("chat.upgrade is an unknown type now", () => {
     const result = validateEvent({ id: "event-00000001", type: "chat.upgrade", payload: { kind: "group" } });

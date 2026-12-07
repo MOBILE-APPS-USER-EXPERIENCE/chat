@@ -24,15 +24,15 @@ there is no practical length limit, and a request limit exists (HTML 403, size u
    `[cc1.<json>] Name` (set atomically by `createchat`) or its owner posted a valid upgrade event.
    Foreign chats and chat 0 stay plain and never carry events.
 3. **Authority from server facts:** author from the row, owner and participants from `getchats`.
-   Owner-scoped and author-scoped events need no role system. Reactions, tags, joined and left need
-   participation, tracked with membership intervals from `joined` and `left` events.
+   Owner-scoped and author-scoped events need no role system. Reactions, reads, tags, joined and
+   left need participation, tracked with membership intervals from `joined` and `left` events.
 4. **Event ids from the client** (the outbox `clientMessageId`), dedup by `(author, id)`. References
    use event ids, so they work before the server assigns a message id.
 5. **Foreign messages stay visible** in strict chats: from participants with a "Fremd-Client"
    label, from non-participants in a collapsed group.
 6. **Shared tags** are chat events, like reactions. Personal preferences use a private personal chat.
    Drafts stay device-only.
-7. **Deferred:** roles in system chats, receipts, avatars, forum threads, encryption. The format
+7. **Deferred:** roles in system chats, avatars, forum threads, encryption. The format
    leaves room: unknown types are tolerated, versions are explicit.
 
 ## Implementation status
@@ -67,6 +67,10 @@ Done:
 - Edit and delete UI (ADR-008): `ChatWriter.editMessage`/`deleteMessage` send the events,
   `editPendingMessage` rewrites an unsent row in place, and the chat screen offers both actions
   through the options menu, the composer edit mode and the delete confirmation.
+- Read markers: `read` events record a member's last read message, while sending a message or
+  reaction also advances that member's read position. The chat screen marks unread messages on
+  entry and debounces new incoming messages; sent-message ticks turn to the accent when the current
+  owner/member roster has read the message.
 - Upgrade of an existing chat: `upgradeBlocker` (`src/messaging/strictChat.ts`) decides whether a
   chat may be upgraded, `ChatActions.upgradeChat` posts the `chat.upgrade` event directly (not
   through the outbox, like `left`), and `SyncScheduler.upgradeChat` polls before and after the
