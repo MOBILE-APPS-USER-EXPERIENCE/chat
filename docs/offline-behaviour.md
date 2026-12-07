@@ -9,6 +9,7 @@
 | Gespeicherte Nachrichten lesen | Ja | Lokale Nachrichtenliste pro Chat aus `raw_messages`; der Chatbildschirm fordert keine Serverantwort für einen bereits gespeicherten Verlauf |
 | Gespeicherte Profile lesen | Ja | Lokale Profiltabelle und Chat-Mitglieder werden aus dem Account-Storage gelesen |
 | Nachricht schreiben | Ja, Speicherung garantiert; Versand wird nachgereicht | Nachricht wird in den Outbox-Speicher geschrieben und später gemeinsam mit Sync-Zyklen oder unmittelbar nach dem Einreihen gesendet |
+| Ungesendeter Entwurf | Ja, pro Chat | Der Composer-Text wird in der gerätegebundenen Einstellung `chat_settings.draft` gespeichert und beim erneuten Öffnen des Chats wiederhergestellt; nach erfolgreichem Senden wird er gelöscht |
 | Chat erstellen | Nein für die Serveraktion | `createGroup`/`createDirectChat` ruft den Server synchron auf; offline gibt es einen Netzwerkfehler und keine lokale Optimierung |
 | Einladen | Nein für die Serveraktion | `invite` ruft den Server synchron auf; offline gibt es einen Netzwerkfehler |
 | Einladung annehmen/öffentlichen Chat beitreten | Nein für die Serveraktion | `joinChat` ruft den Server synchron auf; die lokale Chatliste wird nur nach einer erfolgreichen oder serverseitig abgelehnten Serveraktion aktualisiert |
@@ -174,6 +175,7 @@ Quellen: [src/storage/accountStorageManager.ts](/src/storage/accountStorageManag
 | O-43 | Tag-Filter im strikten Chat | In einem strikten Chat einen Tag-Chip wählen und wieder `Alle Nachrichten` | Nur Nachrichten mit diesem Tag bleiben sichtbar; eine wartende Tag-Änderung wirkt sofort; ohne Treffer erscheint „Keine Nachrichten mit diesem Tag“ |  |  |  |
 | O-44 | Umbenennung im strikten Chat | In einem strikten Chat umbenennen und zur Chatliste zurückkehren | Die Liste zeigt den neuen Namen aus `display_name`, ohne dass die Chatliste projiziert |  |  |  |
 | O-45 | Fremder Chat bleibt unsichtbar | Mit einem Chat ohne Header (andere Gruppe, Chat 0) anmelden und einen Sync-Takt abwarten | Der Chat erscheint weder in der Liste noch in Suche, Öffentlich oder Einladungen; es gibt keine Anfragen für ihn |  |  |  |
+| O-49 | Composer-Entwurf wiederherstellen | In einem Chat Text eingeben, den Chat verlassen und wieder öffnen; danach senden | Der ungesendete Text erscheint wieder im richtigen Chat, und nach erfolgreichem Senden ist das Feld leer |  |  |  |
 | O-46 | Klartext im strikten Chat | Mit curl eine Klartext-Zeile in einen strikten Chat posten | Die Zeile erscheint nicht in der App; nichts ist beschädigt |  |  |  |
 | O-47 | Lernraum | Einen Lernraum anlegen | Er erscheint in der Lernraum-Liste (Art `study-room`) und nicht ohne Weiteres wie ein normaler Chat benannt |  |  |  |
 | O-48 | Web-App nach erstem Aufruf offline öffnen | `npm run export:web` ausführen, Export über HTTPS oder localhost bereitstellen, App einmal online öffnen und anschließend Verbindung trennen und neu laden | App-Shell und Navigation laden aus dem Service-Worker-Cache; Accountdaten bleiben nur verfügbar, wenn der Browser-Storage sie persistent gespeichert hat |  |  |  |
