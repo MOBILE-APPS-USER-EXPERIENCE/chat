@@ -16,7 +16,7 @@ RUN npm ci
 COPY . .
 
 # Statischen Web-Export erzeugen (Ausgabe standardmäßig in /app/dist)
-RUN npx expo export -p web
+RUN npm run export:web
 
 # ---------- Runtime-Stage ----------
 FROM nginx:alpine AS runtime

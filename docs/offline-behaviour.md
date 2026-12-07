@@ -4,6 +4,7 @@
 
 | Funktion | Funktioniert offline? | Mechanismus |
 |---|---|---|
+| Web-App-Shell starten | Ja nach dem ersten Online-Aufruf | Der Service Worker speichert den statischen Export und verwendet die gespeicherte `index.html` für Offline-Navigationen. |
 | Gespeicherte Chats lesen | Ja | Lokale Chatliste aus der per-Account-SQLite-Datenbank bzw. im Web-Fallback aus dem Speicher |
 | Gespeicherte Nachrichten lesen | Ja | Lokale Nachrichtenliste pro Chat aus `raw_messages`; der Chatbildschirm fordert keine Serverantwort für einen bereits gespeicherten Verlauf |
 | Gespeicherte Profile lesen | Ja | Lokale Profiltabelle und Chat-Mitglieder werden aus dem Account-Storage gelesen |
@@ -125,6 +126,7 @@ Quellen: [src/storage/accountStorageManager.ts](/src/storage/accountStorageManag
 
 - Die lokale Datenbank ist nicht verschlüsselt.
 - Auf dem Web liegen Tokens und Admin-Schlüssel im `localStorage`; jedes Skript auf derselben Origin kann sie lesen (ADR-003).
+- Die Web-App-Shell wird erst nach einem erfolgreichen Online-Aufruf zwischengespeichert und benötigt HTTPS (oder localhost). Der Service Worker speichert keine Accountdaten. Im Web-Memory-Fallback gehen Sitzungen und Chatdaten beim Neuladen weiterhin verloren.
 - Mehrere Browser-Tabs haben keine durchgehende Lock-/Race-Vermeidung für Session- und Storage-Zugriffe.
 - Kein Push.
 - Keine Ende-zu-Ende-Verschlüsselung.
@@ -174,3 +176,4 @@ Quellen: [src/storage/accountStorageManager.ts](/src/storage/accountStorageManag
 | O-45 | Fremder Chat bleibt unsichtbar | Mit einem Chat ohne Header (andere Gruppe, Chat 0) anmelden und einen Sync-Takt abwarten | Der Chat erscheint weder in der Liste noch in Suche, Öffentlich oder Einladungen; es gibt keine Anfragen für ihn |  |  |  |
 | O-46 | Klartext im strikten Chat | Mit curl eine Klartext-Zeile in einen strikten Chat posten | Die Zeile erscheint nicht in der App; nichts ist beschädigt |  |  |  |
 | O-47 | Lernraum | Einen Lernraum anlegen | Er erscheint in der Lernraum-Liste (Art `study-room`) und nicht ohne Weiteres wie ein normaler Chat benannt |  |  |  |
+| O-48 | Web-App nach erstem Aufruf offline öffnen | `npm run export:web` ausführen, Export über HTTPS oder localhost bereitstellen, App einmal online öffnen und anschließend Verbindung trennen und neu laden | App-Shell und Navigation laden aus dem Service-Worker-Cache; Accountdaten bleiben nur verfügbar, wenn der Browser-Storage sie persistent gespeichert hat |  |  |  |

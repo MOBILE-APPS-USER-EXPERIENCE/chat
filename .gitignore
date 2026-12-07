@@ -46,7 +46,8 @@ example
 /ios
 /android
 
-scripts/
+scripts/*
+!scripts/generate-web-offline.mjs
 copy.sh
 *flatten.sh
 flatten.sh
