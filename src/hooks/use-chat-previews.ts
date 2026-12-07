@@ -11,7 +11,8 @@ const STORAGE_RETRY_MS = 200;
  * Chat-list data of the account: the stored projection state of every chat (ADR-007 section 7).
  *
  * A chat is never projected here. The projection service writes the state row
- * (`chat_projection`) after every rebuild, so the list reads `last_*` and `display_name` from it.
+ * (`chat_projection`) after every rebuild, so the list reads its preview, display name and
+ * account-specific unread count from that row.
  * A chat without a state row, or with a row written by an older `PROJECTION_VERSION`, has no
  * preview yet (`null`): the list falls back to `firstSeenAt` and "Noch keine Nachrichten".
  */
@@ -55,6 +56,7 @@ export function useChatPreviews(): {
                   text: state.lastText ?? "",
                   author: state.lastAuthor ?? "",
                   time: state.lastTime,
+                  unreadCount: state.unreadCount,
                   displayName: state.displayName,
                 };
           }

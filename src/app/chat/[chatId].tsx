@@ -31,6 +31,7 @@ import { useProfileImages } from "@/hooks/use-profile-images";
 import { useProfiles } from "@/hooks/use-profiles";
 import { PendingOutboxError } from "@/messaging/errors";
 import { isPrivateChat, setForwardSource } from "@/messaging/forward-message";
+import { lastVisibleMessage } from "@/messaging/strictChat";
 import { chatWriter, syncRuntime } from "@/messaging/runtime";
 import { useSession } from "@/session/useSession";
 import { chatAccess } from "@/utils/chat-access";
@@ -64,6 +65,10 @@ import {
   tagDisplays,
 } from "@/utils/strict-timeline";
 import { parseCourseChatName } from "@/utils/course-chat-name";
+import {
+  firstUnreadMessageServerId,
+  READ_MARKER_DEBOUNCE_MS,
+} from "@/utils/read-marker";
 import {
   questionSummaries,
   type QuestionSummary,
@@ -164,10 +169,16 @@ function ChatContent({
   const inputRef = useRef<TamaguiElement>(null);
   const [selection, setSelection] = useState<MessageSelection>();
   const [restoredSelection, setRestoredSelection] = useState<MessageSelection>();
-  const [error, setError] = useState<string>();
   const [inputHeight, setInputHeight] = useState(44);
   const [discardClientMessageId, setDiscardClientMessageId] = useState<string | null>(null);
   const [reactionError, setReactionError] = useState<string>();
+  const [error, setError] = useState<string>();
+  const readMarkerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasLoadedProjection = useRef(false);
+  const hasCapturedUnreadBoundary = useRef(false);
+  const previousLatestMessageId = useRef<string | null>(null);
+  const [unreadBoundaryServerId, setUnreadBoundaryServerId] = useState<number | null>(null);
+  const [requestedReadTarget, setRequestedReadTarget] = useState<string | null>(null);
   const [quote, setQuote] = useState<ReplyDraft | null>(null);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [editingTarget, setEditingTarget] = useState<TagTarget | null>(null);
@@ -204,6 +215,109 @@ function ChatContent({
   const { profiles } = useProfiles();
   const { members } = useChatMembers(chatId);
   const insets = useSafeAreaInsets();
+  const ownerUserid = chat?.ownerUserid ?? null;
+  const currentMemberIds = useMemo(() => {
+    if (timeline.loading || timeline.error) return [];
+    const ids = new Set<string>();
+    if (ownerUserid) ids.add(ownerUserid.toLowerCase());
+    for (const member of timeline.members) {
+      if (member.role === "owner" || member.role === "member") {
+        ids.add(member.userid.toLowerCase());
+      }
+    }
+    return [...ids];
+  }, [ownerUserid, timeline.error, timeline.loading, timeline.members]);
+
+  useEffect(() => {
+    if (
+      hasCapturedUnreadBoundary.current ||
+      chat === null ||
+      isReadOnly ||
+      timeline.loading ||
+      timeline.error ||
+      timeline.projection === null
+    ) return;
+    hasCapturedUnreadBoundary.current = true;
+    setUnreadBoundaryServerId(
+      firstUnreadMessageServerId(timeline.projection, currentUserId),
+    );
+  }, [
+    chat,
+    currentUserId,
+    isReadOnly,
+    timeline.error,
+    timeline.loading,
+    timeline.projection,
+  ]);
+
+  const sendReadMarker = useCallback((target: string) => {
+    if (requestedReadTarget === target) return;
+    setRequestedReadTarget(target);
+    void chatWriter.markRead(chatId, target).catch((caughtError: unknown) => {
+      setRequestedReadTarget((current) => current === target ? null : current);
+      setError(describeSendError(caughtError));
+    });
+  }, [chatId, requestedReadTarget]);
+
+  useEffect(() => {
+    if (chat === null || isReadOnly) {
+      if (readMarkerTimer.current !== null) clearTimeout(readMarkerTimer.current);
+      readMarkerTimer.current = null;
+      return;
+    }
+    if (timeline.loading || timeline.error || timeline.projection === null) return;
+
+    const firstProjection = !hasLoadedProjection.current;
+    hasLoadedProjection.current = true;
+    const latest = lastVisibleMessage(timeline.projection);
+    const latestEventId = latest === null ? null : latest.eventId;
+    const latestChanged = latestEventId !== previousLatestMessageId.current;
+    previousLatestMessageId.current = latestEventId;
+
+    if (latest === null || latestEventId === null) {
+      if (readMarkerTimer.current !== null) clearTimeout(readMarkerTimer.current);
+      readMarkerTimer.current = null;
+      return;
+    }
+
+    const selfReadThrough = timeline.projection.readMarkers[currentUserId.toLowerCase()] ?? 0;
+    if (selfReadThrough >= latest.serverId) {
+      if (readMarkerTimer.current !== null) clearTimeout(readMarkerTimer.current);
+      readMarkerTimer.current = null;
+      return;
+    }
+
+    if (firstProjection) {
+      if (readMarkerTimer.current !== null) clearTimeout(readMarkerTimer.current);
+      readMarkerTimer.current = null;
+      sendReadMarker(latestEventId);
+      return;
+    }
+
+    if (latestChanged || (
+      readMarkerTimer.current === null &&
+      requestedReadTarget !== latestEventId
+    )) {
+      if (readMarkerTimer.current !== null) clearTimeout(readMarkerTimer.current);
+      readMarkerTimer.current = setTimeout(() => {
+        readMarkerTimer.current = null;
+        sendReadMarker(latestEventId);
+      }, READ_MARKER_DEBOUNCE_MS);
+    }
+  }, [
+    chat,
+    currentUserId,
+    isReadOnly,
+    requestedReadTarget,
+    sendReadMarker,
+    timeline.error,
+    timeline.loading,
+    timeline.projection,
+  ]);
+
+  useEffect(() => () => {
+    if (readMarkerTimer.current !== null) clearTimeout(readMarkerTimer.current);
+  }, []);
 
   const header = chat === null ? null : chatHeader(chat);
   const strictTags = useMemo(
@@ -586,6 +700,7 @@ function ChatContent({
             ) : (
               <StrictTimeline
                 projection={timeline.projection}
+                unreadBoundaryServerId={unreadBoundaryServerId}
                 times={timeline.times}
                 selfUserid={currentUserId}
                 profiles={profiles}
@@ -595,6 +710,7 @@ function ChatContent({
                 pending={timeline.pending}
                 readOnly={isReadOnly}
                 ownerUserid={chat?.ownerUserid ?? null}
+                currentMemberIds={currentMemberIds}
                 canModerate={canModerate}
                 tagFilter={activeTag}
                 onReact={reactToMessage}

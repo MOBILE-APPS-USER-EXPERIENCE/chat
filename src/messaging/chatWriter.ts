@@ -149,6 +149,13 @@ export class ChatWriter {
     });
   }
 
+  /** Records that the signed-in user has read through the target message. */
+  async markRead(chatId: number, target: string): Promise<void> {
+    await this.requireWritable(chatId);
+    assertEventTarget(target);
+    await this.deps.sendEvent(chatId, { type: "read", payload: { target } });
+  }
+
   /** ADR-009: marks or unmarks an own message as a question. */
   async setQuestion(chatId: number, target: string, active: boolean): Promise<void> {
     await this.requireWritable(chatId);

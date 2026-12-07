@@ -103,6 +103,22 @@ describe("projectChat event identity and references", () => {
     expect(result.reactions[repeated]).toEqual({ "⭐": [owner] });
   });
 
+  test("read events advance the reader's cursor; messages and reactions also imply a read", () => {
+    const rows = [
+      row(1, owner, message("owner-message", "sent")),
+      row(2, member, message("member-message", "received")),
+      row(3, owner, wire(3, "read", { target: "member-message" })),
+      row(4, member, wire(4, "reaction", { target: "owner-message", emoji: "👍", active: true })),
+      row(5, outsider, message("outsider-message", "not a member")),
+      row(6, outsider, wire(6, "read", { target: "member-message" })),
+    ];
+
+    const result = projectChat(input(rows));
+
+    expect(result.readMarkers).toEqual({ owner: 2, member: 4 });
+    expect(result.counters.rejected).toBe(1);
+  });
+
   test("a reference to a later message is rejected", () => {
     const result = projectChat(input([
       row(1, owner, wire(1, "edit", { target: "event-00000002", text: "edit" })),

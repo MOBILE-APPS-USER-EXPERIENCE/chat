@@ -124,6 +124,8 @@ export type ChatProjectionRow = {
   version: number;
   /** Highest projected server message id. */
   upToId: number;
+  /** Visible, incoming messages after this account's read position. */
+  unreadCount: number;
   /** Stable key of the member list the projection was built from. */
   membersKey: string;
   displayName: string | null;

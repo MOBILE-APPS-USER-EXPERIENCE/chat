@@ -21,6 +21,7 @@ function projection(patch: Partial<ProjectChatResult>): ProjectChatResult {
     displayName: "[Lernraum] AlgoDat · Blatt 3",
     timeline: [],
     reactions: {},
+    readMarkers: {},
     tags: {},
     questions: [],
     votes: {},

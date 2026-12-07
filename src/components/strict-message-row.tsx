@@ -1,7 +1,7 @@
 import { memo, useCallback } from "react";
 import { Button, Text, XStack, YStack } from "tamagui";
 
-import { ClockFading, CloudUpload, OctagonX } from "@/components/icons";
+import { Check, ClockFading, CloudUpload, OctagonX } from "@/components/icons";
 import MessageMarkdown from "@/components/message-markdown";
 import MessageOptionsButton from "@/components/message-options-button";
 import { reactionLabel } from "@/components/message-reaction-picker";
@@ -132,6 +132,7 @@ const StrictMessageRow = memo(function StrictMessageRow({
   isGroupStart,
   isNewest,
   highlighted,
+  readByAll,
   pending,
   readOnly,
   canEdit,
@@ -157,6 +158,7 @@ const StrictMessageRow = memo(function StrictMessageRow({
   isGroupStart: boolean;
   isNewest: boolean;
   highlighted: boolean;
+  readByAll: boolean;
   pending: PendingEvent | undefined;
   /** True when the chat is left or gone: no menu, no swipe, no reaction toggle. */
   readOnly: boolean;
@@ -213,10 +215,12 @@ const StrictMessageRow = memo(function StrictMessageRow({
         <Text fontSize={11} color="textSecondary">{`↪ Weitergeleitet von ${forward.author}`}</Text>
       )}
     >
-      {isGroupStart && !isOwn && (
-        <Text fontWeight="600" color="text">{author}{unverified}</Text>
-      )}
-      {question && <Text color="accent" fontSize={11} fontWeight="700">Frage</Text>}
+      <XStack gap={Spacing.two} items="baseline" justify="flex-start">
+        {isGroupStart && !isOwn && (
+          <Text fontWeight="600" color="text">{author}{unverified}</Text>
+        )}
+        {question && <Text color="accent" fontSize={11} fontWeight="700">{isOwn ? "Meine Frage" : "fragt:"}</Text>}
+      </XStack>
       {item.replyTo !== null && item.replyTo !== undefined && (
         <YStack
           backgroundColor="backgroundSecondary"
@@ -274,11 +278,11 @@ const StrictMessageRow = memo(function StrictMessageRow({
           ))}
         </XStack>
       )}
-      {question && (
-        <QuestionVoteButton votes={question.votes} active={question.votedBySelf}
-          onPress={question.isOwn || readOnly || !onToggleVote ? undefined : () => onToggleVote(question)} />
-      )}
       <XStack gap={Spacing.two} items="center" justify="space-between" mr={-Spacing.two}>
+        {question && (
+          <QuestionVoteButton votes={question.votes} active={question.votedBySelf}
+            onPress={question.isOwn || readOnly || !onToggleVote ? undefined : () => onToggleVote(question)} />
+        )}
         {!readOnly && (
           <MessageOptionsButton
             messageId={item.serverId}
@@ -296,9 +300,19 @@ const StrictMessageRow = memo(function StrictMessageRow({
           />
         )}
         {outbox === undefined ? (
-          <Text color="textSecondary" fontSize={11} self="flex-end">
-            {formatClock(time)}
-          </Text>
+
+          <XStack gap={Spacing.two} items="center" justify="flex-end">
+            <Text color="textSecondary" fontSize={11} self="flex-end">
+              {formatClock(time)}
+            </Text>
+            {isOwn && (
+              <Check
+                color={readByAll ? "accent" : "textSecondary"}
+                size={12}
+                aria-label={readByAll ? "Gelesen" : "Gesendet"}
+              />
+            )}
+          </XStack>
         ) : (
           <PendingStatus pending={outbox} />
         )}

@@ -7,6 +7,7 @@ function copyProjection(row: ChatProjectionRow): ChatProjectionRow {
     chatId: row.chatId,
     version: row.version,
     upToId: row.upToId,
+    unreadCount: row.unreadCount,
     membersKey: row.membersKey,
     displayName: row.displayName,
     lastVisibleId: row.lastVisibleId,

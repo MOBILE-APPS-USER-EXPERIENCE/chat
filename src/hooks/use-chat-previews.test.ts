@@ -79,6 +79,7 @@ function stateRow(chatId: number, overrides: Partial<ChatProjectionRow> = {}): C
     chatId,
     version: PROJECTION_VERSION,
     upToId: 5,
+    unreadCount: 3,
     membersKey: "[]",
     displayName: "Projizierter Name",
     lastVisibleId: 5,
@@ -141,6 +142,7 @@ describe("useChatPreviews", () => {
       author: "user2",
       time: 1234,
       displayName: "Projizierter Name",
+      unreadCount: 3,
     });
     expect(view.latest()?.loading).toBe(false);
     view.unmount();

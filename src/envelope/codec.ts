@@ -41,7 +41,7 @@ function validText(value: unknown, allowBlank: boolean): value is string {
 
 function isKnownType(type: string): type is KnownEventType {
   return type === "message" || type === "edit" || type === "delete" || type === "reaction" ||
-    type === "tag" || type === "question" || type === "vote" || type === "joined" ||
+    type === "read" || type === "tag" || type === "question" || type === "vote" || type === "joined" ||
     type === "left" || type === "chat.rename" || type === "preference.set";
 }
 
@@ -79,6 +79,12 @@ function validReactionPayload(payload: Record<string, unknown>): KnownEnvelopeEv
     payload.emoji.length <= 16 &&
     typeof payload.active === "boolean"
     ? { id: "", type: "reaction", payload: { target: payload.target, emoji: payload.emoji, active: payload.active } }
+    : null;
+}
+
+function validReadPayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  return validReference(payload.target)
+    ? { id: "", type: "read", payload: { target: payload.target } }
     : null;
 }
 
@@ -137,6 +143,7 @@ function validPayload(type: KnownEventType, payload: Record<string, unknown>): K
     case "edit": return validEditPayload(payload);
     case "delete": return validDeletePayload(payload);
     case "reaction": return validReactionPayload(payload);
+    case "read": return validReadPayload(payload);
     case "question":
     case "vote": return validTogglePayload(type, payload);
     case "tag": return validTagPayload(payload);

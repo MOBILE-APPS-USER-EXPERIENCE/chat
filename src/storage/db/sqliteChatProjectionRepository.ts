@@ -36,6 +36,7 @@ export class SqliteChatProjectionRepository implements ChatProjectionRepository 
           chatId: row.chatId,
           version: row.version,
           upToId: row.upToId,
+          unreadCount: row.unreadCount,
           membersKey: row.membersKey,
           displayName: row.displayName,
           lastVisibleId: row.lastVisibleId,
@@ -49,6 +50,7 @@ export class SqliteChatProjectionRepository implements ChatProjectionRepository 
           set: {
             version: row.version,
             upToId: row.upToId,
+            unreadCount: row.unreadCount,
             membersKey: row.membersKey,
             displayName: row.displayName,
             lastVisibleId: row.lastVisibleId,

@@ -64,6 +64,20 @@
       }
     },
     {
+      "name": "read marker",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwOCIsInR5cGUiOiJyZWFkIiwicGF5bG9hZCI6eyJ0YXJnZXQiOiIwYjZlMWMwZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEifX0",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000008",
+          "type": "read",
+          "payload": {
+            "target": "0b6e1c0e-0000-4000-8000-000000000001"
+          }
+        }
+      }
+    },
+    {
       "name": "tag",
       "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNSIsInR5cGUiOiJ0YWciLCJwYXlsb2FkIjp7InRhcmdldCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsInRhZyI6IlByb2pla3QgQSIsImFjdGl2ZSI6dHJ1ZX19",
       "expect": {

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { FlatList } from "react-native";
-import { Button, Spinner, Text, YStack } from "tamagui";
+import { Button, Separator, Spinner, Text, XStack, YStack } from "tamagui";
 
 import StrictMessageRow from "@/components/strict-message-row";
 import { Spacing } from "@/config/layout";
@@ -8,6 +8,7 @@ import type { ProjectChatResult, TimelineItem } from "@/envelope";
 import type { PendingEvent } from "@/messaging/strictChat";
 import type { ProfileRow } from "@/storage/types";
 import { canDeleteStrictItem, canEditStrictItem } from "@/utils/message-actions";
+import { isReadByAll } from "@/utils/read-marker";
 import {
   buildStrictEntries,
   filterTimelineByTag,
@@ -45,8 +46,19 @@ function MutedLine({ text }: Readonly<{ text: string }>) {
   );
 }
 
+function UnreadDivider() {
+  return (
+    <XStack w="100%" px={Spacing.three} my={Spacing.two} gap={Spacing.two} items="center">
+      <Separator flex={1} borderColor="accent" />
+      <Text fontSize={12} color="accent" fontWeight="600">Neue Nachrichten</Text>
+      <Separator flex={1} borderColor="accent" />
+    </XStack>
+  );
+}
+
 export default function StrictTimeline({
   projection,
+  unreadBoundaryServerId,
   times,
   selfUserid,
   profiles,
@@ -56,6 +68,7 @@ export default function StrictTimeline({
   pending,
   readOnly,
   ownerUserid,
+  currentMemberIds,
   canModerate,
   tagFilter,
   onReact,
@@ -69,6 +82,8 @@ export default function StrictTimeline({
   onForward,
 }: Readonly<{
   projection: ProjectChatResult | null;
+  /** First unread message captured when this chat screen was opened. */
+  unreadBoundaryServerId: number | null;
   times: Readonly<Record<number, number>>;
   selfUserid: string;
   profiles: readonly ProfileRow[];
@@ -81,6 +96,8 @@ export default function StrictTimeline({
   readOnly: boolean;
   /** The owner of the chat, for the moderation delete rule. */
   ownerUserid: string | null;
+  /** Current owners and members, excluding invitees. */
+  currentMemberIds: readonly string[];
   /** True when the signed-in user owns a moderated chat and may delete foreign messages. */
   canModerate: boolean;
   /** Active tag filter of the chat, or null for "Alle Nachrichten". */
@@ -107,8 +124,12 @@ export default function StrictTimeline({
   const entries = useMemo(
     () => (projection === null
       ? []
-      : buildStrictEntries(filterTimelineByTag(projection, tagFilter), times)),
-    [projection, times, tagFilter],
+      : buildStrictEntries(
+        filterTimelineByTag(projection, tagFilter),
+        times,
+        unreadBoundaryServerId,
+      )),
+    [projection, times, tagFilter, unreadBoundaryServerId],
   );
 
   if (loading) {
@@ -161,6 +182,7 @@ export default function StrictTimeline({
 
   const renderItem = ({ item, index }: { item: StrictEntry; index: number }) => {
     if (item.kind === "day") return <SystemLine text={item.text} />;
+    if (item.kind === "unread") return <UnreadDivider />;
 
     const older = entries[index + 1];
     const isNewest = index === 0;
@@ -191,6 +213,7 @@ export default function StrictTimeline({
               isGroupStart
               isNewest={false}
               highlighted={outsiderItem.serverId === highlightedId}
+              readByAll={false}
               pending={pending[outsiderItem.serverId]}
               readOnly={readOnly}
               canEdit={editAllowed(outsiderItem)}
@@ -240,6 +263,7 @@ export default function StrictTimeline({
         isGroupStart={isGroupStart}
         isNewest={isNewest}
         highlighted={timelineItem.serverId === highlightedId}
+        readByAll={isReadByAll(projection.readMarkers, timelineItem.serverId, currentMemberIds)}
         pending={pending[timelineItem.serverId]}
         readOnly={readOnly}
         canEdit={editAllowed(timelineItem)}

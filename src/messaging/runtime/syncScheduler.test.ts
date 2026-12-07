@@ -1285,6 +1285,7 @@ describe("SyncScheduler", () => {
         chatId: 1,
         version: PROJECTION_VERSION - 1,
         upToId: 5,
+        unreadCount: 0,
         membersKey: JSON.stringify([[SELF_USERID, "owner"]]),
         displayName: "Strict",
         lastVisibleId: 3,

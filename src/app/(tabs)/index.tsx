@@ -77,6 +77,7 @@ function ChatListItem({
   const accessLabel =
     access === "removed" ? "Nicht mehr Mitglied" : access === "deleted" ? "Gelöscht" : null;
   const time = chatActivityTime(chat, preview ?? null);
+  const unreadCount = chat.joined ? preview?.unreadCount ?? 0 : 0;
   const previewLine = strictPreview(preview ?? null, selfUserid, chat.directchat, profiles);
   return (
     <ChatRowActions
@@ -86,9 +87,26 @@ function ChatListItem({
       onOpenChange={onOpenChange}
       membership={membership}
       meta={
-        <Text color="textSecondary" fontSize={font(12)}>
-          {formatChatListTime(time, nowMs)}
-        </Text>
+        <XStack gap={Spacing.two} items="center">
+          <Text color="textSecondary" fontSize={font(12)}>
+            {formatChatListTime(time, nowMs)}
+          </Text>
+          {unreadCount > 0 && (
+            <YStack
+              backgroundColor="accent"
+              rounded={Spacing.two}
+              px={Spacing.two}
+              py={Spacing.one}
+              items="center"
+              justify="center"
+              aria-label={`${unreadCount} ungelesene Nachrichten`}
+            >
+              <Text color="accentContrast" fontSize={font(12)} fontWeight="600">
+                {unreadCount}
+              </Text>
+            </YStack>
+          )}
+        </XStack>
       }
     >
       <Button

@@ -4,7 +4,7 @@ import { formatClock } from "./format-date-times";
 import { forwardDisplayText } from "./forward-text";
 
 /**
- * The chat-list preview of a chat, derived from the stored projection state row (ADR-007
+ * The chat-list summary of a chat, derived from the stored projection state row (ADR-007
  * section 7). `displayName` is the projected name (a `chat.rename` event changes it without
  * changing the server-side name) and is null when the state row has none.
  */
@@ -12,6 +12,7 @@ export type StrictChatPreview = {
   text: string;
   author: string;
   time: number;
+  unreadCount: number;
   displayName?: string | null;
 };
 

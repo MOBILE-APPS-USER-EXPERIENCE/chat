@@ -62,6 +62,26 @@ describe("buildStrictEntries", () => {
     expect(entries.filter((entry) => entry.kind === "outsider")).toHaveLength(2);
     expect(entries[0].time).toBe(0);
   });
+
+  test("places the unread divider before the first unread message in display order", () => {
+    const entries = buildStrictEntries(
+      [item(1), item(2), item(3)],
+      { 1: day(6), 2: day(6), 3: day(6) },
+      2,
+    );
+    expect([...entries].reverse().map((entry) =>
+      entry.kind === "item"
+        ? `message-${entry.item.serverId}`
+        : entry.kind === "unread"
+          ? `unread-${entry.serverId}`
+          : entry.kind,
+    )).toEqual(["day", "message-1", "unread-2", "message-2", "message-3"]);
+  });
+
+  test("omits the unread divider if its message is not in the displayed timeline", () => {
+    const entries = buildStrictEntries([item(1)], { 1: day(6) }, 2);
+    expect(entries.some((entry) => entry.kind === "unread")).toBe(false);
+  });
 });
 
 describe("strictEntryKey", () => {

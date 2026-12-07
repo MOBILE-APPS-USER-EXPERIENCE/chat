@@ -5,13 +5,14 @@ import type {
   ProjectedReactionInput,
   ProjectedTagInput,
 } from "../storage/types";
+import { unreadMessageCount } from "../utils/read-marker";
 import { lastVisibleMessage, toProjectionInput } from "./strictChat";
 
 /**
  * Bumped whenever the projection output changes shape. A stored state row with a different
  * version is treated as stale, so the chat is rebuilt with the new code.
  */
-export const PROJECTION_VERSION = 2;
+export const PROJECTION_VERSION = 3;
 
 /** Maximum length of the stored preview text, in UTF-16 units. */
 const MAX_LAST_TEXT = 200;
@@ -23,6 +24,8 @@ export type ProjectionDeps = {
     AccountStorage,
     "chats" | "messages" | "messageTags" | "messageReactions" | "chatProjections"
   >;
+  /** The per-account read position used to build the chat-list unread count. */
+  selfUserid: string;
   /** Injected clock; this service never calls `Date.now()` itself. */
   now: () => number;
   /** False once the account this service belongs to is no longer the active one. */
@@ -104,7 +107,7 @@ export class ProjectionService {
     if (!this.alive()) return "aborted";
 
     const projection = projectChat(
-      toProjectionInput({ chat, members, rows, selfUserid: null }),
+      toProjectionInput({ chat, members, rows, selfUserid: this.deps.selfUserid }),
     );
 
     const tagRows: ProjectedTagInput[] = [];
@@ -130,6 +133,7 @@ export class ProjectionService {
       chatId,
       version: PROJECTION_VERSION,
       upToId: rows.reduce((max, row) => (row.id > max ? row.id : max), 0),
+      unreadCount: unreadMessageCount(projection, this.deps.selfUserid),
       membersKey: membersKeyOf(members),
       displayName: projection.displayName,
       lastVisibleId: last?.serverId ?? null,

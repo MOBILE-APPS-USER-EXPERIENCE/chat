@@ -99,6 +99,7 @@ describe('account database migrations', () => {
         expect(columnsOf(sqlite, 'message_reactions').map((column) => column.name)).toEqual([
             'chat_id', 'target', 'userid', 'emoji', 'updated_at',
         ]);
+        expect(columnsOf(sqlite, 'chat_projection').map((column) => column.name)).toContain('unread_count');
 
         expect(pkColumns('account_settings')).toEqual(['key']);
         expect(pkColumns('chat_settings')).toEqual(['chat_id', 'key']);
@@ -106,6 +107,9 @@ describe('account database migrations', () => {
         expect(pkColumns('message_reactions')).toEqual([
             'chat_id', 'target', 'userid', 'emoji',
         ]);
+        expect(
+            columnsOf(sqlite, 'chat_projection').find((column) => column.name === 'unread_count')?.notnull,
+        ).toBe(1);
 
         sqlite.close();
     });

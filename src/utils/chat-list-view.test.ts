@@ -35,14 +35,14 @@ const profile = (userid: string, nickname: string | null, fullname: string | nul
 
 describe("chat-list-view", () => {
   test("activity time is the preview time, else firstSeenAt", () => {
-    expect(chatActivityTime(chat(1, 300), { text: "x", author: "a", time: 100 })).toBe(100);
+    expect(chatActivityTime(chat(1, 300), { text: "x", author: "a", time: 100, unreadCount: 0 })).toBe(100);
     expect(chatActivityTime(chat(1, 300), null)).toBe(300);
     expect(chatActivityTime(chat(1, 300))).toBe(300);
   });
 
   test("sorts by activity, ties by higher id, and returns a copy", () => {
     const chats = [chat(1, 300), chat(2, 400), chat(3, 500)];
-    const previews = { 1: { text: "x", author: "a", time: 900 }, 2: null };
+    const previews = { 1: { text: "x", author: "a", time: 900, unreadCount: 0 }, 2: null };
     expect(sortChatsByActivity(chats, previews).map((row) => row.id)).toEqual([1, 3, 2]);
     const ties = [chat(4, 100), chat(7, 100)];
     const sorted = sortChatsByActivity(ties, {});
@@ -65,7 +65,7 @@ describe("chat-list-view", () => {
   });
 
   test("chatListName prefers the projected name except in direct chats", () => {
-    const preview = { text: "", author: "", time: 0, displayName: "Neuer Name" };
+    const preview = { text: "", author: "", time: 0, unreadCount: 0, displayName: "Neuer Name" };
     expect(chatListName(false, preview, "Chat 1")).toBe("Neuer Name");
     expect(chatListName(false, null, "Chat 1")).toBe("Chat 1");
     expect(chatListName(false, { ...preview, displayName: null }, "Chat 1")).toBe("Chat 1");
