@@ -1,7 +1,8 @@
 import { Button, Text, XStack } from "tamagui";
 
-import { ChevronLeft } from "@/components/icons";
-import { Spacing } from "@/config/layout";
+import { ArrowBigUp } from "@/components/icons";
+import { FontSize, Spacing } from "@/config/layout";
+import { useAppearance } from "@/hooks/use-appearance";
 
 /** Minimum touch target of 44 × 44 (accessibility guideline), built from the spacing scale. */
 const TOUCH_TARGET = Spacing.six + Spacing.one;
@@ -15,10 +16,12 @@ export default function QuestionVoteButton({
   active,
   onPress,
 }: Readonly<{ votes: number; active: boolean; onPress?: () => void }>) {
+  const { font } = useAppearance()
   const color = active ? "accent" : "textSecondary";
+  const voteLabel = votes === 1 ? "Stimme" : "Stimmen";
   const label = onPress
-    ? `Frage upvoten, aktuell ${votes} ${votes === 1 ? "Stimme" : "Stimmen"}`
-    : `Deine Frage, aktuell ${votes} ${votes === 1 ? "Stimme" : "Stimmen"}`;
+    ? `Frage upvoten, aktuell ${votes} ${voteLabel}`
+    : `Deine Frage, aktuell ${votes} ${voteLabel}`;
 
   return (
     <Button
@@ -27,16 +30,14 @@ export default function QuestionVoteButton({
       self="flex-start"
       minW={TOUCH_TARGET}
       minH={TOUCH_TARGET}
-      px={Spacing.two}
+      pl={0}
       disabled={!onPress}
       onPress={onPress}
       aria-label={label}
       aria-pressed={onPress ? active : undefined}
     >
       <XStack items="center" gap={Spacing.one} aria-hidden>
-        <XStack rotate="90deg">
-          <ChevronLeft color={color} size={14} />
-        </XStack>
+        <ArrowBigUp color={color} size={font(FontSize.large)} />
         <Text color={color} fontWeight={active ? "700" : "400"}>{votes}</Text>
       </XStack>
     </Button>

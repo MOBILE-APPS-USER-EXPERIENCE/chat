@@ -215,10 +215,12 @@ const StrictMessageRow = memo(function StrictMessageRow({
         <Text fontSize={11} color="textSecondary">{`↪ Weitergeleitet von ${forward.author}`}</Text>
       )}
     >
-      {isGroupStart && !isOwn && (
-        <Text fontWeight="600" color="text">{author}{unverified}</Text>
-      )}
-      {question && <Text color="accent" fontSize={11} fontWeight="700">Frage</Text>}
+      <XStack gap={Spacing.two} items="baseline" justify="flex-start">
+        {isGroupStart && !isOwn && (
+          <Text fontWeight="600" color="text">{author}{unverified}</Text>
+        )}
+        {question && <Text color="accent" fontSize={11} fontWeight="700">{isOwn ? "Meine Frage" : "fragt:"}</Text>}
+      </XStack>
       {item.replyTo !== null && item.replyTo !== undefined && (
         <YStack
           backgroundColor="backgroundSecondary"
@@ -276,11 +278,11 @@ const StrictMessageRow = memo(function StrictMessageRow({
           ))}
         </XStack>
       )}
-      {question && (
-        <QuestionVoteButton votes={question.votes} active={question.votedBySelf}
-          onPress={question.isOwn || readOnly || !onToggleVote ? undefined : () => onToggleVote(question)} />
-      )}
       <XStack gap={Spacing.two} items="center" justify="space-between" mr={-Spacing.two}>
+        {question && (
+          <QuestionVoteButton votes={question.votes} active={question.votedBySelf}
+            onPress={question.isOwn || readOnly || !onToggleVote ? undefined : () => onToggleVote(question)} />
+        )}
         {!readOnly && (
           <MessageOptionsButton
             messageId={item.serverId}
