@@ -1,5 +1,9 @@
 import type { TimelineItem } from "../envelope";
-import { isReadByAll, unreadMessageCount } from "./read-marker";
+import {
+  firstUnreadMessageServerId,
+  isReadByAll,
+  unreadMessageCount,
+} from "./read-marker";
 
 describe("isReadByAll", () => {
   test("requires a marker at or beyond the message from every current member", () => {
@@ -39,6 +43,39 @@ describe("unreadMessageCount", () => {
       readMarkers: {},
       timeline: [message({ serverId: 2 }), message({ serverId: 3 })],
     }, "owner")).toBe(2);
+  });
+});
+
+describe("firstUnreadMessageServerId", () => {
+  const message = (patch: Partial<TimelineItem> = {}): TimelineItem => ({
+    serverId: 1,
+    kind: "message",
+    author: "member",
+    eventId: "event-0001",
+    participation: "verified",
+    text: "hello",
+    ...patch,
+  });
+
+  test("returns the earliest visible incoming message after the read position", () => {
+    expect(firstUnreadMessageServerId({
+      readMarkers: { owner: 5 },
+      timeline: [
+        message({ serverId: 8 }),
+        message({ serverId: 6 }),
+        message({ serverId: 7, deleted: true }),
+        message({ serverId: 9, author: "OWNER" }),
+        message({ serverId: 10, participation: "outsider" }),
+        message({ serverId: 11, kind: "system" }),
+      ],
+    }, "Owner")).toBe(6);
+  });
+
+  test("returns null when the timeline has no unread incoming messages", () => {
+    expect(firstUnreadMessageServerId({
+      readMarkers: { owner: 5 },
+      timeline: [message({ serverId: 5 }), message({ serverId: 6, author: "owner" })],
+    }, "owner")).toBeNull();
   });
 });
 

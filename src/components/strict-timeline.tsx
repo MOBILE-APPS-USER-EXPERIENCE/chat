@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { FlatList } from "react-native";
-import { Button, Spinner, Text, YStack } from "tamagui";
+import { Button, Separator, Spinner, Text, XStack, YStack } from "tamagui";
 
 import StrictMessageRow from "@/components/strict-message-row";
 import { Spacing } from "@/config/layout";
@@ -46,8 +46,19 @@ function MutedLine({ text }: Readonly<{ text: string }>) {
   );
 }
 
+function UnreadDivider() {
+  return (
+    <XStack w="100%" px={Spacing.three} my={Spacing.two} gap={Spacing.two} items="center">
+      <Separator flex={1} borderColor="accent" />
+      <Text fontSize={12} color="accent" fontWeight="600">Neue Nachrichten</Text>
+      <Separator flex={1} borderColor="accent" />
+    </XStack>
+  );
+}
+
 export default function StrictTimeline({
   projection,
+  unreadBoundaryServerId,
   times,
   selfUserid,
   profiles,
@@ -71,6 +82,8 @@ export default function StrictTimeline({
   onForward,
 }: Readonly<{
   projection: ProjectChatResult | null;
+  /** First unread message captured when this chat screen was opened. */
+  unreadBoundaryServerId: number | null;
   times: Readonly<Record<number, number>>;
   selfUserid: string;
   profiles: readonly ProfileRow[];
@@ -111,8 +124,12 @@ export default function StrictTimeline({
   const entries = useMemo(
     () => (projection === null
       ? []
-      : buildStrictEntries(filterTimelineByTag(projection, tagFilter), times)),
-    [projection, times, tagFilter],
+      : buildStrictEntries(
+        filterTimelineByTag(projection, tagFilter),
+        times,
+        unreadBoundaryServerId,
+      )),
+    [projection, times, tagFilter, unreadBoundaryServerId],
   );
 
   if (loading) {
@@ -165,6 +182,7 @@ export default function StrictTimeline({
 
   const renderItem = ({ item, index }: { item: StrictEntry; index: number }) => {
     if (item.kind === "day") return <SystemLine text={item.text} />;
+    if (item.kind === "unread") return <UnreadDivider />;
 
     const older = entries[index + 1];
     const isNewest = index === 0;

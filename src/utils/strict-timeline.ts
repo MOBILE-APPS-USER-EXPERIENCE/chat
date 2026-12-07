@@ -8,7 +8,8 @@ export type ReactionSummary = { emoji: string; count: number; mine: boolean };
 export type StrictEntry =
   | { kind: "item"; item: TimelineItem; time: number }
   | { kind: "outsider"; group: OutsiderGroup; items: TimelineItem[]; time: number }
-  | { kind: "day"; text: string; time: number };
+  | { kind: "day"; text: string; time: number }
+  | { kind: "unread"; serverId: number; time: number };
 
 /**
  * Turns the ascending projection timeline into the newest-first list the inverted FlatList needs.
@@ -18,6 +19,7 @@ export type StrictEntry =
 export function buildStrictEntries(
   timeline: readonly TimelineItem[],
   times: Readonly<Record<number, number>>,
+  unreadBoundaryServerId: number | null = null,
 ): StrictEntry[] {
   const collapsed: StrictEntry[] = [];
   for (const item of [...timeline].reverse()) {
@@ -43,6 +45,23 @@ export function buildStrictEntries(
       withSeparators.push({ kind: "day", text: new Date(entry.time).toLocaleDateString(), time: entry.time });
     }
   });
+
+  if (unreadBoundaryServerId !== null) {
+    // Entries are newest-first for the inverted list, so this renders before the boundary.
+    const boundaryIndex = withSeparators.findIndex((entry) =>
+      entry.kind === "item" &&
+      entry.item.kind === "message" &&
+      entry.item.serverId === unreadBoundaryServerId
+    );
+    const boundary = withSeparators[boundaryIndex];
+    if (boundary?.kind === "item") {
+      withSeparators.splice(boundaryIndex + 1, 0, {
+        kind: "unread",
+        serverId: unreadBoundaryServerId,
+        time: boundary.time,
+      });
+    }
+  }
   return withSeparators;
 }
 
@@ -53,6 +72,7 @@ export function buildStrictEntries(
  */
 export function strictEntryKey(entry: StrictEntry): string {
   if (entry.kind === "day") return `day-${entry.text}`;
+  if (entry.kind === "unread") return `unread-${entry.serverId}`;
   if (entry.kind === "outsider") return `o-${entry.group.id}`;
   const { item } = entry;
   return item.eventId === null

@@ -65,7 +65,10 @@ import {
   tagDisplays,
 } from "@/utils/strict-timeline";
 import { parseCourseChatName } from "@/utils/course-chat-name";
-import { READ_MARKER_DEBOUNCE_MS } from "@/utils/read-marker";
+import {
+  firstUnreadMessageServerId,
+  READ_MARKER_DEBOUNCE_MS,
+} from "@/utils/read-marker";
 import {
   questionSummaries,
   type QuestionSummary,
@@ -172,7 +175,9 @@ function ChatContent({
   const [error, setError] = useState<string>();
   const readMarkerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasLoadedProjection = useRef(false);
+  const hasCapturedUnreadBoundary = useRef(false);
   const previousLatestMessageId = useRef<string | null>(null);
+  const [unreadBoundaryServerId, setUnreadBoundaryServerId] = useState<number | null>(null);
   const [requestedReadTarget, setRequestedReadTarget] = useState<string | null>(null);
   const [quote, setQuote] = useState<ReplyDraft | null>(null);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -222,6 +227,28 @@ function ChatContent({
     }
     return [...ids];
   }, [ownerUserid, timeline.error, timeline.loading, timeline.members]);
+
+  useEffect(() => {
+    if (
+      hasCapturedUnreadBoundary.current ||
+      chat === null ||
+      isReadOnly ||
+      timeline.loading ||
+      timeline.error ||
+      timeline.projection === null
+    ) return;
+    hasCapturedUnreadBoundary.current = true;
+    setUnreadBoundaryServerId(
+      firstUnreadMessageServerId(timeline.projection, currentUserId),
+    );
+  }, [
+    chat,
+    currentUserId,
+    isReadOnly,
+    timeline.error,
+    timeline.loading,
+    timeline.projection,
+  ]);
 
   const sendReadMarker = useCallback((target: string) => {
     if (requestedReadTarget === target) return;
@@ -673,6 +700,7 @@ function ChatContent({
             ) : (
               <StrictTimeline
                 projection={timeline.projection}
+                unreadBoundaryServerId={unreadBoundaryServerId}
                 times={timeline.times}
                 selfUserid={currentUserId}
                 profiles={profiles}
