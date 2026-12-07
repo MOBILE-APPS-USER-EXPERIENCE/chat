@@ -3,7 +3,7 @@ import { useAccessTokenState } from '@/hooks/use-access-token-state';
 import { session } from '@/session';
 import type { AccessTokenState } from '@/session/ports';
 import { testServer } from '@/session/serverSettings';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, Spinner, Text, XStack, YStack } from 'tamagui';
 
 import ConfirmDialog from '../confirm-dialog';
@@ -57,6 +57,10 @@ export function AccessTokenField({ serverId, serverUrl, disabled, confirmRemoval
     const [confirmVisible, setConfirmVisible] = useState(false);
 
     const blocked = !!disabled || busy;
+    let saveButtonContent: ReactNode;
+    if (busy) saveButtonContent = <Spinner color="background" />;
+    else if (state === 'stored') saveButtonContent = 'Speichern';
+    else saveButtonContent = 'Ändern';
 
     async function handleSave() {
         if (blocked) return;
@@ -126,7 +130,7 @@ export function AccessTokenField({ serverId, serverUrl, disabled, confirmRemoval
                     disabled={blocked || token.trim() === ''}
                     onPress={() => void handleSave()}
                 >
-                    {busy ? <Spinner color="background" /> : 'Speichern'}
+                    {saveButtonContent}
                 </Button>
                 <Button
                     flex={1}
