@@ -17,6 +17,13 @@ describe("chat headers", () => {
     expect(parseChatHeader(buildChatName(header))).toEqual(header);
   });
 
+  test("system headers use their purpose as the display name and omit name on the wire", () => {
+    const header: ChatHeader = { kind: "system", moderation: false, purpose: "admin", name: "admin" };
+    const encoded = buildChatName(header);
+    expect(parseChatHeader(encoded)).toEqual(header);
+    expect(() => buildChatName({ kind: "system", moderation: false, name: "admin" })).toThrow();
+  });
+
   test.each(["A", "x".repeat(101), "  ", " A", "a\nb", "a\u0000b"])("rejects invalid name %j", (name) => {
     expect(() => buildChatName({ kind: "group", moderation: false, name })).toThrow();
   });
@@ -58,11 +65,14 @@ describe("chatHeaderOf", () => {
   });
 
   test("every other kind requires the directchat flag to be false", () => {
-    for (const kind of ["group", "personal", "system", "study-room"] as const) {
+    for (const kind of ["group", "personal", "study-room"] as const) {
       const name = buildChatName({ kind, moderation: false, name: "Name" });
       expect(chatHeaderOf({ id: 3, name, directchat: false })?.kind).toBe(kind);
       expect(chatHeaderOf({ id: 3, name, directchat: true })).toBeNull();
     }
+    const systemName = buildChatName({ kind: "system", moderation: false, purpose: "profiles", name: "profiles" });
+    expect(chatHeaderOf({ id: 3, name: systemName, directchat: false })?.kind).toBe("system");
+    expect(chatHeaderOf({ id: 3, name: systemName, directchat: true })).toBeNull();
   });
 
   test("a name without a header is not ours", () => {

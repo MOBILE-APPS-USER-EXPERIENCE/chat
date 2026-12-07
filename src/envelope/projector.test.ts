@@ -24,12 +24,18 @@ function message(id: string, text: string): string {
   return encodeEvent({ id, type: "message", payload: { text } });
 }
 
-function row(serverId: number, author: string, text: string | null): ProjectionRow {
-  return { serverId, author, text };
+function row(serverId: number, author: string, text: string | null, photoId?: string | null): ProjectionRow {
+  return photoId === undefined
+    ? { serverId, author, text }
+    : { serverId, author, text, photoId };
 }
 
 function headerName(patch: Partial<ChatHeader> = {}): string {
   return buildChatName({ kind: "group", moderation: false, name: "Study group", ...patch });
+}
+
+function systemHeaderName(purpose: "admin" | "profiles"): string {
+  return buildChatName({ kind: "system", moderation: false, purpose, name: purpose });
 }
 
 function input(rows: ProjectionRow[], overrides: Partial<ProjectChatInput> = {}): ProjectChatInput {
@@ -408,5 +414,67 @@ describe("projectChat membership, visibility, and metadata", () => {
     const before = structuredClone(source);
     expect(projectChat(source)).toEqual(projectChat(source));
     expect(source).toEqual(before);
+  });
+});
+
+describe("projectChat system events (ADR-013/014)", () => {
+  function withSystemPurpose(
+    rows: ProjectionRow[],
+    purpose: "admin" | "profiles",
+  ): ProjectChatInput {
+    return input(rows, { chat: { ...input(rows).chat, name: systemHeaderName(purpose) } });
+  }
+
+  test("admin owner is always admin; grants and revokes apply in order to equal admins", () => {
+    const result = projectChat(withSystemPurpose([
+      row(1, member, wire(1, "role.grant", { userid: "abcdit01" })),
+      row(2, owner, wire(2, "role.grant", { userid: "abcdit01" })),
+      row(3, "abcdit01", wire(3, "registry.set", { key: "support_url", value: "first" })),
+      row(4, "abcdit01", wire(4, "role.revoke", { userid: owner })),
+      row(5, owner, wire(5, "role.grant", { userid: "efghit02" })),
+      row(6, "abcdit01", wire(6, "role.revoke", { userid: "efghit02" })),
+      row(7, member, wire(7, "registry.set", { key: "support_url", value: "unauthorized" })),
+      row(8, owner, wire(8, "registry.set", { key: "support_url", value: "last" })),
+    ], "admin"));
+
+    expect(result.admins).toEqual(["abcdit01", owner]);
+    expect(result.settings).toEqual({ support_url: "last" });
+    expect(result.displayName).toBe("admin");
+    expect(result.counters.rejected).toBe(3);
+  });
+
+  test("admin and profile events are rejected outside their matching system purpose", () => {
+    const result = projectChat(withSystemPurpose([
+      row(1, owner, wire(1, "role.grant", { userid: "abcdit01" })),
+    ], "profiles"));
+    const otherResult = projectChat(withSystemPurpose([
+      row(1, owner, wire(1, "profile.set", { key: "status", value: "wrong chat" })),
+    ], "admin"));
+
+    expect(result.admins).toEqual([]);
+    expect(result.counters.rejected).toBe(1);
+    expect(otherResult.userMetadata).toEqual({});
+    expect(otherResult.counters.rejected).toBe(1);
+    const regularChat = projectChat(input([
+      row(1, owner, wire(1, "role.grant", { userid: "abcdit01" })),
+    ]));
+    expect(regularChat.counters.rejected).toBe(1);
+  });
+
+  test("profile fields are author-only and last-write-wins; avatars require membership and photo data", () => {
+    const result = projectChat(withSystemPurpose([
+      row(1, member, wire(1, "profile.set", { key: "status", value: "first" })),
+      row(2, member, wire(2, "profile.set", { key: "status", value: "latest" })),
+      row(3, member, wire(3, "profile.set", { key: "bio", value: "About me" })),
+      row(4, member, wire(4, "avatar"), "photo-1"),
+      row(5, outsider, wire(5, "avatar"), "photo-outsider"),
+      row(6, member, wire(6, "avatar")),
+      row(7, member, wire(7, "avatar", { remove: true })),
+    ], "profiles"));
+
+    expect(result.userMetadata).toEqual({
+      member: { status: "latest", bio: "About me", avatarPhotoId: null },
+    });
+    expect(result.counters.rejected).toBe(2);
   });
 });

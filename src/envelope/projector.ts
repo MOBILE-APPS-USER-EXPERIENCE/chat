@@ -52,6 +52,9 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       questions: [],
       votes: {},
       preferences: {},
+      admins: [],
+      settings: {},
+      userMetadata: {},
       counters,
     };
   }
@@ -59,6 +62,8 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
   const rows = [...input.rows].sort((left, right) => left.serverId - right.serverId);
   const owner = input.chat.ownerUserid?.toLowerCase() ?? null;
   const participants = new Set(input.participants.map((participant) => participant.toLowerCase()));
+  const admins = new Set<string>();
+  if (header.kind === "system" && header.purpose === "admin" && owner !== null) admins.add(owner);
 
   // Pass 1: classify every row. Plain rows are hidden and counted (ADR-011).
   const prepared: PreparedRow[] = [];
@@ -163,6 +168,8 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
   const questionsState = new Map<string, { active: boolean; message: MessageState; serverId: number }>();
   const votesState = new Map<string, Map<string, boolean>>();
   const preferences: Record<string, Record<string, unknown>> = {};
+  const settingsState = new Map<string, unknown>();
+  const userMetadataState = new Map<string, { status?: string; bio?: string; avatarPhotoId?: string | null }>();
   let latestOwnerName: string | null = null;
 
   // Pass 2: apply events in ascending order.
@@ -181,6 +188,48 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
 
     if (header.kind === "personal" && event.type !== "preference.set") {
       counters.rejected += 1;
+      continue;
+    }
+    if (event.type === "role.grant" || event.type === "role.revoke") {
+      if (header.kind !== "system" || header.purpose !== "admin" || !admins.has(author) ||
+        (event.type === "role.revoke" && event.payload.userid === owner)) {
+        counters.rejected += 1;
+        continue;
+      }
+      if (event.type === "role.grant") admins.add(event.payload.userid);
+      else admins.delete(event.payload.userid);
+      continue;
+    }
+    if (event.type === "registry.set") {
+      if (header.kind !== "system" || header.purpose !== "admin" || !admins.has(author)) {
+        counters.rejected += 1;
+        continue;
+      }
+      settingsState.set(event.payload.key, event.payload.value);
+      continue;
+    }
+    if (event.type === "profile.set") {
+      if (header.kind !== "system" || header.purpose !== "profiles") {
+        counters.rejected += 1;
+        continue;
+      }
+      const metadata = userMetadataState.get(author) ?? {};
+      metadata[event.payload.key] = event.payload.value;
+      userMetadataState.set(author, metadata);
+      continue;
+    }
+    if (event.type === "avatar") {
+      const isParticipant = author === owner || participants.has(author);
+      const removing = event.payload.remove === true;
+      if (header.kind !== "system" || header.purpose !== "profiles" || !isParticipant ||
+        (!removing && (typeof row.photoId !== "string" || row.photoId.length === 0))) {
+        counters.rejected += 1;
+        continue;
+      }
+      const metadata = userMetadataState.get(author) ?? {};
+      if (removing) metadata.avatarPhotoId = null;
+      else if (typeof row.photoId === "string") metadata.avatarPhotoId = row.photoId;
+      userMetadataState.set(author, metadata);
       continue;
     }
     if (event.type === "preference.set") {
@@ -378,6 +427,9 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
     questions,
     votes,
     preferences,
+    admins: [...admins].sort(),
+    settings: Object.fromEntries(settingsState),
+    userMetadata: Object.fromEntries(userMetadataState),
     counters,
   };
 }

@@ -99,6 +99,7 @@ export function toProjectionInput(input: {
       serverId: row.id,
       author: row.userid,
       text: row.text,
+      photoId: row.photoId,
     })),
     participants: input.members
       .filter((member) => member.role === "owner" || member.role === "member")
