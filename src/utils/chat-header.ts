@@ -17,3 +17,7 @@ export function chatTitle(chat: ChatLike): string {
 export function chatKind(chat: ChatLike): ChatKind | null {
     return chatHeaderOf(chat)?.kind ?? null;
 }
+
+export function isSystemChat(chat: ChatLike): boolean {
+    return chatHeaderOf(chat)?.kind === "system";
+}

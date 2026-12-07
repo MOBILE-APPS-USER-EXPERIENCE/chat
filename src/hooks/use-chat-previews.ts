@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { PROJECTION_VERSION } from "../messaging/projectionService";
 import { storageEvents, syncRuntime } from "../messaging/runtime";
 import type { StrictChatPreview } from "../utils/chat-list-view";
+import { selectUserVisibleChats } from "../utils/chat-lists";
 import { keepIfEqual } from "../utils/keep-if-equal";
 
 const STORAGE_RETRY_MS = 200;
@@ -44,7 +45,7 @@ export function useChatPreviews(): {
           if (cancelled || id !== requestId.current) return;
           const stateByChat = new Map(states.map((state) => [state.chatId, state]));
           const next: Record<number, StrictChatPreview | null> = {};
-          for (const chat of chats) {
+          for (const chat of selectUserVisibleChats(chats)) {
             const state = stateByChat.get(chat.id);
             next[chat.id] =
               state === undefined ||

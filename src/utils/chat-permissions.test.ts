@@ -1,5 +1,6 @@
 /** @jest-environment node */
 
+import { buildChatName } from "../envelope";
 import type { ChatRow, ProfileRow } from "../storage/types";
 import {
   canDeleteChat,
@@ -82,6 +83,18 @@ describe("showInChatList", () => {
 
   it("keeps a left chat out once I delete it", () => {
     expect(showInChatList(chat({ joined: false }), { left: { at: 5 }, hidden: { at: 6 } }, 1)).toBe(false);
+  });
+
+  it("never shows system chats in the chat list", () => {
+    const system = chat({
+      name: buildChatName({
+        kind: "system",
+        moderation: false,
+        purpose: "profiles",
+        name: "profiles",
+      }),
+    });
+    expect(showInChatList(system, none, 1)).toBe(false);
   });
 });
 

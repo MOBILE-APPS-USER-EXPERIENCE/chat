@@ -7,6 +7,7 @@ import {
   searchableChatName,
   selectBrowsableChats,
   selectInvitations,
+  selectUserVisibleChats,
 } from "./chat-lists";
 
 function chat(patch: Partial<ChatRow> = {}): ChatRow {
@@ -29,6 +30,16 @@ function chat(patch: Partial<ChatRow> = {}): ChatRow {
 }
 
 describe("chat list selectors", () => {
+  const systemChat = chat({
+    id: 9,
+    name: buildChatName({
+      kind: "system",
+      moderation: false,
+      purpose: "admin",
+      name: "admin",
+    }),
+  });
+
   it("selects only open, unjoined invitations", () => {
     expect(selectInvitations([
       chat({ role: "invited", joined: false }),
@@ -36,6 +47,21 @@ describe("chat list selectors", () => {
       chat({ id: 3, role: "invited", joined: false, missingSince: 10 }),
       chat({ id: 4, role: "member", joined: false }),
     ]).map((row) => row.id)).toEqual([1]);
+  });
+
+  it("excludes system chats from visible lists and name search", () => {
+    const invite = chat({ id: 10, role: "invited", joined: false });
+    const publicChat = chat({ id: 11, visibility: "public", joined: false });
+
+    expect(selectUserVisibleChats([systemChat, invite]).map((row) => row.id)).toEqual([10]);
+    expect(selectInvitations([systemChat, invite]).map((row) => row.id)).toEqual([10]);
+    expect(selectBrowsableChats([
+      systemChat,
+      publicChat,
+      chat({ ...systemChat, visibility: "public", joined: false }),
+    ]).map((row) => row.id)).toEqual([11]);
+    expect(filterChatsByName([systemChat], "")).toEqual([]);
+    expect(filterChatsByName([systemChat], "admin")).toEqual([]);
   });
 
   it("excludes joined, invited, direct, main and missing public chats", () => {
