@@ -97,6 +97,15 @@ vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
   steht oben im Chat, „Alle Fragen (n)“ zeigt alle. Das sind die Envelope-Events
   `question` und `vote` ([ADR-009](docs/adr/adr-009_study-room-questions.md)); sie sind
   **nicht fälschungssicher**, und andere Apps zeigen sie nicht an.
+- Startseite mit drei Kacheln über der Chatliste: **Vorlesung**, **Labor für die Module** und
+  **Prüfungsvorbereitung** (Lernräume). Bei Vorlesung und Labor wählt man Studiengang und Modul;
+  die Auswahl merkt sich die App pro Kachel (Kontoeinstellung `course_selection`). „Hauptchat
+  öffnen“ tritt dem einen Hauptchat des Moduls bei oder legt ihn an, wenn es noch keinen gibt.
+  Im Labor gibt es zusätzlich Laborgruppen, die man erstellen und denen man beitreten kann; der
+  Labor-Hauptchat verlinkt sie mit „Laborgruppen“. Alles ist nur eine Namenskonvention
+  (`[Vorlesung] SWB · AlgoDat`, `[Labor] SWB · AlgoDat · Gruppe A`,
+  [ADR-011](docs/adr/adr-011_course-chats.md)): Der Server prüft nichts, und legen zwei Personen
+  gleichzeitig einen Hauptchat an, gibt es zwei – die App nimmt dann den mit der niedrigeren ID.
 - Nachrichten weiterleiten (Menü → „Weiterleiten“): an einen oder mehrere eigene Chats,
   als neue Nachricht über die Outbox. Weitergeleitet wird der aktuelle Text; gelöschte
   Nachrichten nicht. Diese App zeigt „↪ Weitergeleitet von <Name>“ über einer etwas

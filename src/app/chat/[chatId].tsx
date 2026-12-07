@@ -34,7 +34,7 @@ import { chatWriter, syncRuntime } from "@/messaging/runtime";
 import { useSession } from "@/session/useSession";
 import { chatAccess } from "@/utils/chat-access";
 import { chatDisplayName, describeChatActionError } from "@/utils/chat-actions";
-import { chatHeader, chatKind } from "@/utils/chat-header";
+import { chatHeader, chatKind, chatTitle } from "@/utils/chat-header";
 import {
   formatMessageSelection,
   type MessageFormat,
@@ -62,7 +62,11 @@ import {
   strictTarget,
   tagDisplays,
 } from "@/utils/strict-timeline";
-import { questionSummaries, type QuestionSummary } from "@/utils/study-room-questions";
+import { parseCourseChatName } from "@/utils/course-chat-name";
+import {
+  questionSummaries,
+  type QuestionSummary,
+} from "@/utils/study-room-questions";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 /** Maximum length of one message text (envelope spec section 4). */
@@ -145,6 +149,9 @@ function ChatContent({
 
   // ADR-009: questions and upvotes only in study rooms (header kind, ADR-011).
   const isStudyRoom = chat !== null && chatKind(chat) === "study-room";
+  // ADR-011: the main lab chat of a module links to its lab groups.
+  const labCourse = chat !== null ? parseCourseChatName(chatTitle(chat)) : null;
+  const isLabMainChat = labCourse?.kind === "labor" && labCourse.group === null;
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const inputRef = useRef<TamaguiElement>(null);
@@ -470,8 +477,23 @@ function ChatContent({
         onTitlePress={chat !== null ? () => openChatInfo(chat.id) : undefined}
         titleLabel="Chat-Infos öffnen"
         action={
-          canInvite || canLeave ? (
+          canInvite || canLeave || isLabMainChat ? (
             <XStack items="center" gap={Spacing.one}>
+              {isLabMainChat && labCourse !== null && (
+                <Button
+                  variant="quiet"
+                  color="text"
+                  aria-label="Laborgruppen öffnen"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/courses/[kind]",
+                      params: { kind: "labor", program: labCourse.studyProgram, module: labCourse.module },
+                    })
+                  }
+                >
+                  Laborgruppen
+                </Button>
+              )}
               {canInvite && (
                 <Button
                   variant="quiet"
