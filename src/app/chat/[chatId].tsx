@@ -20,6 +20,7 @@ import { Spacing } from "@/config/layout";
 import type { TimelineItem } from "@/envelope";
 import { useAppearance } from "@/hooks/use-appearance";
 import { useChat } from "@/hooks/use-chat";
+import { useChatDraft } from "@/hooks/use-chat-draft";
 import { useChatMembers } from "@/hooks/use-chat-members";
 import { useChatTimeline } from "@/hooks/use-chat-timeline";
 import { useMessageDelete } from "@/hooks/use-message-delete";
@@ -152,7 +153,13 @@ function ChatContent({
   // ADR-011: the main lab chat of a module links to its lab groups.
   const labCourse = chat !== null ? parseCourseChatName(chatTitle(chat)) : null;
   const isLabMainChat = labCourse?.kind === "labor" && labCourse.group === null;
-  const [text, setText] = useState("");
+  const [editText, setEditText] = useState("");
+  const {
+    draft,
+    error: draftError,
+    saveDraft,
+    clearDraft,
+  } = useChatDraft(chatId);
   const [sending, setSending] = useState(false);
   const inputRef = useRef<TamaguiElement>(null);
   const [selection, setSelection] = useState<MessageSelection>();
@@ -185,8 +192,15 @@ function ChatContent({
     confirm: confirmDelete,
     retry: retryDelete,
   } = useMessageDelete(chatId);
-  /** The draft that was in the composer before edit mode started; restored on cancel and save. */
-  const draftBeforeEdit = useRef("");
+  const text = editTarget === null ? draft : editText;
+  const updateText = useCallback(
+    (value: string) => {
+      if (editTarget === null) saveDraft(value);
+      else setEditText(value);
+    },
+    [editTarget, saveDraft],
+  );
+
   const { profiles } = useProfiles();
   const { members } = useChatMembers(chatId);
   const insets = useSafeAreaInsets();
@@ -200,12 +214,11 @@ function ChatContent({
   const activeTag =
     selectedTag !== null && strictTags.includes(selectedTag) ? selectedTag : null;
 
-  /** Leaves edit mode and puts the draft back that was in the composer before it started. */
+  /** Leaves edit mode and returns to the persisted composer draft. */
   const cancelEdit = useCallback(() => {
     // Called from reply and tag editing too, so it must not touch the composer outside edit mode.
     if (editTarget === null) return;
     cancelEditMode();
-    setText(draftBeforeEdit.current);
     setSelection(undefined);
     setRestoredSelection(undefined);
   }, [cancelEditMode, editTarget]);
@@ -213,15 +226,14 @@ function ChatContent({
   /** Opens edit mode for a sent message or an unsent outbox row (ADR-008). */
   const startEdit = useCallback(
     (next: EditTarget) => {
-      draftBeforeEdit.current = text;
       beginEdit(next);
       setEditingTarget(null);
-      setText(next.text);
+      setEditText(next.text);
       setSelection(undefined);
       setRestoredSelection(undefined);
       requestAnimationFrame(() => inputRef.current?.focus());
     },
-    [beginEdit, text],
+    [beginEdit],
   );
 
   const startEditItem = useCallback(
@@ -241,7 +253,6 @@ function ChatContent({
     if (editTarget === null) return;
     const saved = await saveEdit(text);
     if (!saved) return;
-    setText(draftBeforeEdit.current);
     setSelection(undefined);
     setRestoredSelection(undefined);
   }
@@ -387,7 +398,7 @@ function ChatContent({
       );
       setSelectedTag(null);
       setTargetId(null);
-      setText("");
+      await clearDraft();
       setQuote((current) => (current === quote ? null : current));
       setSelection(undefined);
       setRestoredSelection(undefined);
@@ -403,7 +414,7 @@ function ChatContent({
     const formatted = formatMessageSelection(text, selection, format);
     if (!formatted) return;
     inputRef.current?.focus();
-    setText(formatted.text);
+    updateText(formatted.text);
     setSelection(formatted.selection);
     setRestoredSelection(formatted.selection);
   }
@@ -697,7 +708,7 @@ function ChatContent({
                   flex={1}
                   value={text}
                   onChangeText={(value) => {
-                    setText(value);
+                    updateText(value);
                     setSelection(undefined);
                     setRestoredSelection(undefined);
                   }}
@@ -789,7 +800,9 @@ function ChatContent({
                 </XStack>
               )}
 
-              {!!error && <Text color="error">{error}</Text>}
+              {!!(error ?? draftError) && (
+                <Text color="error">{error ?? draftError}</Text>
+              )}
             </YStack>
           </KeyboardAvoidingView>
         )
