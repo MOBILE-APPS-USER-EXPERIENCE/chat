@@ -141,6 +141,46 @@ export type ChatProjectionRow = {
 export type ProjectedTagInput = Omit<MessageTagRow, "chatId" | "updatedAt">;
 export type ProjectedReactionInput = Omit<MessageReactionRow, "chatId" | "updatedAt">;
 
+/** One projected administrator of a system `admin` chat. */
+export type SystemAdminRow = {
+  chatId: number;
+  userid: string;
+  isOwner: boolean;
+  updatedAt: number;
+};
+
+export type ProjectedSystemAdminInput = Omit<
+  SystemAdminRow,
+  "chatId" | "updatedAt"
+>;
+
+/** One projected setting of a system `admin` chat. `value` is a JSON string. */
+export type SystemSettingRow = {
+  chatId: number;
+  key: string;
+  value: string;
+  updatedAt: number;
+};
+
+export type ProjectedSystemSettingInput = Omit<
+  SystemSettingRow,
+  "chatId" | "updatedAt"
+>;
+
+/** One projected profile field of a system `profiles` chat. */
+export type UserMetadataRow = {
+  chatId: number;
+  userid: string;
+  key: string;
+  value: string;
+  updatedAt: number;
+};
+
+export type ProjectedUserMetadataInput = Omit<
+  UserMetadataRow,
+  "chatId" | "updatedAt"
+>;
+
 export type ServerEntry = { id: string; name: string; url: string };
 
 export type AccountEntry = {

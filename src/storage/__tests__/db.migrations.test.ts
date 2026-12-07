@@ -73,6 +73,9 @@ describe('account database migrations', () => {
                 'chat_settings',
                 'message_tags',
                 'message_reactions',
+                'system_admins',
+                'system_settings',
+                'user_metadata',
             ]),
         );
         sqlite.close();
@@ -111,6 +114,57 @@ describe('account database migrations', () => {
             columnsOf(sqlite, 'chat_projection').find((column) => column.name === 'unread_count')?.notnull,
         ).toBe(1);
 
+        sqlite.close();
+    });
+
+    it('declares the system projection tables and cascades chat deletes', () => {
+        const { sqlite } = openMigrated();
+        insertChat(sqlite, 1);
+        sqlite
+            .prepare("INSERT INTO system_admins (chat_id, userid, is_owner, updated_at) VALUES (1, 'owner', 1, 1)")
+            .run();
+        sqlite
+            .prepare("INSERT INTO system_settings (chat_id, key, value, updated_at) VALUES (1, 'feature', 'true', 1)")
+            .run();
+        sqlite
+            .prepare("INSERT INTO user_metadata (chat_id, userid, key, value, updated_at) VALUES (1, 'alice', 'status', 'Available', 1)")
+            .run();
+
+        expect(columnsOf(sqlite, 'system_admins').map((column) => column.name)).toEqual([
+            'chat_id', 'userid', 'is_owner', 'updated_at',
+        ]);
+        expect(columnsOf(sqlite, 'system_settings').map((column) => column.name)).toEqual([
+            'chat_id', 'key', 'value', 'updated_at',
+        ]);
+        expect(columnsOf(sqlite, 'user_metadata').map((column) => column.name)).toEqual([
+            'chat_id', 'userid', 'key', 'value', 'updated_at',
+        ]);
+
+        sqlite.prepare('DELETE FROM chats WHERE id = 1').run();
+
+        expect(sqlite.prepare('SELECT count(*) AS n FROM system_admins').get()).toEqual({ n: 0 });
+        expect(sqlite.prepare('SELECT count(*) AS n FROM system_settings').get()).toEqual({ n: 0 });
+        expect(sqlite.prepare('SELECT count(*) AS n FROM user_metadata').get()).toEqual({ n: 0 });
+        sqlite.close();
+    });
+
+    it('rejects system projection rows for unknown chats', () => {
+        const { sqlite } = openMigrated();
+        expect(() =>
+            sqlite
+                .prepare("INSERT INTO system_admins (chat_id, userid, is_owner, updated_at) VALUES (999, 'owner', 1, 1)")
+                .run(),
+        ).toThrow(/FOREIGN KEY/i);
+        expect(() =>
+            sqlite
+                .prepare("INSERT INTO system_settings (chat_id, key, value, updated_at) VALUES (999, 'feature', 'true', 1)")
+                .run(),
+        ).toThrow(/FOREIGN KEY/i);
+        expect(() =>
+            sqlite
+                .prepare("INSERT INTO user_metadata (chat_id, userid, key, value, updated_at) VALUES (999, 'alice', 'status', 'Available', 1)")
+                .run(),
+        ).toThrow(/FOREIGN KEY/i);
         sqlite.close();
     });
 

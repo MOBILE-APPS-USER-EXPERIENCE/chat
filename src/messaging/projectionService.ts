@@ -4,6 +4,9 @@ import type {
   ChatProjectionRow,
   ProjectedReactionInput,
   ProjectedTagInput,
+  ProjectedSystemAdminInput,
+  ProjectedSystemSettingInput,
+  ProjectedUserMetadataInput,
 } from "../storage/types";
 import { unreadMessageCount } from "../utils/read-marker";
 import { lastVisibleMessage, toProjectionInput } from "./strictChat";
@@ -12,7 +15,7 @@ import { lastVisibleMessage, toProjectionInput } from "./strictChat";
  * Bumped whenever the projection output changes shape. A stored state row with a different
  * version is treated as stale, so the chat is rebuilt with the new code.
  */
-export const PROJECTION_VERSION = 3;
+export const PROJECTION_VERSION = 4;
 
 /** Maximum length of the stored preview text, in UTF-16 units. */
 const MAX_LAST_TEXT = 200;
@@ -22,7 +25,14 @@ const DEFAULT_DEBOUNCE_MS = 250;
 export type ProjectionDeps = {
   storage: Pick<
     AccountStorage,
-    "chats" | "messages" | "messageTags" | "messageReactions" | "chatProjections"
+    | "chats"
+    | "messages"
+    | "messageTags"
+    | "messageReactions"
+    | "chatProjections"
+    | "systemAdmins"
+    | "systemSettings"
+    | "userMetadata"
   >;
   /** The per-account read position used to build the chat-list unread count. */
   selfUserid: string;
@@ -124,6 +134,53 @@ export class ProjectionService {
         }
       }
     }
+    const header = chatHeaderOf(chat);
+    const adminRows: ProjectedSystemAdminInput[] =
+      header?.kind === "system" && header.purpose === "admin"
+        ? projection.admins.map((userid) => ({
+            userid,
+            isOwner:
+              chat.ownerUserid !== null &&
+              userid.toLowerCase() === chat.ownerUserid.toLowerCase(),
+          }))
+        : [];
+    const settingRows: ProjectedSystemSettingInput[] =
+      header?.kind === "system" && header.purpose === "admin"
+        ? Object.entries(projection.settings).flatMap(([key, value]) => {
+            const json = JSON.stringify(value);
+            return json === undefined ? [] : [{ key, value: json }];
+          })
+        : [];
+    const metadataRows: ProjectedUserMetadataInput[] =
+      header?.kind === "system" && header.purpose === "profiles"
+        ? Object.entries(projection.userMetadata).flatMap(
+            ([userid, metadata]) => {
+              const rows: ProjectedUserMetadataInput[] = [];
+              if (typeof metadata.status === "string") {
+                rows.push({
+                  userid,
+                  key: "status",
+                  value: metadata.status,
+                });
+              }
+              if (typeof metadata.bio === "string") {
+                rows.push({
+                  userid,
+                  key: "bio",
+                  value: metadata.bio,
+                });
+              }
+              if (typeof metadata.avatarPhotoId === "string") {
+                rows.push({
+                  userid,
+                  key: "avatar",
+                  value: metadata.avatarPhotoId,
+                });
+              }
+              return rows;
+            },
+          )
+        : [];
 
     const last = lastVisibleMessage(projection);
     const lastRow =
@@ -146,6 +203,12 @@ export class ProjectionService {
     await storage.messageTags.replaceProjected(chatId, tagRows, now);
     if (!this.alive()) return "aborted";
     await storage.messageReactions.replaceProjected(chatId, reactionRows, now);
+    if (!this.alive()) return "aborted";
+    await storage.systemAdmins.replaceProjected(chatId, adminRows, now);
+    if (!this.alive()) return "aborted";
+    await storage.systemSettings.replaceProjected(chatId, settingRows, now);
+    if (!this.alive()) return "aborted";
+    await storage.userMetadata.replaceProjected(chatId, metadataRows, now);
     if (!this.alive()) return "aborted";
     // Last on purpose: a stale state row means the tables may be incomplete.
     await storage.chatProjections.upsert(state);

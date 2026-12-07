@@ -11,6 +11,11 @@ import {
   SqliteAccountSettingsRepository,
   SqliteChatSettingsRepository,
 } from "./sqliteSettingsRepository";
+import {
+  SqliteSystemAdminRepository,
+  SqliteSystemSettingRepository,
+  SqliteUserMetadataRepository,
+} from "./sqliteSystemProjectionRepositories";
 import type { SqliteDb } from "./types";
 
 /**
@@ -31,6 +36,9 @@ export function createSqliteAccountStorage(
     messageTags: new SqliteMessageTagRepository(db),
     messageReactions: new SqliteMessageReactionRepository(db),
     chatProjections: new SqliteChatProjectionRepository(db),
+    systemAdmins: new SqliteSystemAdminRepository(db),
+    systemSettings: new SqliteSystemSettingRepository(db),
+    userMetadata: new SqliteUserMetadataRepository(db),
     close,
   };
 }

@@ -212,6 +212,111 @@ describe.each(backends)("ProjectionService (%s storage)", (_name, makeStorage) =
     });
   });
 
+  it("writes system admin and profile projection tables", async () => {
+    const { storage, state, service } = await harness(makeStorage);
+    const adminName = buildChatName({
+      kind: "system",
+      moderation: false,
+      name: "admin",
+      purpose: "admin",
+    });
+    const profilesName = buildChatName({
+      kind: "system",
+      moderation: false,
+      name: "profiles",
+      purpose: "profiles",
+    });
+    await storage.chats.applySnapshot(
+      [
+        snapshot(1, {
+          name: adminName,
+          role: "owner",
+          ownerUserid: owner,
+          members: [
+            { userid: owner, role: "owner" },
+            { userid: member, role: "member" },
+          ],
+        }),
+        snapshot(2, {
+          name: profilesName,
+          role: "member",
+          ownerUserid: owner,
+          members: [
+            { userid: owner, role: "owner" },
+            { userid: member, role: "member" },
+          ],
+        }),
+      ],
+      1_000,
+    );
+    await storage.messages.appendBatch(
+      1,
+      [
+        row(
+          1,
+          owner,
+          event("admin-grant", "role.grant", { userid: member }),
+        ),
+        row(
+          2,
+          member,
+          event("admin-setting", "registry.set", {
+            key: "support_url",
+            value: "https://example.invalid",
+          }),
+        ),
+      ],
+      1_000,
+    );
+    await storage.messages.appendBatch(
+      2,
+      [
+        row(
+          1,
+          member,
+          event("profile-status", "profile.set", {
+            key: "status",
+            value: "Available",
+          }),
+        ),
+        row(
+          2,
+          member,
+          event("profile-bio", "profile.set", {
+            key: "bio",
+            value: "About me",
+          }),
+        ),
+        {
+          ...row(3, member, event("profile-avatar", "avatar")),
+          photoId: "photo-1",
+        },
+      ],
+      1_000,
+    );
+
+    await expect(service.rebuildChat(1)).resolves.toBe("projected");
+    await expect(service.rebuildChat(2)).resolves.toBe("projected");
+
+    expect(await storage.systemAdmins.listByChat(1)).toEqual([
+      { chatId: 1, userid: owner, isOwner: true, updatedAt: state.time },
+      { chatId: 1, userid: member, isOwner: false, updatedAt: state.time },
+    ]);
+    expect(await storage.systemSettings.listByChat(1)).toEqual([
+      {
+        chatId: 1,
+        key: "support_url",
+        value: '"https://example.invalid"',
+        updatedAt: state.time,
+      },
+    ]);
+    expect(await storage.userMetadata.listByChat(2)).toEqual([
+      { chatId: 2, userid: member, key: "avatar", value: "photo-1", updatedAt: state.time },
+      { chatId: 2, userid: member, key: "bio", value: "About me", updatedAt: state.time },
+      { chatId: 2, userid: member, key: "status", value: "Available", updatedAt: state.time },
+    ]);
+  });
+
   it("stores the number of visible incoming messages after this account's read position", async () => {
     const { storage, service } = await harness(makeStorage);
     await seed(storage, [

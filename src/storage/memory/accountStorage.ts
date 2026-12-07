@@ -11,6 +11,11 @@ import {
   MemoryAccountSettingsRepository,
   MemoryChatSettingsRepository,
 } from "./settingsRepository";
+import {
+  MemorySystemAdminRepository,
+  MemorySystemSettingRepository,
+  MemoryUserMetadataRepository,
+} from "./systemProjectionRepositories";
 
 function createStorage(db: MemoryDb): AccountStorage {
   return {
@@ -23,6 +28,9 @@ function createStorage(db: MemoryDb): AccountStorage {
     messageTags: new MemoryMessageTagRepository(db),
     messageReactions: new MemoryMessageReactionRepository(db),
     chatProjections: new MemoryChatProjectionRepository(db),
+    systemAdmins: new MemorySystemAdminRepository(db),
+    systemSettings: new MemorySystemSettingRepository(db),
+    userMetadata: new MemoryUserMetadataRepository(db),
     close: async () => {},
   };
 }

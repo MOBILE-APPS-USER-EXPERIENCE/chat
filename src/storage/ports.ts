@@ -13,10 +13,16 @@ import type {
   ProfileRow,
   ProjectedReactionInput,
   ProjectedTagInput,
+  ProjectedSystemAdminInput,
+  ProjectedSystemSettingInput,
+  ProjectedUserMetadataInput,
   RawMessage,
   RawMessageInput,
   ServerEntry,
   SettingRow,
+  SystemAdminRow,
+  SystemSettingRow,
+  UserMetadataRow,
 } from "./types";
 
 export interface SecretStore {
@@ -244,6 +250,36 @@ export interface ChatProjectionRepository {
   listAll(): Promise<ChatProjectionRow[]>;
 }
 
+export interface SystemAdminRepository {
+  listByChat(chatId: number): Promise<SystemAdminRow[]>;
+  listAll(): Promise<SystemAdminRow[]>;
+  replaceProjected(
+    chatId: number,
+    rows: readonly ProjectedSystemAdminInput[],
+    now: number,
+  ): Promise<void>;
+}
+
+export interface SystemSettingRepository {
+  listByChat(chatId: number): Promise<SystemSettingRow[]>;
+  listAll(): Promise<SystemSettingRow[]>;
+  replaceProjected(
+    chatId: number,
+    rows: readonly ProjectedSystemSettingInput[],
+    now: number,
+  ): Promise<void>;
+}
+
+export interface UserMetadataRepository {
+  listByChat(chatId: number): Promise<UserMetadataRow[]>;
+  listAll(): Promise<UserMetadataRow[]>;
+  replaceProjected(
+    chatId: number,
+    rows: readonly ProjectedUserMetadataInput[],
+    now: number,
+  ): Promise<void>;
+}
+
 export interface AccountStorage {
   /** Provides the chat repository for this account. */
   chats: ChatRepository;
@@ -263,6 +299,12 @@ export interface AccountStorage {
   messageReactions: MessageReactionRepository;
   /** Provides the per-chat projection state repository for this account. */
   chatProjections: ChatProjectionRepository;
+  /** Provides projected administrator roles for system `admin` chats. */
+  systemAdmins: SystemAdminRepository;
+  /** Provides projected settings for system `admin` chats. */
+  systemSettings: SystemSettingRepository;
+  /** Provides projected profile fields for system `profiles` chats. */
+  userMetadata: UserMetadataRepository;
   /** Closes the account storage. */
   close(): Promise<void>;
 }
