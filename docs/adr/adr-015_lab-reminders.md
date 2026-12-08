@@ -1,6 +1,6 @@
-# ADR-013: Reminders in lab chats (envelope event `reminder`)
+# ADR-015: Reminders in lab chats (envelope event `reminder`)
 
-- Status: Proposed (needs team acceptance in the PR review)
+- Status: Accepted
 - Related: ADR-007 (message envelope), ADR-009 (same pattern for questions), ADR-012 (course
   chats), `docs/envelope-v1.md` section 4, `src/utils/lab-reminders.ts`
 
