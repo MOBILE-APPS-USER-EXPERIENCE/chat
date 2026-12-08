@@ -112,7 +112,6 @@ async function execute<R>(
 ): Promise<R> {
     const networkState = await Network.getNetworkStateAsync();
     if (networkState.isConnected === false) {
-        console.warn(`Network is offline, aborting request to ${url}`);
         throw new NetworkError();
     }
 
