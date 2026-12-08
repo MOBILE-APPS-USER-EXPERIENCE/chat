@@ -237,3 +237,52 @@ export const messageReactions = sqliteTable(
     }),
   ],
 );
+
+export const systemAdmins = sqliteTable(
+  "system_admins",
+  {
+    chatId: integer("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    userid: text("userid").notNull(),
+    isOwner: integer("is_owner", { mode: "boolean" }).notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.chatId, table.userid] })],
+);
+
+export const systemSettings = sqliteTable(
+  "system_settings",
+  {
+    chatId: integer("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    value: text("value").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.chatId, table.key] })],
+);
+
+export const userMetadata = sqliteTable(
+  "user_metadata",
+  {
+    chatId: integer("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    userid: text("userid").notNull(),
+    key: text("key").notNull(),
+    value: text("value").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.chatId, table.userid, table.key] }),
+  ],
+);
+
+export const attachments = sqliteTable("attachments", {
+  photoId: text("photo_id").primaryKey(),
+  contentType: text("content_type"),
+  base64: text("base64").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});

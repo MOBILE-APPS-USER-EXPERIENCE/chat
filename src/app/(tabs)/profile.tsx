@@ -1,19 +1,24 @@
 import ConfirmDialog from "@/components/confirm-dialog";
 import AppearanceTestChat from "@/components/appearance-test-chat";
+import ProfileAvatarEditor from "@/components/profile-avatar-editor";
 import { AccessTokenField } from "@/components/auth/access-token-field";
 import { session, useSession } from "@/session";
 import { serverRequiresAccessToken } from "@/session/serverHeaders";
 import { describeAuthError } from "@/utils/auth-error";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Image, type ImageStyle } from "react-native";
-import { ScrollView, Text, XStack, YStack } from "tamagui";
-import { Button } from "@/components/controls";
+import { ScrollView, Spinner, Text, XStack, YStack } from "tamagui";
+import { Button, Input, TextArea } from "@/components/controls";
 
 import Header from "@/components/header";
 import { Spacing } from "@/config/layout";
+import { useAdminState } from "@/hooks/use-admin";
 import { useAppearance } from "@/hooks/use-appearance";
 import { useProfileImages } from "@/hooks/use-profile-images";
+import { useProfileAvatarImages } from "@/hooks/use-profile-avatar-images";
+import { useOwnProfile } from "@/hooks/use-profile-system";
+import { profileService } from "@/messaging/runtime";
 import { triggerPrimaryButtonHaptic } from "@/utils/primary-button-haptic";
 
 const imageGroups = [
@@ -28,7 +33,25 @@ export default function ProfileScreen() {
   const sessionState = useSession();
   const [imagesOpen, setImagesOpen] = useState(false);
   const images = useProfileImages(sessionState.status === "signed_in" ? sessionState.account.id : undefined);
+  const selfUserid = sessionState.status === "signed_in" ? sessionState.account.userid : undefined;
+  const adminState = useAdminState(selfUserid);
+  const ownProfile = useOwnProfile();
+  const profileUserids = useMemo(() => selfUserid ? [selfUserid] : [], [selfUserid]);
+  const profileAvatarImages = useProfileAvatarImages(profileUserids);
+  const ownAvatar = selfUserid ? profileAvatarImages.images[selfUserid.toLowerCase()] : undefined;
+  const [avatarOverride, setAvatarOverride] = useState<{ source?: string; image?: string }>();
   const { font } = useAppearance();
+  const [statusDraft, setStatusDraft] = useState<{ source: string; value: string }>();
+  const [bioDraft, setBioDraft] = useState<{ source: string; value: string }>();
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileError, setProfileError] = useState<string>();
+  const savedStatus = ownProfile.profile?.status ?? "";
+  const savedBio = ownProfile.profile?.bio ?? "";
+  const statusValue = statusDraft?.source === savedStatus ? statusDraft.value : savedStatus;
+  const bioValue = bioDraft?.source === savedBio ? bioDraft.value : savedBio;
+  const headerAvatar = avatarOverride && avatarOverride.source === ownAvatar
+    ? avatarOverride.image
+    : ownAvatar ?? images.avatar?.source;
 
   async function handleLogout() {
     setError(undefined);
@@ -48,6 +71,20 @@ export default function ProfileScreen() {
       setError(
         describeAuthError(caughtError, "Account konnte nicht gelöscht werden."),
       );
+    }
+  }
+
+  async function saveProfileMetadata(key: "status" | "bio", value: string) {
+    setProfileBusy(true);
+    setProfileError(undefined);
+    try {
+      await profileService.setOwnMetadata(key, value.trim());
+    } catch {
+      setProfileError(key === "status"
+        ? "Der Status konnte nicht gespeichert werden."
+        : "Die Bio konnte nicht gespeichert werden.");
+    } finally {
+      setProfileBusy(false);
     }
   }
 
@@ -80,7 +117,7 @@ export default function ProfileScreen() {
         avatar={{
           label: "Eigenes Profilbild",
           placeholder: getUserInitials(),
-          image: images.avatar?.source,
+          image: headerAvatar,
         }}
         showBackButton={false}
       />
@@ -108,6 +145,62 @@ export default function ProfileScreen() {
               <Text fontSize={font(16)} color="text">
                 Dein Einladungshash: {sessionState?.account?.userHash}
               </Text>
+
+              <YStack w="100%" gap={Spacing.two} mt={Spacing.three}>
+                <Text role="heading" color="text" fontSize={font(18)} fontWeight="700">
+                  Profilangaben
+                </Text>
+                <Text color="textSecondary">
+                  Status, Bio und Profilbild werden in System-Chats dieser App angezeigt.
+                </Text>
+                <ProfileAvatarEditor
+                  image={ownAvatar}
+                  placeholder={getUserInitials()}
+                  onImageChange={(image) => setAvatarOverride({ source: ownAvatar, image })}
+                />
+
+                <Text color="text" fontSize={font(16)}>Status</Text>
+                <Input
+                  aria-label="Status"
+                  value={statusValue}
+                  onChangeText={(value) => setStatusDraft({ source: savedStatus, value })}
+                  maxLength={80}
+                  disabled={ownProfile.loading}
+                  color="text"
+                  backgroundColor="backgroundElement"
+                />
+                <Text color="textSecondary">{statusValue.length}/80</Text>
+                <Button
+                  disabled={ownProfile.loading || profileBusy || statusValue.trim() === savedStatus}
+                  onPress={() => void saveProfileMetadata("status", statusValue)}
+                >
+                  Status speichern
+                </Button>
+
+                <Text color="text" fontSize={font(16)}>Bio</Text>
+                <TextArea
+                  aria-label="Bio"
+                  value={bioValue}
+                  onChangeText={(value) => setBioDraft({ source: savedBio, value })}
+                  maxLength={500}
+                  minH={Spacing.eight}
+                  disabled={ownProfile.loading}
+                  color="text"
+                  backgroundColor="backgroundElement"
+                />
+                <Text color="textSecondary">{bioValue.length}/500</Text>
+                <Button
+                  disabled={ownProfile.loading || profileBusy || bioValue.trim() === savedBio}
+                  onPress={() => void saveProfileMetadata("bio", bioValue)}
+                >
+                  Bio speichern
+                </Button>
+                {profileBusy && <Spinner size="small" color="accent" />}
+                {!!profileError && <Text role="alert" color="error">{profileError}</Text>}
+                {!!profileAvatarImages.error && (
+                  <Text role="alert" color="error">{profileAvatarImages.error}</Text>
+                )}
+              </YStack>
 
               {serverRequiresAccessToken(sessionState.server.url) && (
                 <YStack gap={Spacing.two} self="stretch" mt={Spacing.three}>
@@ -170,6 +263,13 @@ export default function ProfileScreen() {
           <Button fontSize={font(16)} onPress={() => router.push("/appearance")}>
             Theming-Baukasten
           </Button>
+
+          {adminState.isAdmin && (
+            <Button fontSize={font(16)} onPress={() => router.push("/admin")}>
+              Administration
+            </Button>
+          )}
+          {!!adminState.error && <Text role="alert" color="error">{adminState.error}</Text>}
 
           <Button
             onPress={() => {

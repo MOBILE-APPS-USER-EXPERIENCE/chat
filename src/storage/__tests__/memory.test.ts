@@ -12,6 +12,11 @@ import { messageReactionRepositoryContract } from "./contracts/reactions.contrac
 import { registryRepositoryContract } from "./contracts/registry.contract";
 import { settingsRepositoryContract } from "./contracts/settings.contract";
 import { messageTagRepositoryContract } from "./contracts/tags.contract";
+import {
+  systemAdminRepositoryContract,
+  systemSettingRepositoryContract,
+  userMetadataRepositoryContract,
+} from "./contracts/systemProjections.contract";
 
 // The contracts never close what `make` returns; the runner owns the cleanup.
 const openStorages: AccountStorage[] = [];
@@ -34,6 +39,9 @@ settingsRepositoryContract("memory", makeStorage);
 messageTagRepositoryContract("memory", makeStorage);
 messageReactionRepositoryContract("memory", makeStorage);
 chatProjectionRepositoryContract("memory", makeStorage);
+systemAdminRepositoryContract("memory", makeStorage);
+systemSettingRepositoryContract("memory", makeStorage);
+userMetadataRepositoryContract("memory", makeStorage);
 registryRepositoryContract("memory", async () => {
   let nextId = 0;
   return new MemoryRegistryRepository({

@@ -8,6 +8,7 @@ import { invite, rejectInvite } from "../api/inviteService";
 import {
   postMessage as apiPostMessage,
   getMessages,
+  getPhoto,
 } from "../api/messageService";
 import { getProfiles } from "../api/userService";
 import {
@@ -93,11 +94,18 @@ export function createSyncApi(
       );
       return toRawMessageInputs(messages, timeZone);
     },
-    async postMessage(chatId, text, important) {
+    async getPhoto(photoId) {
+      return throughGate(gate, () =>
+        translated(true, () => getPhoto(photoId)),
+      );
+    },
+    async postMessage(chatId, text, important, photo) {
       // `postmessage` is chat-scoped: an invalid/non-member chatid answers 458 (docs/openapi.yaml).
       await throughGate(gate, () =>
         translated(true, () =>
-          apiPostMessage({ chatid: chatId, text, important }),
+          apiPostMessage(photo
+            ? { chatid: chatId, text, important, photo }
+            : { chatid: chatId, text, important }),
         ),
       );
     },

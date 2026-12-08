@@ -94,6 +94,78 @@
       }
     },
     {
+      "name": "role grant",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxMCIsInR5cGUiOiJyb2xlLmdyYW50IiwicGF5bG9hZCI6eyJ1c2VyaWQiOiJhYmNkaXQwMSJ9fQ",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000010",
+          "type": "role.grant",
+          "payload": {
+            "userid": "abcdit01"
+          }
+        }
+      }
+    },
+    {
+      "name": "role revoke",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxMSIsInR5cGUiOiJyb2xlLnJldm9rZSIsInBheWxvYWQiOnsidXNlcmlkIjoiYWJjZGl0MDEifX0",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000011",
+          "type": "role.revoke",
+          "payload": {
+            "userid": "abcdit01"
+          }
+        }
+      }
+    },
+    {
+      "name": "registry setting",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxMiIsInR5cGUiOiJyZWdpc3RyeS5zZXQiLCJwYXlsb2FkIjp7ImtleSI6InN1cHBvcnRfdXJsIiwidmFsdWUiOiJodHRwczovL2V4YW1wbGUudGVzdCJ9fQ",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000012",
+          "type": "registry.set",
+          "payload": {
+            "key": "support_url",
+            "value": "https://example.test"
+          }
+        }
+      }
+    },
+    {
+      "name": "profile status",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxMyIsInR5cGUiOiJwcm9maWxlLnNldCIsInBheWxvYWQiOnsia2V5Ijoic3RhdHVzIiwidmFsdWUiOiJBdmFpbGFibGUifX0",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000013",
+          "type": "profile.set",
+          "payload": {
+            "key": "status",
+            "value": "Available"
+          }
+        }
+      }
+    },
+    {
+      "name": "avatar removal",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxNCIsInR5cGUiOiJhdmF0YXIiLCJwYXlsb2FkIjp7InJlbW92ZSI6dHJ1ZX19",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000014",
+          "type": "avatar",
+          "payload": {
+            "remove": true
+          }
+        }
+      }
+    },
+    {
       "name": "joined without payload",
       "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNiIsInR5cGUiOiJqb2luZWQifQ",
       "expect": {
@@ -317,12 +389,23 @@
       }
     },
     {
-      "name": "system header",
-      "text": "cc1.eyJraW5kIjoic3lzdGVtIiwibmFtZSI6IkhpbndlaXNlIn0",
+      "name": "admin system header",
+      "text": "cc1.eyJraW5kIjoic3lzdGVtIiwicHVycG9zZSI6ImFkbWluIn0",
       "expect": {
         "kind": "system",
         "moderation": false,
-        "name": "Hinweise"
+        "name": "admin",
+        "purpose": "admin"
+      }
+    },
+    {
+      "name": "profiles system header",
+      "text": "cc1.eyJraW5kIjoic3lzdGVtIiwicHVycG9zZSI6InByb2ZpbGVzIn0",
+      "expect": {
+        "kind": "system",
+        "moderation": false,
+        "name": "profiles",
+        "purpose": "profiles"
       }
     },
     {
@@ -362,6 +445,15 @@
       }
     },
     {
+      "name": "purpose is ignored on non-system headers",
+      "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJuYW1lIjoiTmFtZSIsInB1cnBvc2UiOiJvdGhlciJ9",
+      "expect": {
+        "kind": "group",
+        "moderation": false,
+        "name": "Name"
+      }
+    },
+    {
       "name": "moderation is true only for the boolean true",
       "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJtb2RlcmF0aW9uIjoieWVzIiwibmFtZSI6Ikxlcm5ncnVwcGUifQ",
       "expect": {
@@ -388,6 +480,21 @@
     {
       "name": "unknown kind",
       "text": "cc1.eyJraW5kIjoiZm9ydW0iLCJuYW1lIjoiTmFtZSJ9",
+      "expect": null
+    },
+    {
+      "name": "system header without purpose",
+      "text": "cc1.eyJraW5kIjoic3lzdGVtIn0",
+      "expect": null
+    },
+    {
+      "name": "system header with name",
+      "text": "cc1.eyJraW5kIjoic3lzdGVtIiwicHVycG9zZSI6ImFkbWluIiwibmFtZSI6IkFkbWluIn0",
+      "expect": null
+    },
+    {
+      "name": "system header with invalid purpose",
+      "text": "cc1.eyJraW5kIjoic3lzdGVtIiwicHVycG9zZSI6Im90aGVyIn0",
       "expect": null
     },
     {

@@ -5,6 +5,7 @@ import { MemoryAccountStorageFactory } from "../storage/memory";
 import type { AccountStorage } from "../storage/ports";
 import type { ChatSnapshot } from "../storage/types";
 import * as runtimeModule from "../messaging/runtime";
+import { buildChatName } from "../envelope";
 import { useChats } from "./use-chats";
 
 type RuntimeModule = typeof import("../messaging/runtime");
@@ -100,6 +101,32 @@ describe("useChats", () => {
     });
     expect(latest?.loading).toBe(false);
     expect(latest?.chats.map((chat) => chat.name)).toEqual(["Chat 1"]);
+    renderer?.unmount();
+  });
+
+  test("filters system chats from every hook consumer", async () => {
+    await storage.chats.applySnapshot([
+      buildSnapshot(1, "Chat 1"),
+      buildSnapshot(2, buildChatName({
+        kind: "system",
+        moderation: false,
+        purpose: "admin",
+        name: "admin",
+      })),
+    ], 0);
+    let latest: ReturnType<typeof useChats> | undefined;
+    let renderer: ReturnType<typeof create> | undefined;
+    await act(async () => {
+      renderer = create(
+        React.createElement(Harness, {
+          onResult: (result) => {
+            latest = result;
+          },
+        }),
+      );
+      await flush();
+    });
+    expect(latest?.chats.map((chat) => chat.id)).toEqual([1]);
     renderer?.unmount();
   });
 

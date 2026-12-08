@@ -85,6 +85,9 @@ export class MemoryChatRepository implements ChatRepository {
     this.db.messageTags.delete(chatId);
     this.db.messageReactions.delete(chatId);
     this.db.chatProjections.delete(chatId);
+    this.db.systemAdmins.delete(chatId);
+    this.db.systemSettings.delete(chatId);
+    this.db.userMetadata.delete(chatId);
     for (const [id, row] of this.db.outbox) {
       if (row.chatId === chatId) this.db.outbox.delete(id);
     }

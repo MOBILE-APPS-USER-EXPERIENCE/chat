@@ -1,6 +1,6 @@
-# ADR-011: Lecture and lab chats (client-side name convention)
+# ADR-012: Lecture and lab chats (client-side name convention)
 
-- Status: Proposed (needs team acceptance in the PR review)
+- Status: Accepted
 - Related: `src/utils/study-room-name.ts` (same idea for study rooms), ADR-006 (client data),
   `src/utils/course-chat-name.ts`, `src/messaging/course-chat.ts`
 

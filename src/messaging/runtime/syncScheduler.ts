@@ -12,6 +12,7 @@ import type {
   SyncApi,
   SyncConfig,
   SyncDeps,
+  BinaryResultLike,
 } from "../ports";
 import { projectChatMemoized, projectionMemo } from "../projectionMemo";
 import { PROJECTION_VERSION, ProjectionService, membersKeyOf } from "../projectionService";
@@ -47,6 +48,7 @@ export type SchedulerDeps = {
   newId: () => string;
   intervalMs?: number;
   syncConfig?: Partial<SyncConfig>;
+  enableSystemChats?: boolean;
 };
 
 /**
@@ -83,6 +85,7 @@ export class SyncScheduler {
   private outboxService: OutboxService | null = null;
   private projectionService: ProjectionService | null = null;
   private chatActions: ChatActions | null = null;
+  private syncApi: SyncApi | null = null;
   private openChatId: number | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight = false;
@@ -148,6 +151,7 @@ export class SyncScheduler {
     this.outboxService = null;
     this.projectionService = null;
     this.chatActions = null;
+    this.syncApi = null;
     this.storage = null;
     this.currentAccountId = null;
     this.healedJoinedChats = new Set<number>();
@@ -287,13 +291,22 @@ export class SyncScheduler {
    * The event id becomes the outbox `clientMessageId`, so a retry posts the same text. Throws
    * (plain `Error`) when there is no active account storage yet, or when the event is invalid.
    */
-  async enqueueEvent(chatId: number, event: NewEnvelopeEvent): Promise<void> {
+  async enqueueEvent(
+    chatId: number,
+    event: NewEnvelopeEvent,
+    photoUri?: string,
+  ): Promise<void> {
     if (this.outboxService === null) {
       throw new Error("No active account to enqueue an event into");
     }
-    await this.outboxService.enqueueEvent(chatId, event);
+    await this.outboxService.enqueueEvent(chatId, event, photoUri ?? null);
     this.deps.events.emitOutbox(chatId);
     this.flushOutbox(chatId);
+  }
+
+  async getPhoto(photoId: string): Promise<BinaryResultLike> {
+    if (this.syncApi === null) throw new Error("No active account");
+    return this.syncApi.getPhoto(photoId);
   }
 
   /**
@@ -571,6 +584,8 @@ export class SyncScheduler {
       }
       const accountStorage = storage;
       const api = this.deps.createSyncApi(state.server);
+      this.syncApi = api;
+      const chatActionsApi = this.deps.createChatActionsApi();
       const serviceDeps: SyncDeps = {
         api,
         storage,
@@ -578,6 +593,7 @@ export class SyncScheduler {
         isCurrent: () => this.isCurrentAccount(accountId, generation),
         isNetworkError: this.deps.isNetworkError,
         onInvalidToken: this.deps.onInvalidToken,
+        chatActions: this.deps.enableSystemChats === false ? undefined : chatActionsApi,
       };
       if (this.deps.syncConfig !== undefined)
         serviceDeps.config = this.deps.syncConfig;
@@ -628,6 +644,11 @@ export class SyncScheduler {
         },
       };
       const outboxService = new OutboxService(outboxDeps);
+      serviceDeps.enqueueJoined = async (chatId) => {
+        await outboxService.enqueueEvent(chatId, { type: "joined", payload: {} });
+        this.deps.events.emitOutbox(chatId);
+        this.flushOutbox(chatId);
+      };
       const projectionService = new ProjectionService({
         storage,
         selfUserid: state.account.userid,
@@ -638,7 +659,7 @@ export class SyncScheduler {
         onRebuilt: (chatId) => this.deps.events.emitChatData(chatId),
       });
       const chatActions = new ChatActions({
-        api: this.deps.createChatActionsApi(),
+        api: chatActionsApi,
         refreshChats: async () => {
           const result = await syncService.refreshChats();
           if (result === "updated") this.deps.events.emitChats();

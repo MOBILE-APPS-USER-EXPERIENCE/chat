@@ -1,8 +1,12 @@
 import type { ChatRow } from "../storage/types";
-import { chatTitle } from "./chat-header";
+import { chatTitle, isSystemChat } from "./chat-header";
+
+export function selectUserVisibleChats(chats: readonly ChatRow[]): ChatRow[] {
+  return chats.filter((chat) => !isSystemChat(chat));
+}
 
 export function selectInvitations(chats: readonly ChatRow[]): ChatRow[] {
-  return chats.filter(
+  return selectUserVisibleChats(chats).filter(
     (chat) =>
       chat.role === "invited" &&
       !chat.joined &&
@@ -11,7 +15,7 @@ export function selectInvitations(chats: readonly ChatRow[]): ChatRow[] {
 }
 
 export function selectBrowsableChats(chats: readonly ChatRow[]): ChatRow[] {
-  return chats.filter(
+  return selectUserVisibleChats(chats).filter(
     (chat) =>
       chat.visibility === "public" &&
       !chat.joined &&
@@ -35,6 +39,7 @@ export function filterChatsByName(
   query: string,
 ): ChatRow[] {
   const needle = query.trim().toLowerCase();
-  if (needle.length === 0) return [...chats];
-  return chats.filter((chat) => searchableChatName(chat).toLowerCase().includes(needle));
+  const visibleChats = selectUserVisibleChats(chats);
+  if (needle.length === 0) return visibleChats;
+  return visibleChats.filter((chat) => searchableChatName(chat).toLowerCase().includes(needle));
 }

@@ -98,6 +98,7 @@ function RootNavigation() {
                 <Stack.Protected guard={signedIn}>
                   <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                   <Stack.Screen name="appearance" />
+                  <Stack.Screen name="admin" options={{ headerShown: false }} />
                   <Stack.Screen
                     name="chat/[chatId]"
                     options={{ headerShown: false }}

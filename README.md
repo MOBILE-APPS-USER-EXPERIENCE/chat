@@ -36,6 +36,14 @@ nicht.
 Die API-Spezifikation liegt in `docs/openapi.yaml`. Das PHP-Backend ist nicht Teil
 dieses Repositories.
 
+## Ersteinrichtung
+
+Starte den Server zunächst in einem kontrollierten Netzwerk, in dem nur die
+verantwortlichen Personen Zugriff haben. Melde dich auf genau einem Client mit dem
+vorgesehenen Admin-Konto an und erstelle dort beide System-Chats. Prüfe anschließend
+im Admin-Bildschirm, dass dieses Konto als Owner angezeigt wird. Öffne den
+Serverzugang erst, wenn beide Chats erstellt und der Owner geprüft wurden.
+
 ## Zugangstoken
 
 Der HSE-Server ist durch ein Apache-Gate geschützt, das bei jeder Anfrage den

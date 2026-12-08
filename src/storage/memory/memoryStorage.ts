@@ -1,4 +1,5 @@
 import type {
+  AttachmentRow,
   ChatProjectionRow,
   ChatRow,
   ChatSettingRow,
@@ -8,6 +9,9 @@ import type {
   ProfileRow,
   RawMessage,
   SettingRow,
+  SystemAdminRow,
+  SystemSettingRow,
+  UserMetadataRow,
 } from "../types";
 
 export type MemberRow = {
@@ -31,6 +35,13 @@ export class MemoryDb {
   messageReactions = new Map<number, Map<string, MessageReactionRow>>();
   /** Projection state of a strict chat, keyed by chat id. */
   chatProjections = new Map<number, ChatProjectionRow>();
+  /** Projected administrators, keyed by chat id and userid. */
+  systemAdmins = new Map<number, Map<string, SystemAdminRow>>();
+  /** Projected system settings, keyed by chat id and setting key. */
+  systemSettings = new Map<number, Map<string, SystemSettingRow>>();
+  /** Projected profile fields, keyed by chat id and `userid\u0000key`. */
+  userMetadata = new Map<number, Map<string, UserMetadataRow>>();
+  attachments = new Map<string, AttachmentRow>();
 }
 
 /** Composite map key for the tag and reaction maps. `\u0000` cannot occur in a reference. */
