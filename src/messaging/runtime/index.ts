@@ -13,6 +13,8 @@ import {
 import { ChatWriter } from "../chatWriter";
 import { LocalDataService } from "../localData";
 import { RequestGate } from "../requestGate";
+import { AdminService } from "../adminService";
+import { ProfileService } from "../profileService";
 import { createForegroundSignal } from "./foregroundSignal";
 import { StorageEvents } from "./storageEvents";
 import { SyncScheduler } from "./syncScheduler";
@@ -72,7 +74,28 @@ export const localData = new LocalDataService({
  */
 export const chatWriter = new ChatWriter({
   getStorage: () => syncRuntime.getAccountStorage(),
-  sendEvent: (chatId, event) => syncRuntime.enqueueEvent(chatId, event),
+  sendEvent: (chatId, event, photoUri) =>
+    syncRuntime.enqueueEvent(chatId, event, photoUri),
   updatePending: (chatId, clientMessageId, text) =>
     syncRuntime.updatePendingMessage(chatId, clientMessageId, text),
+});
+
+export const adminService = new AdminService({
+  getStorage: () => syncRuntime.getAccountStorage(),
+  getSelfUserid: () => {
+    const state = session.getState();
+    return state.status === "signed_in" ? state.account.userid : null;
+  },
+  chatWriter,
+});
+
+export const profileService = new ProfileService({
+  getStorage: () => syncRuntime.getAccountStorage(),
+  getSelfUserid: () => {
+    const state = session.getState();
+    return state.status === "signed_in" ? state.account.userid : null;
+  },
+  chatWriter,
+  fetchPhoto: (photoId) => syncRuntime.getPhoto(photoId),
+  now: Date.now,
 });

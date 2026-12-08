@@ -27,3 +27,8 @@ export const CHAT_SETTINGS = {
 
 export type AccountSettingKey = keyof typeof ACCOUNT_SETTINGS;
 export type ChatSettingKey = keyof typeof CHAT_SETTINGS;
+
+/** Shared settings registered by app code. Empty until a setting is added with validation. */
+export const SYSTEM_SETTINGS = {} as const;
+
+export type SystemSettingKey = keyof typeof SYSTEM_SETTINGS | (string & {});

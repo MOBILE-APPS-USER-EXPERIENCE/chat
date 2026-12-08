@@ -17,6 +17,7 @@ import {
   SqliteUserMetadataRepository,
 } from "./sqliteSystemProjectionRepositories";
 import type { SqliteDb } from "./types";
+import { SqliteAttachmentRepository } from "./sqliteAttachmentRepository";
 
 /**
  * Composes the SQLite repositories over one connection. `close` releases the shared handle
@@ -39,6 +40,7 @@ export function createSqliteAccountStorage(
     systemAdmins: new SqliteSystemAdminRepository(db),
     systemSettings: new SqliteSystemSettingRepository(db),
     userMetadata: new SqliteUserMetadataRepository(db),
+    attachments: new SqliteAttachmentRepository(db),
     close,
   };
 }

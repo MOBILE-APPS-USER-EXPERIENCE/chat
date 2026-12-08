@@ -79,7 +79,11 @@ export class OutboxService {
    * outbox `clientMessageId`, so a retry posts the same text and the projection dedups it. An
    * invalid event throws before anything is stored. Returns the event id.
    */
-  async enqueueEvent(chatId: number, event: NewEnvelopeEvent): Promise<string> {
+  async enqueueEvent(
+    chatId: number,
+    event: NewEnvelopeEvent,
+    photoUri: string | null = null,
+  ): Promise<string> {
     const id = this.deps.newId();
     const text = buildEventText(id, event);
     await this.deps.storage.outbox.enqueue(
@@ -87,7 +91,7 @@ export class OutboxService {
         chatId,
         text,
         important: false,
-        photoUri: null,
+        photoUri,
         fileUri: null,
         position: null,
       },
@@ -186,7 +190,12 @@ export class OutboxService {
     if (!transitioned) return { stop: false, failedInDrain: false };
     if (!this.alive()) return { stop: false, failedInDrain: false };
     try {
-      await this.deps.api.postMessage(row.chatId, row.text ?? "", row.important);
+      await this.deps.api.postMessage(
+        row.chatId,
+        row.text ?? "",
+        row.important,
+        row.photoUri ?? undefined,
+      );
     } catch (error) {
       if (error instanceof InvalidTokenError) {
         if (this.alive()) this.deps.onInvalidToken?.();

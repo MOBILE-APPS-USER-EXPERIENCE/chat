@@ -1,5 +1,6 @@
 import type { AccountSettingKey, ChatSettingKey } from "./settingsRegistry";
 import type {
+  AttachmentRow,
   AccountEntry,
   ChatProjectionRow,
   ChatRow,
@@ -280,6 +281,12 @@ export interface UserMetadataRepository {
   ): Promise<void>;
 }
 
+export interface AttachmentRepository {
+  get(photoId: string): Promise<AttachmentRow | null>;
+  upsert(row: AttachmentRow): Promise<void>;
+  remove(photoId: string): Promise<void>;
+}
+
 export interface AccountStorage {
   /** Provides the chat repository for this account. */
   chats: ChatRepository;
@@ -305,6 +312,8 @@ export interface AccountStorage {
   systemSettings: SystemSettingRepository;
   /** Provides projected profile fields for system `profiles` chats. */
   userMetadata: UserMetadataRepository;
+  /** Provides cached downloaded avatar attachments for this account. */
+  attachments: AttachmentRepository;
   /** Closes the account storage. */
   close(): Promise<void>;
 }

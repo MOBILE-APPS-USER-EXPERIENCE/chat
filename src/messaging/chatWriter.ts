@@ -15,7 +15,11 @@ export type ChatWriterDeps = {
   /** The storage of the active account, or null while none is open. */
   getStorage: () => AccountStorage | null;
   /** Enqueues one envelope event into a chat. */
-  sendEvent: (chatId: number, event: NewEnvelopeEvent) => Promise<void>;
+  sendEvent: (
+    chatId: number,
+    event: NewEnvelopeEvent,
+    photoUri?: string,
+  ) => Promise<void>;
   /** Rewrites the stored message event of one unsent outbox row in place. */
   updatePending: (
     chatId: number,
@@ -107,6 +111,63 @@ function assertText(text: string): string {
  */
 export class ChatWriter {
   constructor(private readonly deps: ChatWriterDeps) { }
+
+  async promoteAdmin(chatId: number, userid: string): Promise<void> {
+    await this.requireWritable(chatId);
+    await this.deps.sendEvent(chatId, {
+      type: "role.grant",
+      payload: { userid },
+    });
+  }
+
+  async demoteAdmin(chatId: number, userid: string): Promise<void> {
+    await this.requireWritable(chatId);
+    await this.deps.sendEvent(chatId, {
+      type: "role.revoke",
+      payload: { userid },
+    });
+  }
+
+  async setSystemSetting(
+    chatId: number,
+    key: string,
+    value: unknown,
+  ): Promise<void> {
+    await this.requireWritable(chatId);
+    await this.deps.sendEvent(chatId, {
+      type: "registry.set",
+      payload: { key, value },
+    });
+  }
+
+  async setProfileMetadata(
+    chatId: number,
+    key: "status" | "bio",
+    value: string,
+  ): Promise<void> {
+    await this.requireWritable(chatId);
+    await this.deps.sendEvent(chatId, {
+      type: "profile.set",
+      payload: { key, value },
+    });
+  }
+
+  async setOwnAvatar(chatId: number, photoBase64: string): Promise<void> {
+    await this.requireWritable(chatId);
+    await this.deps.sendEvent(
+      chatId,
+      { type: "avatar", payload: {} },
+      photoBase64,
+    );
+  }
+
+  async removeOwnAvatar(chatId: number): Promise<void> {
+    await this.requireWritable(chatId);
+    await this.deps.sendEvent(chatId, {
+      type: "avatar",
+      payload: { remove: true },
+    });
+  }
 
   /**
    * Sends a trimmed `message` event, optionally a reply whose quote is clipped to one line of at

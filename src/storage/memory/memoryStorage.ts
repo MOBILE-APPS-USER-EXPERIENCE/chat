@@ -1,4 +1,5 @@
 import type {
+  AttachmentRow,
   ChatProjectionRow,
   ChatRow,
   ChatSettingRow,
@@ -40,6 +41,7 @@ export class MemoryDb {
   systemSettings = new Map<number, Map<string, SystemSettingRow>>();
   /** Projected profile fields, keyed by chat id and `userid\u0000key`. */
   userMetadata = new Map<number, Map<string, UserMetadataRow>>();
+  attachments = new Map<string, AttachmentRow>();
 }
 
 /** Composite map key for the tag and reaction maps. `\u0000` cannot occur in a reference. */

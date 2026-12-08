@@ -20,7 +20,14 @@
       "idx": 2,
       "version": "6",
       "when": 1796686976005,
-      "tag": "0002_overconfident_manta",
+      "tag": "0002_app_metadata",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796686977000,
+      "tag": "0003_avatar_cache",
       "breakpoints": true
     }
   ]

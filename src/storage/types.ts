@@ -80,6 +80,14 @@ export type OutboxRow = OutboxInput & {
   createdAt: number;
 };
 
+/** Cached downloaded avatar image, stored per account. */
+export type AttachmentRow = {
+  photoId: string;
+  contentType: string | null;
+  base64: string;
+  updatedAt: number;
+};
+
 /** A stored settings value. `value` is a JSON string; `updatedAt` is epoch ms. */
 export type SettingRow = {
   value: string;

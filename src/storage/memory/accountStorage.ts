@@ -16,6 +16,7 @@ import {
   MemorySystemSettingRepository,
   MemoryUserMetadataRepository,
 } from "./systemProjectionRepositories";
+import { MemoryAttachmentRepository } from "./attachmentRepository";
 
 function createStorage(db: MemoryDb): AccountStorage {
   return {
@@ -31,6 +32,7 @@ function createStorage(db: MemoryDb): AccountStorage {
     systemAdmins: new MemorySystemAdminRepository(db),
     systemSettings: new MemorySystemSettingRepository(db),
     userMetadata: new MemoryUserMetadataRepository(db),
+    attachments: new MemoryAttachmentRepository(db),
     close: async () => {},
   };
 }

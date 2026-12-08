@@ -7,11 +7,18 @@ import type {
 
 export type ProfileInput = Omit<ProfileRow, "fetchedAt" | "missingSince">;
 
+export type BinaryResultLike = {
+  blob: Blob;
+  contentType: string | null;
+  contentDisposition: string | null;
+};
+
 export interface SyncApi {
   getChats(): Promise<ChatSnapshot[]>;
   getProfiles(): Promise<ProfileInput[]>;
   getMessages(chatId: number, fromId: number): Promise<RawMessageInput[]>;
-  postMessage(chatId: number, text: string, important: boolean): Promise<void>;
+  postMessage(chatId: number, text: string, important: boolean, photo?: string): Promise<void>;
+  getPhoto(photoId: string): Promise<BinaryResultLike>;
 }
 
 export type SyncConfig = {

@@ -279,3 +279,10 @@ export const userMetadata = sqliteTable(
     primaryKey({ columns: [table.chatId, table.userid, table.key] }),
   ],
 );
+
+export const attachments = sqliteTable("attachments", {
+  photoId: text("photo_id").primaryKey(),
+  contentType: text("content_type"),
+  base64: text("base64").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
