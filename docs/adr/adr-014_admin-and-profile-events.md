@@ -1,6 +1,6 @@
 # ADR-014: Administrator and profile events
 
-- Status: Accepted, partially implemented
+- Status: Accepted and implemented
 - Related: ADR-013, `docs/envelope-v1.md`
 
 ## Context
@@ -32,7 +32,9 @@ administrator and cannot be demoted.
 
 - Status is limited to 80 UTF-16 code units.
 - Bio is limited to 500 UTF-16 code units.
-- An avatar input must be a square PNG image no larger than 5 MB.
+- An avatar input can be any typical image type supported by the image picker.
+- The client crops the input to a centered square and converts it to PNG before sending.
+- The processed avatar must be no larger than 5 MB.
 
 ### Extendable settings registry
 

@@ -201,7 +201,9 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       continue;
     }
     if (event.type === "registry.set") {
-      if (header.kind !== "system" || header.purpose !== "admin" || !admins.has(author)) {
+      const validator = input.registeredSettings?.[event.payload.key];
+      if (header.kind !== "system" || header.purpose !== "admin" || !admins.has(author) ||
+        validator === undefined || !validator(event.payload.value)) {
         counters.rejected += 1;
         continue;
       }
@@ -219,9 +221,8 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       continue;
     }
     if (event.type === "avatar") {
-      const isParticipant = author === owner || participants.has(author);
       const removing = event.payload.remove === true;
-      if (header.kind !== "system" || header.purpose !== "profiles" || !isParticipant ||
+      if (header.kind !== "system" || header.purpose !== "profiles" ||
         (!removing && (typeof row.photoId !== "string" || row.photoId.length === 0))) {
         counters.rejected += 1;
         continue;

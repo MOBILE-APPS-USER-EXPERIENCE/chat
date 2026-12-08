@@ -1,4 +1,5 @@
 import { chatHeaderOf, projectChat } from "../envelope";
+import { SYSTEM_SETTINGS } from "../storage/settingsRegistry";
 import type { AccountStorage } from "../storage/ports";
 import type {
   ChatProjectionRow,
@@ -7,6 +8,7 @@ import type {
   ProjectedSystemAdminInput,
   ProjectedSystemSettingInput,
   ProjectedUserMetadataInput,
+  ProjectedChatDataInput,
 } from "../storage/types";
 import { unreadMessageCount } from "../utils/read-marker";
 import { lastVisibleMessage, toProjectionInput } from "./strictChat";
@@ -117,7 +119,15 @@ export class ProjectionService {
     if (!this.alive()) return "aborted";
 
     const projection = projectChat(
-      toProjectionInput({ chat, members, rows, selfUserid: this.deps.selfUserid }),
+      toProjectionInput({
+        chat,
+        members,
+        rows,
+        selfUserid: this.deps.selfUserid,
+        registeredSettings: Object.fromEntries(
+          Object.entries(SYSTEM_SETTINGS).map(([key, entry]) => [key, entry.validate]),
+        ),
+      }),
     );
 
     const tagRows: ProjectedTagInput[] = [];
@@ -200,18 +210,16 @@ export class ProjectionService {
       updatedAt: now,
     };
 
-    await storage.messageTags.replaceProjected(chatId, tagRows, now);
+    const data: ProjectedChatDataInput = {
+      tags: tagRows,
+      reactions: reactionRows,
+      admins: adminRows,
+      settings: settingRows,
+      metadata: metadataRows,
+      state,
+    };
+    await storage.chatProjections.replaceAll(chatId, data, now);
     if (!this.alive()) return "aborted";
-    await storage.messageReactions.replaceProjected(chatId, reactionRows, now);
-    if (!this.alive()) return "aborted";
-    await storage.systemAdmins.replaceProjected(chatId, adminRows, now);
-    if (!this.alive()) return "aborted";
-    await storage.systemSettings.replaceProjected(chatId, settingRows, now);
-    if (!this.alive()) return "aborted";
-    await storage.userMetadata.replaceProjected(chatId, metadataRows, now);
-    if (!this.alive()) return "aborted";
-    // Last on purpose: a stale state row means the tables may be incomplete.
-    await storage.chatProjections.upsert(state);
     this.deps.onRebuilt?.(chatId);
     return "projected";
   }

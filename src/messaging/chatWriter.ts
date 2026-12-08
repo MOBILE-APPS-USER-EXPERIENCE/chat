@@ -1,6 +1,7 @@
 import type { NewEnvelopeEvent } from "../envelope";
 import { chatHeaderOf, isReference, normalizeTag, tagKey } from "../envelope";
 import type { AccountStorage } from "../storage/ports";
+import { validateSystemSetting } from "../storage/settingsRegistry";
 
 /** Maximum length of one quote, in UTF-16 units (envelope spec section 4). */
 const MAX_QUOTE_LENGTH = 200;
@@ -113,7 +114,7 @@ export class ChatWriter {
   constructor(private readonly deps: ChatWriterDeps) { }
 
   async promoteAdmin(chatId: number, userid: string): Promise<void> {
-    await this.requireWritable(chatId);
+    await this.requireSystemPurpose(chatId, "admin");
     await this.deps.sendEvent(chatId, {
       type: "role.grant",
       payload: { userid },
@@ -121,7 +122,7 @@ export class ChatWriter {
   }
 
   async demoteAdmin(chatId: number, userid: string): Promise<void> {
-    await this.requireWritable(chatId);
+    await this.requireSystemPurpose(chatId, "admin");
     await this.deps.sendEvent(chatId, {
       type: "role.revoke",
       payload: { userid },
@@ -133,7 +134,10 @@ export class ChatWriter {
     key: string,
     value: unknown,
   ): Promise<void> {
-    await this.requireWritable(chatId);
+    await this.requireSystemPurpose(chatId, "admin");
+    if (!validateSystemSetting(key, value)) {
+      throw new Error(`Invalid or unregistered setting: ${key}`);
+    }
     await this.deps.sendEvent(chatId, {
       type: "registry.set",
       payload: { key, value },
@@ -145,7 +149,7 @@ export class ChatWriter {
     key: "status" | "bio",
     value: string,
   ): Promise<void> {
-    await this.requireWritable(chatId);
+    await this.requireSystemPurpose(chatId, "profiles");
     await this.deps.sendEvent(chatId, {
       type: "profile.set",
       payload: { key, value },
@@ -153,7 +157,7 @@ export class ChatWriter {
   }
 
   async setOwnAvatar(chatId: number, photoBase64: string): Promise<void> {
-    await this.requireWritable(chatId);
+    await this.requireSystemPurpose(chatId, "profiles");
     await this.deps.sendEvent(
       chatId,
       { type: "avatar", payload: {} },
@@ -162,7 +166,7 @@ export class ChatWriter {
   }
 
   async removeOwnAvatar(chatId: number): Promise<void> {
-    await this.requireWritable(chatId);
+    await this.requireSystemPurpose(chatId, "profiles");
     await this.deps.sendEvent(chatId, {
       type: "avatar",
       payload: { remove: true },
@@ -316,6 +320,18 @@ export class ChatWriter {
     }
     if (!chat.joined || chat.missingSince !== null || chat.goneAt !== null) {
       throw new Error("Chat is read-only");
+    }
+    return storage;
+  }
+
+  private async requireSystemPurpose(
+    chatId: number,
+    purpose: "admin" | "profiles",
+  ): Promise<AccountStorage> {
+    const storage = await this.requireWritable(chatId);
+    const chat = await storage.chats.get(chatId);
+    if (chat === null || chatHeaderOf(chat)?.purpose !== purpose) {
+      throw new Error(`Chat is not the ${purpose} system chat`);
     }
     return storage;
   }

@@ -247,6 +247,8 @@ export interface ChatProjectionRepository {
    * nothing. The caller writes this row last, so a crash leaves a stale row and forces a rebuild.
    */
   upsert(row: ChatProjectionRow): Promise<void>;
+  /** Replaces every projected chat table atomically; writes the state row last. */
+  replaceAll(chatId: number, data: import("./types").ProjectedChatDataInput, now: number): Promise<void>;
   /** Lists the projection state of every chat, ordered by chat id. */
   listAll(): Promise<ChatProjectionRow[]>;
 }

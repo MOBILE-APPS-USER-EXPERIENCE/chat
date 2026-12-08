@@ -80,7 +80,6 @@ export function parseHeader(text) {
     const header = body.value;
     if (typeof header !== "object" || header === null || Array.isArray(header)) return null;
     if (!KINDS.has(header.kind)) return null;
-    if (header.purpose !== undefined && !PURPOSES.has(header.purpose)) return null;
     if (header.kind === "system") {
       if (!PURPOSES.has(header.purpose) || Object.hasOwn(header, "name")) return null;
       return {
@@ -91,9 +90,7 @@ export function parseHeader(text) {
       };
     }
     if (!validName(header.name)) return null;
-    return header.purpose === undefined
-      ? { kind: header.kind, moderation: header.moderation === true, name: header.name }
-      : { kind: header.kind, moderation: header.moderation === true, name: header.name, purpose: header.purpose };
+    return { kind: header.kind, moderation: header.moderation === true, name: header.name };
 }
 
 const id = (n) => `0b6e1c0e-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -175,6 +172,7 @@ hdr("name may contain angle brackets, quotes and emoji", header({ kind: "group",
     parsed("group", false, "a<b> \"c\" 🎉"));
 hdr("name of 100 characters", header({ kind: "group", name: "a".repeat(100) }), parsed("group", false, "a".repeat(100)));
 hdr("unknown fields are ignored", header({ kind: "group", name: "Name", future: [1] }), parsed("group", false, "Name"));
+hdr("purpose is ignored on non-system headers", header({ kind: "group", name: "Name", purpose: "other" }), parsed("group", false, "Name"));
 hdr("moderation is true only for the boolean true", header({ kind: "group", moderation: "yes", name: "Lerngruppe" }),
     parsed("group", false, "Lerngruppe"));
 hdr("no header", "Mathe", null);

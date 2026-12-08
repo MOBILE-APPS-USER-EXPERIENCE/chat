@@ -185,7 +185,7 @@ Table user_metadata {
   value text [not null, note: 'status/bio text or avatar photo id; avatar media is an attached server photo']
   updated_at integer [not null]
   indexes { (chat_id, userid, key) [pk] }
-  Note: 'Projected from profile.set and avatar events in the system profiles chat; class A. Status is capped at 80 UTF-16 units, bio at 500 UTF-16 units. Avatar input is square PNG only in the current implementation, at most 5 MB; JPEG/WebP are not yet implemented.'
+  Note: 'Projected from profile.set and avatar events in the system profiles chat; class A. Status is capped at 80 UTF-16 units, bio at 500 UTF-16 units. Avatar input accepts a typical image, is cropped to a square and converted to PNG, with a 5 MB limit on the input image.'
 }
 
 // Relation rows. One row per ACTIVE tag of a message; removing a tag deletes the row.

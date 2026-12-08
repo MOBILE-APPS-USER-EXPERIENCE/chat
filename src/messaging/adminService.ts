@@ -1,6 +1,6 @@
 import { chatHeaderOf, isValidUserid } from "../envelope";
 import type { SystemSettingKey } from "../storage/settingsRegistry";
-import { SYSTEM_SETTINGS } from "../storage/settingsRegistry";
+import { SYSTEM_SETTINGS, validateSystemSetting } from "../storage/settingsRegistry";
 import type { AccountStorage } from "../storage/ports";
 import type { ChatWriter } from "./chatWriter";
 
@@ -80,6 +80,9 @@ export class AdminService {
   async setSetting(key: SystemSettingKey, value: unknown): Promise<void> {
     if (!Object.hasOwn(SYSTEM_SETTINGS, key)) {
       throw new Error(`Unknown setting: ${key}`);
+    }
+    if (!validateSystemSetting(key, value)) {
+      throw new Error(`Invalid value for setting: ${key}`);
     }
     if (!(await this.isAdmin())) throw new Error("Only an administrator can change settings");
     const chat = await this.adminChat();

@@ -162,6 +162,16 @@ export type ProjectedSystemAdminInput = Omit<
   "chatId" | "updatedAt"
 >;
 
+/** Complete one-chat projection replacement, including the state row written last. */
+export type ProjectedChatDataInput = {
+  tags: readonly ProjectedTagInput[];
+  reactions: readonly ProjectedReactionInput[];
+  admins: readonly ProjectedSystemAdminInput[];
+  settings: readonly ProjectedSystemSettingInput[];
+  metadata: readonly ProjectedUserMetadataInput[];
+  state: ChatProjectionRow;
+};
+
 /** One projected setting of a system `admin` chat. `value` is a JSON string. */
 export type SystemSettingRow = {
   chatId: number;

@@ -53,7 +53,6 @@ export function parseChatHeader(name: string): ChatHeader | null {
     return null;
   }
   if (!isRecord(value) || !isChatKind(value.kind)) return null;
-  if (value.purpose !== undefined && !isSystemPurpose(value.purpose)) return null;
   if (value.kind === "system") {
     if (!isSystemPurpose(value.purpose) || Object.hasOwn(value, "name")) return null;
     return {
@@ -64,9 +63,7 @@ export function parseChatHeader(name: string): ChatHeader | null {
     };
   }
   if (!isValidChatName(value.name)) return null;
-  return value.purpose === undefined
-    ? { kind: value.kind, moderation: value.moderation === true, name: value.name }
-    : { kind: value.kind, moderation: value.moderation === true, name: value.name, purpose: value.purpose };
+  return { kind: value.kind, moderation: value.moderation === true, name: value.name };
 }
 
 /**
@@ -89,9 +86,6 @@ export function buildChatName(header: ChatHeader): string {
   if (!isChatKind(header.kind) || typeof header.moderation !== "boolean") {
     throw new TypeError("Invalid chat header");
   }
-  if (header.purpose !== undefined && !isSystemPurpose(header.purpose)) {
-    throw new TypeError("Invalid chat purpose");
-  }
   if (header.kind === "system" && !isSystemPurpose(header.purpose)) {
     throw new TypeError("System chat requires a valid purpose");
   }
@@ -100,9 +94,7 @@ export function buildChatName(header: ChatHeader): string {
   }
   const value = header.kind === "system"
     ? { kind: header.kind, moderation: header.moderation, purpose: header.purpose }
-    : header.purpose === undefined
-      ? { kind: header.kind, moderation: header.moderation, name: header.name }
-      : { kind: header.kind, moderation: header.moderation, name: header.name, purpose: header.purpose };
+    : { kind: header.kind, moderation: header.moderation, name: header.name };
   const body = encodeBase64Url(encodeUtf8(JSON.stringify(value)));
   return `cc1.${body}`;
 }

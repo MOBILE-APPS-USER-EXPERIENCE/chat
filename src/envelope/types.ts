@@ -203,6 +203,7 @@ export interface ProjectChatInput {
   rows: ProjectionRow[];
   participants: string[];
   selfUserid: string | null;
+  registeredSettings?: Readonly<Record<string, (value: unknown) => boolean>>;
 }
 
 export type TimelineKind = "message" | "system" | "unreadable" | "newer-version";

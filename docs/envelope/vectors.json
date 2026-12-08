@@ -445,6 +445,15 @@
       }
     },
     {
+      "name": "purpose is ignored on non-system headers",
+      "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJuYW1lIjoiTmFtZSIsInB1cnBvc2UiOiJvdGhlciJ9",
+      "expect": {
+        "kind": "group",
+        "moderation": false,
+        "name": "Name"
+      }
+    },
+    {
       "name": "moderation is true only for the boolean true",
       "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJtb2RlcmF0aW9uIjoieWVzIiwibmFtZSI6Ikxlcm5ncnVwcGUifQ",
       "expect": {

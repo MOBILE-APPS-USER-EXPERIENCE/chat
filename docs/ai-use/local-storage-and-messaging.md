@@ -144,9 +144,9 @@ iterated on with human feedback; it was not accepted automatically.
   auto-joins missing selected chats, and excludes them from the chat list, invitations, public
   browsing and search. Roles, settings and profile metadata are projected atomically into
   `system_admins`, `system_settings` and `user_metadata`; writes use the existing envelope/outbox
-  path. This is not server-enforced access control. The current client partially implements ADR-014:
-  square PNG avatars up to 5 MB are accepted, while JPEG/WebP format support is not yet built,
-  and no registered settings currently exist in `SYSTEM_SETTINGS`.
+  path. This is not server-enforced access control. Typical image inputs are cropped to a centered
+  square and converted to PNG before the `avatar` event is enqueued. The input is limited to 5 MB.
+  No shared setting is registered by default: `SYSTEM_SETTINGS` remains empty.
 - Edit and delete (ADR-008) reuse that write path instead of adding a second one. A sent message
   becomes an `edit` or `delete` event through `ChatWriter`; an unsent row is rewritten in place by
   `ChatWriter.editPendingMessage`, which keeps the event id and the `replyTo` of the stored

@@ -422,7 +422,10 @@ describe("projectChat system events (ADR-013/014)", () => {
     rows: ProjectionRow[],
     purpose: "admin" | "profiles",
   ): ProjectChatInput {
-    return input(rows, { chat: { ...input(rows).chat, name: systemHeaderName(purpose) } });
+    return input(rows, {
+      chat: { ...input(rows).chat, name: systemHeaderName(purpose) },
+      registeredSettings: { support_url: () => true },
+    });
   }
 
   test("admin owner is always admin; grants and revokes apply in order to equal admins", () => {
@@ -461,7 +464,7 @@ describe("projectChat system events (ADR-013/014)", () => {
     expect(regularChat.counters.rejected).toBe(1);
   });
 
-  test("profile fields are author-only and last-write-wins; avatars require membership and photo data", () => {
+  test("profile fields are author-only and last-write-wins; avatars require photo data", () => {
     const result = projectChat(withSystemPurpose([
       row(1, member, wire(1, "profile.set", { key: "status", value: "first" })),
       row(2, member, wire(2, "profile.set", { key: "status", value: "latest" })),
@@ -474,7 +477,8 @@ describe("projectChat system events (ADR-013/014)", () => {
 
     expect(result.userMetadata).toEqual({
       member: { status: "latest", bio: "About me", avatarPhotoId: null },
+      outsider: { avatarPhotoId: "photo-outsider" },
     });
-    expect(result.counters.rejected).toBe(2);
+    expect(result.counters.rejected).toBe(1);
   });
 });

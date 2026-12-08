@@ -109,7 +109,7 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 | `role.revoke` | target `userid` | system chat with purpose `admin`; target is not the owner | author is an administrator immediately before the event | Revokes administrator status. |
 | `registry.set` | registered `key`, `value` | system chat with purpose `admin`; value passes the registered entry's validation | author is an administrator immediately before the event | Sets the registered setting. |
 | `profile.set` | optional `status` and/or `bio` | system chat with purpose `profiles`; fields meet the limits in ADR-014 | author updates their own profile | Sets the supplied profile fields. |
-| `avatar` | image attached to the event row | system chat with purpose `profiles`; square PNG, input at most 5 MB | author updates their own avatar | Sets the author's avatar (ADR-014). |
+| `avatar` | image attached to the event row | system chat with purpose `profiles`; typical image input cropped to a square and converted to PNG, input at most 5 MB | author updates their own avatar | Sets the author's avatar (ADR-014). |
 
 Reserved and treated as unknown: `pin`, `broadcast`, `thread.*`, `chat.upgrade`. Unknown types
 are valid envelopes. They are hidden and counted. The system-only events `role.grant`,

@@ -302,14 +302,7 @@ describe.each(backends)("ProjectionService (%s storage)", (_name, makeStorage) =
       { chatId: 1, userid: owner, isOwner: true, updatedAt: state.time },
       { chatId: 1, userid: member, isOwner: false, updatedAt: state.time },
     ]);
-    expect(await storage.systemSettings.listByChat(1)).toEqual([
-      {
-        chatId: 1,
-        key: "support_url",
-        value: '"https://example.invalid"',
-        updatedAt: state.time,
-      },
-    ]);
+    expect(await storage.systemSettings.listByChat(1)).toEqual([]);
     expect(await storage.userMetadata.listByChat(2)).toEqual([
       { chatId: 2, userid: member, key: "avatar", value: "photo-1", updatedAt: state.time },
       { chatId: 2, userid: member, key: "bio", value: "About me", updatedAt: state.time },
@@ -409,14 +402,14 @@ describe.each(backends)("ProjectionService (%s storage)", (_name, makeStorage) =
     expect(await storage.chatProjections.get(1)).toBeNull();
   });
 
-  it("writes the state row last, so a failed table write leaves it stale", async () => {
+  it("replaces all projection tables atomically and leaves the state stale on failure", async () => {
     const { storage } = await harness(makeStorage);
     await seed(storage);
     const failing: AccountStorage = {
       ...storage,
-      messageReactions: {
-        ...storage.messageReactions,
-        replaceProjected: async () => {
+      chatProjections: {
+        ...storage.chatProjections,
+        replaceAll: async () => {
           throw new Error("disk full");
         },
       },
@@ -429,8 +422,8 @@ describe.each(backends)("ProjectionService (%s storage)", (_name, makeStorage) =
     });
 
     await expect(broken.rebuildChat(1)).rejects.toThrow("disk full");
-    // The tags were written, the state row was not: the next trigger rebuilds again.
-    expect(await storage.messageTags.listByChat(1)).toHaveLength(1);
+    // The atomic replacement made no partial change, so the next trigger rebuilds again.
+    expect(await storage.messageTags.listByChat(1)).toEqual([]);
     expect(await storage.chatProjections.get(1)).toBeNull();
   });
 
