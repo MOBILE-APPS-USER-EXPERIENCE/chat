@@ -1,7 +1,8 @@
-import ConfirmDialog from "@/components/confirm-dialog";
 import AppearanceTestChat from "@/components/appearance-test-chat";
-import ProfileAvatarEditor from "@/components/profile-avatar-editor";
 import { AccessTokenField } from "@/components/auth/access-token-field";
+import ConfirmDialog from "@/components/confirm-dialog";
+import { Button, Input, TextArea } from "@/components/controls";
+import ProfileAvatarEditor from "@/components/profile-avatar-editor";
 import { session, useSession } from "@/session";
 import { serverRequiresAccessToken } from "@/session/serverHeaders";
 import { describeAuthError } from "@/utils/auth-error";
@@ -9,14 +10,13 @@ import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { Image, type ImageStyle } from "react-native";
 import { ScrollView, Spinner, Text, XStack, YStack } from "tamagui";
-import { Button, Input, TextArea } from "@/components/controls";
 
 import Header from "@/components/header";
 import { Spacing } from "@/config/layout";
 import { useAdminState } from "@/hooks/use-admin";
 import { useAppearance } from "@/hooks/use-appearance";
-import { useProfileImages } from "@/hooks/use-profile-images";
 import { useProfileAvatarImages } from "@/hooks/use-profile-avatar-images";
+import { useProfileImages } from "@/hooks/use-profile-images";
 import { useOwnProfile } from "@/hooks/use-profile-system";
 import { profileService } from "@/messaging/runtime";
 import { triggerPrimaryButtonHaptic } from "@/utils/primary-button-haptic";
@@ -203,10 +203,7 @@ export default function ProfileScreen() {
               </YStack>
 
               {serverRequiresAccessToken(sessionState.server.url) && (
-                <YStack gap={Spacing.two} self="stretch" mt={Spacing.three}>
-                  <Text fontSize={font(16)} color="text">
-                    Zugangstoken
-                  </Text>
+                <YStack gap={Spacing.two} self="stretch" my={Spacing.three}>
                   <AccessTokenField
                     serverId={sessionState.server.id}
                     serverUrl={sessionState.server.url}

@@ -24,7 +24,6 @@ export default function TabsLayout() {
           paddingTop: Spacing.two,
         },
         sceneStyle: {
-          paddingHorizontal: Spacing.two,
           backgroundColor: theme.background.val,
         },
       }}

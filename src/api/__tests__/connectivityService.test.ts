@@ -1,6 +1,10 @@
 import { ApiError, INVALID_RESPONSE_MESSAGE, NetworkError, isAccessDeniedError } from '../apiClient';
 import { checkAccess, ping } from '../connectivityService';
 
+jest.mock('expo-network', () => ({
+    getNetworkStateAsync: jest.fn().mockResolvedValue({ isConnected: true }),
+}));
+
 const fetchMock = jest.fn<Promise<Response>, [string, RequestInit?]>();
 const realFetch = globalThis.fetch;
 
