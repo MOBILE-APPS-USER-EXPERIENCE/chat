@@ -7,6 +7,7 @@ import type {
   ProjectChatInput,
   ProjectChatResult,
   ProjectionRow,
+  ReminderState,
   TimelineItem,
 } from "./types";
 
@@ -51,6 +52,7 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       tags: {},
       questions: [],
       votes: {},
+      reminders: [],
       preferences: {},
       admins: [],
       settings: {},
@@ -167,6 +169,7 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
   const tagsState = new Map<string, Map<string, { display: string; active: boolean }>>();
   const questionsState = new Map<string, { active: boolean; message: MessageState; serverId: number }>();
   const votesState = new Map<string, Map<string, boolean>>();
+  const remindersState = new Map<string, ReminderState & { deleted: boolean }>();
   const preferences: Record<string, Record<string, unknown>> = {};
   const settingsState = new Map<string, unknown>();
   const userMetadataState = new Map<string, { status?: string; bio?: string; avatarPhotoId?: string | null }>();
@@ -341,6 +344,21 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       continue;
     }
 
+    if (event.type === "reminder") {
+      // ADR-013: every participant may create, change, finish or delete; the last event wins.
+      if (participation === "outsider") {
+        counters.rejected += 1;
+        continue;
+      }
+      const { rid, title, due, note, state } = event.payload;
+      remindersState.set(rid, {
+        rid, title, due, note: note ?? null, done: state === "done", deleted: state === "deleted",
+        createdBy: remindersState.get(rid)?.createdBy ?? author,
+        changedBy: author,
+      });
+      continue;
+    }
+
     if (event.type === "chat.rename") {
       if (author !== owner) {
         counters.rejected += 1;
@@ -397,6 +415,11 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
     if (authors.length > 0) votes[target] = authors;
   }
 
+  const reminders: ReminderState[] = [...remindersState.values()]
+    .filter((reminder) => !reminder.deleted)
+    .map(({ deleted: _deleted, ...reminder }) => reminder)
+    .sort((left, right) => left.due - right.due || (left.rid < right.rid ? -1 : 1));
+
   // Collapse runs of outsider messages into one group.
   for (let index = 0; index < timeline.length;) {
     const item = timeline[index];
@@ -427,6 +450,7 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
     tags,
     questions,
     votes,
+    reminders,
     preferences,
     admins: [...admins].sort(),
     settings: Object.fromEntries(settingsState),
