@@ -7,17 +7,20 @@ export function useAdminState(userid?: string): {
   isOwner: boolean;
   admins: { userid: string; isOwner: boolean }[];
   loading: boolean;
+  error?: string;
 } {
   const [isAdmin, setIsAdmin] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [admins, setAdmins] = useState<{ userid: string; isOwner: boolean }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
   const requestId = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
     const load = (): void => {
       const id = ++requestId.current;
+      setError(undefined);
       void Promise.all([
         adminService.isAdmin(userid),
         adminService.isOwner(userid),
@@ -29,7 +32,13 @@ export function useAdminState(userid?: string): {
         setAdmins(rows);
         setLoading(false);
       }).catch(() => {
-        if (!cancelled && id === requestId.current) setLoading(false);
+        if (!cancelled && id === requestId.current) {
+          setIsAdmin(false);
+          setIsOwner(false);
+          setAdmins([]);
+          setError("Der Admin-Status konnte nicht geladen werden.");
+          setLoading(false);
+        }
       });
     };
     load();
@@ -42,5 +51,5 @@ export function useAdminState(userid?: string): {
     };
   }, [userid]);
 
-  return { isAdmin, isOwner, admins, loading };
+  return { isAdmin, isOwner, admins, loading, error };
 }

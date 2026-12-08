@@ -9,6 +9,7 @@ import { Spacing } from "@/config/layout";
 import { useChat } from "@/hooks/use-chat";
 import { useChatMembers } from "@/hooks/use-chat-members";
 import { useChatMembership } from "@/hooks/use-chat-membership";
+import { useProfileAvatarImages } from "@/hooks/use-profile-avatar-images";
 import { useProfiles } from "@/hooks/use-profiles";
 import { useSession } from "@/session";
 import { chatDisplayName } from "@/utils/chat-actions";
@@ -25,11 +26,15 @@ import {
 /** Minimum touch target of 44 × 44 (accessibility guideline), built from the spacing scale. */
 const TOUCH_TARGET = Spacing.six + Spacing.one;
 
-function MemberLine({ member, invited }: Readonly<{ member: ChatMemberView; invited: boolean }>) {
+function MemberLine({ member, invited, avatarImage }: Readonly<{
+  member: ChatMemberView;
+  invited: boolean;
+  avatarImage?: string;
+}>) {
   const hint = [member.isSelf && "(Du)", member.isOwner && "Ersteller"].filter(Boolean).join(" · ");
   return (
     <XStack items="center" gap={Spacing.three} py={Spacing.one} opacity={invited ? 0.5 : 1}>
-      <Avatar label={`Avatar für ${member.name}`} placeholder={member.initials} />
+      <Avatar label={`Avatar für ${member.name}`} placeholder={member.initials} image={avatarImage} />
       <YStack flex={1} minW={0}>
         <Text color="text" fontWeight="600" numberOfLines={1}>{member.name}</Text>
         {hint.length > 0 && <Text color="textSecondary" fontSize={12}>{hint}</Text>}
@@ -51,6 +56,8 @@ export default function ChatInfoScreen() {
   const { profiles } = useProfiles();
   const session = useSession();
   const selfUserid = session.status === "signed_in" ? session.account.userid : "";
+  const memberUserids = useMemo(() => members.map((member) => member.userid), [members]);
+  const { images: avatarImages, error: avatarError } = useProfileAvatarImages(memberUserids);
   const membership = useChatMembership(() => router.dismissTo("/"));
 
   const grouped = useMemo(
@@ -97,7 +104,12 @@ export default function ChatInfoScreen() {
           <YStack gap={Spacing.one}>
             <Text color="text" fontWeight="700">Mitglieder</Text>
             {grouped.joined.map((member) => (
-              <MemberLine key={member.userid} member={member} invited={false} />
+              <MemberLine
+                key={member.userid}
+                member={member}
+                invited={false}
+                avatarImage={avatarImages[member.userid.toLowerCase()]}
+              />
             ))}
           </YStack>
 
@@ -105,10 +117,16 @@ export default function ChatInfoScreen() {
             <YStack gap={Spacing.one}>
               <Text color="text" fontWeight="700">Eingeladen</Text>
               {grouped.invited.map((member) => (
-                <MemberLine key={member.userid} member={member} invited />
+                <MemberLine
+                  key={member.userid}
+                  member={member}
+                  invited
+                  avatarImage={avatarImages[member.userid.toLowerCase()]}
+                />
               ))}
             </YStack>
           )}
+          {!!avatarError && <Text role="alert" color="error">{avatarError}</Text>}
 
           {(mayLeave || mayDelete) && (
             <YStack gap={Spacing.two}>
