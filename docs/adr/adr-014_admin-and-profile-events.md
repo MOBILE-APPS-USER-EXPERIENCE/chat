@@ -1,6 +1,6 @@
 # ADR-014: Administrator and profile events
 
-- Status: Accepted
+- Status: Accepted, partially implemented
 - Related: ADR-013, `docs/envelope-v1.md`
 
 ## Context

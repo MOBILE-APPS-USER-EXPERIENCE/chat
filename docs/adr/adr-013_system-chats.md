@@ -1,6 +1,6 @@
 # ADR-013: Global system chats identified by purpose
 
-- Status: Accepted
+- Status: Accepted, partially implemented
 - Related: ADR-011, ADR-014, `docs/envelope-v1.md`
 
 ## Context
