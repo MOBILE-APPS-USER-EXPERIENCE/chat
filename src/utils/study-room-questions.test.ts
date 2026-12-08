@@ -27,6 +27,9 @@ function projection(patch: Partial<ProjectChatResult>): ProjectChatResult {
     votes: {},
     reminders: [],
     preferences: {},
+    admins: [],
+    settings: {},
+    userMetadata: {},
     counters: { undecodable: 0, newerVersion: 0, unknownType: 0, rejected: 0, duplicates: 0, plain: 0 },
     ...patch,
   };

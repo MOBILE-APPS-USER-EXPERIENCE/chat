@@ -1,5 +1,5 @@
 import { decodeBase64Url, encodeBase64Url } from "./base64url";
-import type { ChatHeader, ChatKind } from "./types";
+import type { ChatHeader, ChatKind, SystemPurpose } from "./types";
 import { decodeUtf8, encodeUtf8 } from "./utf8";
 
 const headerPattern = /^cc1\.([A-Za-z0-9_-]+)$/;
@@ -25,6 +25,10 @@ export function isChatKind(value: unknown): value is ChatKind {
     value === "study-room";
 }
 
+export function isSystemPurpose(value: unknown): value is SystemPurpose {
+  return value === "admin" || value === "profiles";
+}
+
 /** 2 to 100 units, at least 2 after trimming, no control characters. `<`, `>` and quotes are fine. */
 export function isValidChatName(name: unknown): name is string {
   return typeof name === "string" &&
@@ -48,7 +52,17 @@ export function parseChatHeader(name: string): ChatHeader | null {
   } catch {
     return null;
   }
-  if (!isRecord(value) || !isChatKind(value.kind) || !isValidChatName(value.name)) return null;
+  if (!isRecord(value) || !isChatKind(value.kind)) return null;
+  if (value.kind === "system") {
+    if (!isSystemPurpose(value.purpose) || Object.hasOwn(value, "name")) return null;
+    return {
+      kind: "system",
+      moderation: value.moderation === true,
+      name: value.purpose,
+      purpose: value.purpose,
+    };
+  }
+  if (!isValidChatName(value.name)) return null;
   return { kind: value.kind, moderation: value.moderation === true, name: value.name };
 }
 
@@ -72,12 +86,16 @@ export function buildChatName(header: ChatHeader): string {
   if (!isChatKind(header.kind) || typeof header.moderation !== "boolean") {
     throw new TypeError("Invalid chat header");
   }
-  if (!isValidChatName(header.name)) {
+  if (header.kind === "system" && !isSystemPurpose(header.purpose)) {
+    throw new TypeError("System chat requires a valid purpose");
+  }
+  if (header.kind !== "system" && !isValidChatName(header.name)) {
     throw new RangeError("Chat name must be 2 to 100 characters without control characters");
   }
-  const body = encodeBase64Url(
-    encodeUtf8(JSON.stringify({ kind: header.kind, moderation: header.moderation, name: header.name })),
-  );
+  const value = header.kind === "system"
+    ? { kind: header.kind, moderation: header.moderation, purpose: header.purpose }
+    : { kind: header.kind, moderation: header.moderation, name: header.name };
+  const body = encodeBase64Url(encodeUtf8(JSON.stringify(value)));
   return `cc1.${body}`;
 }
 

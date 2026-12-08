@@ -1,5 +1,6 @@
 // src_envelope_types.ts
 export type ChatKind = "group" | "direct" | "personal" | "system" | "study-room";
+export type SystemPurpose = "admin" | "profiles";
 
 /** The decoded chat header (envelope spec section 3). The server chat name is `cc1.<base64url JSON>`. */
 export interface ChatHeader {
@@ -7,6 +8,7 @@ export interface ChatHeader {
   moderation: boolean;
   /** Display name, 2 to 100 UTF-16 units. */
   name: string;
+  purpose?: SystemPurpose;
 }
 
 export type Reference = string; //NOSONAR it is just for type clarity, not a real type
@@ -89,6 +91,24 @@ export interface PreferenceSetPayload {
   value: unknown;
 }
 
+export interface RolePayload {
+  userid: string;
+}
+
+export interface RegistrySetPayload {
+  key: string;
+  value: unknown;
+}
+
+export interface ProfileSetPayload {
+  key: "status" | "bio";
+  value: string;
+}
+
+export interface AvatarPayload {
+  remove?: boolean;
+}
+
 export type PayloadlessEventType = "joined" | "left";
 export type KnownEventType =
   | "message"
@@ -103,7 +123,12 @@ export type KnownEventType =
   | "joined"
   | "left"
   | "chat.rename"
-  | "preference.set";
+  | "preference.set"
+  | "role.grant"
+  | "role.revoke"
+  | "registry.set"
+  | "profile.set"
+  | "avatar";
 
 export type KnownEventPayload =
   | MessagePayload
@@ -117,7 +142,11 @@ export type KnownEventPayload =
   | ReminderPayload
   | Record<string, never>
   | ChatRenamePayload
-  | PreferenceSetPayload;
+  | PreferenceSetPayload
+  | RolePayload
+  | RegistrySetPayload
+  | ProfileSetPayload
+  | AvatarPayload;
 
 export interface EnvelopeEvent<T extends string = string, P = Record<string, unknown>> {
   id: string;
@@ -137,7 +166,11 @@ export type KnownEnvelopeEvent =
   | EnvelopeEvent<"reminder", ReminderPayload>
   | EnvelopeEvent<"joined" | "left", Record<string, never>>
   | EnvelopeEvent<"chat.rename", ChatRenamePayload>
-  | EnvelopeEvent<"preference.set", PreferenceSetPayload>;
+  | EnvelopeEvent<"preference.set", PreferenceSetPayload>
+  | EnvelopeEvent<"role.grant" | "role.revoke", RolePayload>
+  | EnvelopeEvent<"registry.set", RegistrySetPayload>
+  | EnvelopeEvent<"profile.set", ProfileSetPayload>
+  | EnvelopeEvent<"avatar", AvatarPayload>;
 
 /**
  * `Omit` that distributes over a union, so each member keeps its own payload type instead of
@@ -183,6 +216,7 @@ export interface ProjectionRow {
   serverId: number;
   author: string;
   text: string | null;
+  photoId?: string | null;
 }
 
 export interface ProjectionChat {
@@ -198,6 +232,7 @@ export interface ProjectChatInput {
   rows: ProjectionRow[];
   participants: string[];
   selfUserid: string | null;
+  registeredSettings?: Readonly<Record<string, (value: unknown) => boolean>>;
 }
 
 export type TimelineKind = "message" | "system" | "unreadable" | "newer-version";
@@ -238,6 +273,9 @@ export interface ProjectChatResult {
   /** ADR-013: reminders that are not deleted, by due time. */
   reminders: ReminderState[];
   preferences: Record<string, Record<string, unknown>>;
+  admins: string[];
+  settings: Record<string, unknown>;
+  userMetadata: Record<string, { status?: string; bio?: string; avatarPhotoId?: string | null }>;
   counters: {
     undecodable: number;
     newerVersion: number;

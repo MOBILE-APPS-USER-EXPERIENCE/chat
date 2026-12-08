@@ -62,19 +62,23 @@ UTF-8 JSON object
 |---|---|
 | `kind` | `group`, `direct`, `personal`, `system` or `study-room` |
 | `moderation` | `true` only for the boolean `true`; anything else, including missing, is `false` |
-| `name` | String of 2 to 100 UTF-16 units, at least 2 after trimming, no control characters (U+0000 to U+001F, U+007F). `<`, `>` and quotes are allowed. |
+| `name` | For non-system kinds: string of 2 to 100 UTF-16 units, at least 2 after trimming, no control characters (U+0000 to U+001F, U+007F). `<`, `>` and quotes are allowed. A system header must not contain `name`. |
+| `purpose` | Required for kind `system`; string matching `^[a-z][a-z0-9-]{1,31}$`. Interpreted only for system headers. |
 
-Unknown fields are ignored. The body is decoded with the same rules as the envelope body (section 2).
-`ccN.` with N not 1 is not a header. A name that fails any rule is not a header: the chat is
-ignored completely (not listed, not polled, not searched, not browsable, no invites shown).
+Unknown fields are ignored. For non-system kinds, header handling is unchanged; `purpose` is not
+interpreted. For kind `system`, `purpose` is required and `name` is forbidden. The body is decoded
+with the same rules as the envelope body (section 2).
+`ccN.` with N not 1 is not a header. A header that fails any applicable rule is invalid: the chat
+is ignored completely (not listed, not polled, not searched, not browsable, no invites shown).
 Chat 0 is never ours.
 
 Consistency: kind `direct` requires the server flag `directchat`; every other kind requires it to
 be false. A mismatch makes the header invalid.
 
-The header is authentic by construction: only the creator sets a chat name, and the creator is the
-owner. There is no upgrade of existing chats and no legacy region: every row of a chat with a
-valid header is interpreted as in section 6.
+The header is set by the chat creator, who is the owner. This identifies the creator but does not
+reserve a system purpose; see ADR-013 for the controlled first-setup procedure and its limits.
+There is no upgrade of existing chats and no legacy region: every row of a chat with a valid header
+is interpreted as in section 6.
 
 `study-room` is a group chat for learning. The name encodes exam number, module and progress
 (`src/utils/study-room-name.ts`). The kind only differs in the UI (own tab, questions and votes,
@@ -102,9 +106,16 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 | `joined`, `left` | none | | none (see 6.2) | Opens or closes a membership interval of the author. |
 | `chat.rename` | `name` (2..100 after trim) | | author is the owner | Display-name override. The last one wins. |
 | `preference.set` | `key`, optional `chatId` (integer), `value` (JSON, at most 2000 characters serialised) | `key` is registered | personal chat only, author is the owner and is the current user | Last wins per `(key, chatId)`. Keys: `learning_status`, `mute`, `read_marker`. |
+| `role.grant` | target `userid` | system chat with purpose `admin` | author is an administrator immediately before the event | Grants administrator status. |
+| `role.revoke` | target `userid` | system chat with purpose `admin`; target is not the owner | author is an administrator immediately before the event | Revokes administrator status. |
+| `registry.set` | registered `key`, `value` | system chat with purpose `admin`; value passes the registered entry's validation | author is an administrator immediately before the event | Sets the registered setting. |
+| `profile.set` | optional `status` and/or `bio` | system chat with purpose `profiles`; fields meet the limits in ADR-014 | author updates their own profile | Sets the supplied profile fields. |
+| `avatar` | image attached to the event row | system chat with purpose `profiles`; typical image input cropped to a square and converted to PNG, input at most 5 MB | author updates their own avatar | Sets the author's avatar (ADR-014). |
 
-Reserved and treated as unknown: `pin`, `broadcast`, `role.*`, `registry.*`, `avatar`,
-`thread.*`, `chat.upgrade`. Unknown types are valid envelopes. They are hidden and counted.
+Reserved and treated as unknown: `pin`, `broadcast`, `thread.*`, `chat.upgrade`. Unknown types
+are valid envelopes. They are hidden and counted. The system-only events `role.grant`,
+`role.revoke`, `registry.set`, `profile.set` and `avatar` are interpreted only in their matching
+system chat; elsewhere they are rejected.
 
 In a `personal` chat only `preference.set` is interpreted. In a personal chat every other known
 event type is hidden and counted as rejected. In all other chats `preference.set` is ignored

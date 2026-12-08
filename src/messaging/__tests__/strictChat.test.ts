@@ -32,7 +32,7 @@ const chat = (overrides: Partial<ChatRow> = {}): ChatRow => ({
   ...overrides,
 });
 
-const row = (id: number, userid: string, text: string | null): RawMessage => ({
+const row = (id: number, userid: string, text: string | null, photoId: string | null = null): RawMessage => ({
   chatId: 42,
   id,
   userid,
@@ -44,7 +44,7 @@ const row = (id: number, userid: string, text: string | null): RawMessage => ({
   receivedAt: 2000 + id,
   important: false,
   text,
-  photoId: null,
+  photoId,
   fileId: null,
   position: null,
 });
@@ -141,12 +141,12 @@ describe("toProjectionInput", () => {
     const input = toProjectionInput({
       chat: chat(),
       members: [{ userid: owner, role: "owner" }],
-      rows: [row(1, owner, null), row(2, owner, "Hallo")],
+      rows: [row(1, owner, null), row(2, owner, "Hallo", "photo-2")],
       selfUserid: owner,
     });
     expect(input.rows).toEqual([
-      { serverId: 1, author: owner, text: null },
-      { serverId: 2, author: owner, text: "Hallo" },
+      { serverId: 1, author: owner, text: null, photoId: null },
+      { serverId: 2, author: owner, text: "Hallo", photoId: "photo-2" },
     ]);
   });
 

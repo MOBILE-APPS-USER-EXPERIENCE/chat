@@ -7,6 +7,7 @@ import type {
 } from "../envelope";
 import { buildChatName, decodeText, MAX_CHAT_NAME_LENGTH } from "../envelope";
 import type { ChatRow, MemberRole, OutboxRow, OutboxStatus, RawMessage } from "../storage/types";
+import { SYSTEM_SETTINGS } from "../storage/settingsRegistry";
 
 /**
  * Turns a user-visible chat name into a server chat name, the header (ADR-011): control characters
@@ -86,7 +87,11 @@ export function toProjectionInput(input: {
   rows: RawMessage[];
   /** `null` when the caller only needs the timeline (e.g. the chat-list preview) and not the self view. */
   selfUserid: string | null;
+  registeredSettings?: Readonly<Record<string, (value: unknown) => boolean>>;
 }): ProjectChatInput {
+  const registeredSettings = input.registeredSettings ?? Object.fromEntries(
+    Object.entries(SYSTEM_SETTINGS).map(([key, entry]) => [key, entry.validate]),
+  );
   return {
     chat: {
       id: input.chat.id,
@@ -99,11 +104,13 @@ export function toProjectionInput(input: {
       serverId: row.id,
       author: row.userid,
       text: row.text,
+      photoId: row.photoId,
     })),
     participants: input.members
       .filter((member) => member.role === "owner" || member.role === "member")
       .map((member) => member.userid),
     selfUserid: input.selfUserid,
+    registeredSettings,
   };
 }
 

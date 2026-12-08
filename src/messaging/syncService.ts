@@ -1,4 +1,4 @@
-import { chatHeaderOf } from '@/envelope';
+import { buildChatName, chatHeaderOf, type SystemPurpose } from '@/envelope';
 import type { ChatRow } from '../storage/types';
 import { AccessDeniedError, InvalidTokenError } from './errors';
 import { pollChat } from './pollChat';
@@ -6,6 +6,7 @@ import type {
     ChatRefreshResult, CycleDetails, CycleOptions, CycleResult, PollResult, SyncConfig, SyncDeps, SyncErrorInfo,
 } from './ports';
 import { DEFAULT_SYNC_CONFIG } from './ports';
+import { resolveSystemChats } from '../utils/system-chats';
 
 type StopReason = 'offline' | 'access_denied' | 'invalid_token' | 'aborted';
 type Attempt<T> = { ok: true; value: T } | { ok: false };
@@ -40,6 +41,8 @@ export class SyncService {
     private lastProfilesAt: number | undefined;
     private readonly lastOtherPollAt = new Map<number, number>();
     private readonly lastMissingCheckAt = new Map<number, number>();
+    private fullSystemSnapshotSeen = false;
+    private readonly systemReconcileInFlight = new Set<SystemPurpose>();
     /** Per-chat promise chain; entries never reject. */
     private readonly pollTails = new Map<number, Promise<void>>();
 
@@ -144,6 +147,7 @@ export class SyncService {
         const fetched = await this.attempt(null, report.errors, () => this.deps.api.getChats());
         this.assertAlive();
         if (!fetched.ok) return;   // report.chats stays 'failed'; nothing is applied
+        this.fullSystemSnapshotSeen = true;
         // ADR-011: only chats with a valid header exist for this app. Chat 0 and foreign chats are
         // dropped here, so they are never stored, polled, listed or searched.
         const ours = fetched.value.filter(chat => chatHeaderOf(chat) !== null);
@@ -161,6 +165,7 @@ export class SyncService {
         } else {
             report.chats = 'failed';
         }
+        await this.reconcileSystemChats(ours, report);
     }
 
     private async syncProfiles(report: CycleDetails): Promise<void> {
@@ -193,13 +198,23 @@ export class SyncService {
         this.assertAlive();
         if (!listed.ok) return;
         const rows = listed.value;
+        const lowestSystem = new Map<SystemPurpose, number>();
+        for (const row of rows) {
+            const header = chatHeaderOf(row);
+            if (header?.kind !== 'system' || header.purpose === undefined) continue;
+            const current = lowestSystem.get(header.purpose);
+            if (current === undefined || row.id < current) {
+                lowestSystem.set(header.purpose, row.id);
+            }
+        }
         const handled = new Set<number>();
 
         // The open chat is polled every cycle, if joined.
         const open = opts.openChatId === undefined
             ? undefined
             : rows.find(row => row.id === opts.openChatId && row.joined &&
-                row.missingSince === null && row.goneAt === null);
+                row.missingSince === null && row.goneAt === null &&
+                this.isResolvedSystemChat(row, lowestSystem));
         if (open !== undefined) {
             handled.add(open.id);
             await this.pollOne(open, report);
@@ -207,6 +222,7 @@ export class SyncService {
 
         // Other chats: only when due, one request at a time (sequential, to spare the server).
         for (const row of rows) {
+            if (!this.isResolvedSystemChat(row, lowestSystem)) continue;
             if (handled.has(row.id) || !row.joined || row.missingSince !== null || row.goneAt !== null) continue;
             if (!this.isDue(this.lastOtherPollAt.get(row.id), this.config.otherChatsIntervalMs)) continue;
             handled.add(row.id);
@@ -215,6 +231,7 @@ export class SyncService {
 
         // Chats that getchats stopped listing: existence check, at most once per interval.
         for (const row of rows) {
+            if (!this.isResolvedSystemChat(row, lowestSystem)) continue;
             if (handled.has(row.id) || row.missingSince === null || row.goneAt !== null ||
                 row.polledUpTo <= 0) continue;
             if (!this.isDue(this.lastMissingCheckAt.get(row.id), this.config.missingCheckIntervalMs)) continue;
@@ -231,6 +248,116 @@ export class SyncService {
         if (outcome.value.status === 'aborted') throw new CycleStop('aborted');
         report.polled.push({ chatId: row.id, result: outcome.value });
 
+    }
+
+    private async reconcileSystemChats(
+        snapshot: readonly import('../storage/types').ChatSnapshot[],
+        report: CycleDetails,
+    ): Promise<void> {
+        if (this.deps.chatActions === undefined) return;
+        for (const purpose of ['admin', 'profiles'] as const) {
+            if (!this.alive()) return;
+            if (this.systemReconcileInFlight.has(purpose)) continue;
+            this.systemReconcileInFlight.add(purpose);
+            try {
+                await this.reconcileSystemPurpose(purpose, snapshot, report);
+            } finally {
+                this.systemReconcileInFlight.delete(purpose);
+            }
+        }
+    }
+
+    private async reconcileSystemPurpose(
+        purpose: SystemPurpose,
+        snapshot: readonly import('../storage/types').ChatSnapshot[],
+        report: CycleDetails,
+    ): Promise<void> {
+        let resolved = resolveSystemChats(snapshot)[purpose];
+
+        if (resolved !== null && !resolved.joined) {
+            const joined = await this.attempt(resolved.id, report.errors, () =>
+                this.deps.chatActions!.joinChat(resolved!.id));
+            if (!joined.ok) return;
+            await this.enqueueSystemJoined(resolved.id);
+            await this.refreshSystemSnapshot(report);
+            return;
+        }
+
+        if (resolved !== null) {
+            return;
+        }
+
+        if (!this.fullSystemSnapshotSeen) return;
+        const sentName = buildChatName({
+            kind: 'system',
+            moderation: false,
+            purpose,
+            name: purpose,
+        });
+        const created = await this.attempt(null, report.errors, () =>
+            this.deps.chatActions!.createChat(sentName, true, false));
+        if (!created.ok) return;
+        const createdId = created.value;
+        const reread = await this.attempt(createdId, report.errors, () => this.deps.api.getChats());
+        if (!reread.ok) return;
+        await this.applySystemSnapshot(reread.value, report);
+
+        const storedName = await this.deps.storage.chats.get(createdId);
+        this.assertAlive();
+        if (storedName === null || storedName.name !== sentName) {
+            await this.attempt(createdId, report.errors, () =>
+                this.deps.chatActions!.deleteChat(createdId));
+            return;
+        }
+
+        const rereadResolved = resolveSystemChats(
+            reread.value.filter(chat => chatHeaderOf(chat) !== null),
+        )[purpose];
+        if (rereadResolved !== null && rereadResolved.id < createdId) {
+            await this.attempt(createdId, report.errors, () =>
+                this.deps.chatActions!.deleteChat(createdId));
+            resolved = rereadResolved;
+        } else {
+            resolved = rereadResolved ?? null;
+        }
+
+        if (resolved !== null && !resolved.joined) {
+            const joined = await this.attempt(resolved.id, report.errors, () =>
+                this.deps.chatActions!.joinChat(resolved.id));
+            if (joined.ok) await this.enqueueSystemJoined(resolved.id);
+        }
+    }
+
+    private async refreshSystemSnapshot(report: CycleDetails): Promise<void> {
+        const reread = await this.attempt(null, report.errors, () => this.deps.api.getChats());
+        if (reread.ok) await this.applySystemSnapshot(reread.value, report);
+    }
+
+    private async applySystemSnapshot(
+        fetched: readonly import('../storage/types').ChatSnapshot[],
+        report: CycleDetails,
+    ): Promise<void> {
+        const ours = fetched.filter(chat => chatHeaderOf(chat) !== null);
+        const snapshotJson = JSON.stringify(ours);
+        if (snapshotJson === this.lastAppliedChatsSnapshot) {
+            report.chats = 'unchanged';
+            return;
+        }
+        const applied = await this.attempt(null, report.errors, () =>
+            this.deps.storage.chats.applySnapshot(ours, this.deps.now()));
+        if (applied.ok) {
+            this.lastAppliedChatsSnapshot = snapshotJson;
+            report.chats = 'updated';
+        }
+    }
+
+    private async enqueueSystemJoined(chatId: number): Promise<void> {
+        if (this.deps.enqueueJoined === undefined) return;
+        try {
+            await this.deps.enqueueJoined(chatId);
+        } catch {
+            // The next sync repairs a missing joined event; this callback must not fail reconciliation.
+        }
     }
 
     // ---- per-chat operations (serialized) --------------------------------------------------
@@ -310,6 +437,15 @@ export class SyncService {
 
     private isDue(last: number | undefined, intervalMs: number): boolean {
         return last === undefined || this.deps.now() - last >= intervalMs;
+    }
+
+    private isResolvedSystemChat(
+        row: ChatRow,
+        lowestSystem: ReadonlyMap<SystemPurpose, number>,
+    ): boolean {
+        const header = chatHeaderOf(row);
+        if (header?.kind !== 'system' || header.purpose === undefined) return true;
+        return lowestSystem.get(header.purpose) === row.id;
     }
 
 }

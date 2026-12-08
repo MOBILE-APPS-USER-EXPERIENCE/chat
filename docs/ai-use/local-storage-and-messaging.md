@@ -40,6 +40,11 @@ AI-assisted work included:
   HTTP 403 responses with the generic invalid-response message trigger an escalating probe backoff and an `access_denied` sync status; login, logout and ping remain ungated.
 - Implementing time display: server wall-clock `time` is converted to epoch
   `sentAt` through a per-server zone map, with a 24-hour `formatClock`.
+- Implementing the global system-chat convention (ADR-013/ADR-014): deriving
+  system chats only from the strict header `purpose`, selecting the lowest chat
+  id per purpose, reconciling and auto-joining both purposes, projecting
+  admin/profile state into typed account tables, and issuing admin/profile
+  changes as envelope events through the existing outbox.
 
 The team also made changes independently, including UI improvements, temporary
 server selection and web hosting configuration. AI output was reviewed and
@@ -134,6 +139,14 @@ iterated on with human feedback; it was not accepted automatically.
   system item missing or `left`, and no queued `joined`), applied by `SyncScheduler` after every
   successful cycle for chats that were polled at least once, at most once per chat and
   account session.
+- ADR-013/ADR-014 implement global system chats as client conventions. The sync selects
+  `admin` and `profiles` only by strict-header `purpose` and the lowest chat id, reconciles and
+  auto-joins missing selected chats, and excludes them from the chat list, invitations, public
+  browsing and search. Roles, settings and profile metadata are projected atomically into
+  `system_admins`, `system_settings` and `user_metadata`; writes use the existing envelope/outbox
+  path. This is not server-enforced access control. Typical image inputs are cropped to a centered
+  square and converted to PNG before the `avatar` event is enqueued. The input is limited to 5 MB.
+  No shared setting is registered by default: `SYSTEM_SETTINGS` remains empty.
 - Edit and delete (ADR-008) reuse that write path instead of adding a second one. A sent message
   becomes an `edit` or `delete` event through `ChatWriter`; an unsent row is rewritten in place by
   `ChatWriter.editPendingMessage`, which keeps the event id and the `replyTo` of the stored

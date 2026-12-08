@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
 import { decodeBase64Url, encodeBase64Url } from "./base64url";
-import { decodeText, encodeEvent, validateEvent } from "./codec";
+import { decodeText, encodeEvent, isValidUserid, validateEvent } from "./codec";
 import { decodeUtf8, encodeUtf8 } from "./utf8";
 
 function random(seed: number): () => number {
@@ -108,6 +108,61 @@ describe("question and vote events (ADR-009)", () => {
     expect(
       validateEvent({ id: "event-00000001", type: "vote", payload: { target: "event-00000003", active: "yes" } }).ok,
     ).toBe(false);
+  });
+});
+
+describe("administrator and profile events (ADR-014)", () => {
+  test("validates lowercase HSE userids and role targets", () => {
+    expect(validateEvent({
+      id: "event-00000001",
+      type: "role.grant",
+      payload: { userid: "abcdit01" },
+    })).toMatchObject({ ok: true, known: true, event: { payload: { userid: "abcdit01" } } });
+    expect(isValidUserid("abcdit01")).toBe(true);
+    expect(isValidUserid("ABCDIT01")).toBe(false);
+    expect(isValidUserid("abcdit1")).toBe(false);
+    expect(validateEvent({
+      id: "event-00000001",
+      type: "role.revoke",
+      payload: { userid: "ABCDIT01" },
+    }).ok).toBe(false);
+  });
+
+  test("validates serialized registry values and profile field limits", () => {
+    expect(validateEvent({
+      id: "event-00000001",
+      type: "registry.set",
+      payload: { key: "external.setting-v2", value: "x".repeat(1998) },
+    }).ok).toBe(true);
+    expect(validateEvent({
+      id: "event-00000001",
+      type: "registry.set",
+      payload: { key: "support_url", value: "x".repeat(1999) },
+    }).ok).toBe(false);
+    expect(validateEvent({
+      id: "event-00000001",
+      type: "profile.set",
+      payload: { key: "status", value: "x".repeat(80) },
+    }).ok).toBe(true);
+    expect(validateEvent({
+      id: "event-00000001",
+      type: "profile.set",
+      payload: { key: "bio", value: "x".repeat(501) },
+    }).ok).toBe(false);
+  });
+
+  test("avatar accepts only an optional boolean remove flag", () => {
+    expect(validateEvent({ id: "event-00000001", type: "avatar", payload: {} }).ok).toBe(true);
+    expect(validateEvent({
+      id: "event-00000001",
+      type: "avatar",
+      payload: { remove: true },
+    })).toMatchObject({ ok: true, known: true, event: { payload: { remove: true } } });
+    expect(validateEvent({
+      id: "event-00000001",
+      type: "avatar",
+      payload: { remove: "true" },
+    }).ok).toBe(false);
   });
 });
 

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { storageEvents, syncRuntime } from "../messaging/runtime";
 import type { ChatRow } from "../storage/types";
 import { keepIfEqual } from "../utils/keep-if-equal";
+import { selectUserVisibleChats } from "../utils/chat-lists";
 
 const STORAGE_RETRY_MS = 200;
 
@@ -36,7 +37,7 @@ export function useChats(filter?: { joined?: boolean }): {
         .list(joined === undefined ? undefined : { joined })
         .then((rows) => {
           if (cancelled || id !== requestId.current) return; // a later request already won
-          setChats((previous) => keepIfEqual(previous, rows));
+          setChats((previous) => keepIfEqual(previous, selectUserVisibleChats(rows)));
           setLoading(false);
         })
         .catch(() => {

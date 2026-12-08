@@ -8,6 +8,9 @@ import type {
   ProfileRow,
   RawMessage,
   SettingRow,
+  SystemAdminRow,
+  SystemSettingRow,
+  UserMetadataRow,
 } from "../types";
 import type {
   accountSettings,
@@ -20,6 +23,9 @@ import type {
   outbox,
   profiles,
   rawMessages,
+  systemAdmins,
+  systemSettings,
+  userMetadata,
 } from "./schema";
 
 /**
@@ -37,6 +43,9 @@ type ChatSettingRowDb = typeof chatSettings.$inferSelect;
 type MessageTagRowDb = typeof messageTags.$inferSelect;
 type MessageReactionRowDb = typeof messageReactions.$inferSelect;
 type ChatProjectionRowDb = typeof chatProjection.$inferSelect;
+type SystemAdminRowDb = typeof systemAdmins.$inferSelect;
+type SystemSettingRowDb = typeof systemSettings.$inferSelect;
+type UserMetadataRowDb = typeof userMetadata.$inferSelect;
 
 export function toChatRow(row: ChatRowDb): ChatRow {
   return {
@@ -159,6 +168,34 @@ export function toChatProjectionRow(
     lastText: row.lastText,
     lastAuthor: row.lastAuthor,
     lastTime: row.lastTime,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export function toSystemAdminRow(row: SystemAdminRowDb): SystemAdminRow {
+  return {
+    chatId: row.chatId,
+    userid: row.userid,
+    isOwner: row.isOwner,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export function toSystemSettingRow(row: SystemSettingRowDb): SystemSettingRow {
+  return {
+    chatId: row.chatId,
+    key: row.key,
+    value: row.value,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export function toUserMetadataRow(row: UserMetadataRowDb): UserMetadataRow {
+  return {
+    chatId: row.chatId,
+    userid: row.userid,
+    key: row.key,
+    value: row.value,
     updatedAt: row.updatedAt,
   };
 }
