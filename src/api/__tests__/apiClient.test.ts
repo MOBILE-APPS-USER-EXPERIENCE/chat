@@ -1,9 +1,15 @@
+import * as Network from 'expo-network';
 import {
     ApiError, DEFAULT_BINARY_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS, NetworkError, NoApiContextError,
     postRequest, request, requestBinary, setActiveContext,
 } from '../apiClient';
 
+jest.mock('expo-network', () => ({
+    getNetworkStateAsync: jest.fn(),
+}));
+
 const fetchMock = jest.fn<Promise<Response>, [string, RequestInit?]>();
+const networkStateMock = jest.mocked(Network.getNetworkStateAsync);
 const realFetch = globalThis.fetch;
 
 function fakeResponse(
@@ -44,6 +50,7 @@ const CTX_A = { baseUrl: 'https://a.example/chat', token: 'tok-a', adminKey: 'ke
 
 beforeEach(() => {
     fetchMock.mockReset();
+    networkStateMock.mockReset().mockResolvedValue({ isConnected: true });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     setActiveContext(CTX_A);
 });
@@ -96,10 +103,24 @@ describe('request', () => {
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
+    it('does not make GET, POST, or binary requests when the device is offline', async () => {
+        networkStateMock.mockResolvedValue({ isConnected: false });
+
+        const errors = await Promise.all([
+            rejection(request('ping')),
+            rejection(postRequest('sendmessage', {})),
+            rejection(requestBinary('getphoto')),
+        ]);
+
+        expect(errors.every((error) => error instanceof NetworkError)).toBe(true);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it('a context change during an in-flight call does not affect it', async () => {
         let resolveFetch!: (response: Response) => void;
         fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolveFetch = resolve; }));
         const pending = request('getchats');
+        await Promise.resolve();
         setActiveContext({ baseUrl: 'https://other.example', token: 'tok-other' });
         resolveFetch(ok());
         await pending;
@@ -142,6 +163,7 @@ describe('request', () => {
         }));
 
         const pending = rejection(request('getchats'));
+        await Promise.resolve();
         jest.advanceTimersByTime(DEFAULT_REQUEST_TIMEOUT_MS);
         const error = await pending;
         expect(error).toBeInstanceOf(NetworkError);

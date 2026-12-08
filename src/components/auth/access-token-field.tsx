@@ -59,8 +59,8 @@ export function AccessTokenField({ serverId, serverUrl, disabled, confirmRemoval
     const blocked = !!disabled || busy;
     let saveButtonContent: ReactNode;
     if (busy) saveButtonContent = <Spinner color="background" />;
-    else if (state === 'stored') saveButtonContent = 'Speichern';
-    else saveButtonContent = 'Ändern';
+    else if (state === 'stored') saveButtonContent = 'Ändern';
+    else saveButtonContent = 'Speichern';
 
     async function handleSave() {
         if (blocked) return;

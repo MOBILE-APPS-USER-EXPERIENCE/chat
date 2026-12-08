@@ -1,3 +1,5 @@
+import * as Network from 'expo-network';
+
 export class ApiError extends Error {
     constructor(public code: number, message: string) {
         super(message);
@@ -108,6 +110,12 @@ async function execute<R>(
     timeoutMs: number | undefined,
     handle: (response: Response) => Promise<R>,
 ): Promise<R> {
+    const networkState = await Network.getNetworkStateAsync();
+    if (networkState.isConnected === false) {
+        console.warn(`Network is offline, aborting request to ${url}`);
+        throw new NetworkError();
+    }
+
     const controller = timeoutMs === undefined ? undefined : new AbortController();
     const timer = controller === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs);
     try {
