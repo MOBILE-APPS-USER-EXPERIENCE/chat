@@ -147,6 +147,10 @@ function RootNavigation() {
                     name="courses/[kind]"
                     options={{ headerShown: false }}
                   />
+                  <Stack.Screen
+                    name="reminders/[chatId]"
+                    options={{ headerShown: false }}
+                  />
                 </Stack.Protected>
                 <Stack.Protected guard={!signedIn}>
                   <Stack.Screen name="(auth)/login" />

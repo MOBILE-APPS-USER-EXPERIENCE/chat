@@ -114,6 +114,13 @@ vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
   (`[Vorlesung] SWB · AlgoDat`, `[Labor] SWB · AlgoDat · Gruppe A`,
   [ADR-011](docs/adr/adr-011_course-chats.md)): Der Server prüft nichts, und legen zwei Personen
   gleichzeitig einen Hauptchat an, gibt es zwei – die App nimmt dann den mit der niedrigeren ID.
+- Termine in Labor-Chats (Hauptchat und Laborgruppen): Oben im Chat steht der nächste Termin
+  mit Datum, Uhrzeit und Restzeit („in 2 T 3 Std“, überfällige rot). „📌“ öffnet alle Termine;
+  jedes Mitglied kann Termine anlegen, bearbeiten, als erledigt markieren und löschen. Datum und
+  Uhrzeit wählt man per Tippen (Heute/Morgen/In 1 Woche, feste Uhrzeiten, ◀ ▶). Jeder Termin gehört
+  zu dem Chat, in dem er angelegt wurde. Es ist das Envelope-Event `reminder`
+  ([ADR-015](docs/adr/adr-015_lab-reminders.md)): **keine Benachrichtigung** zur Uhrzeit (die API
+  hat kein Push), und jedes Mitglied kann jeden Termin ändern.
 - Nachrichten weiterleiten (Menü → „Weiterleiten“): an einen oder mehrere eigene Chats,
   als neue Nachricht über die Outbox. Weitergeleitet wird der aktuelle Text; gelöschte
   Nachrichten nicht. Diese App zeigt „↪ Weitergeleitet von <Name>“ über einer etwas

@@ -1,4 +1,4 @@
-import type { NewEnvelopeEvent } from "../envelope";
+import type { NewEnvelopeEvent, ReminderPayload } from "../envelope";
 import { chatHeaderOf, isReference, normalizeTag, tagKey } from "../envelope";
 import type { AccountStorage } from "../storage/ports";
 import { validateSystemSetting } from "../storage/settingsRegistry";
@@ -231,6 +231,21 @@ export class ChatWriter {
   async setVote(chatId: number, target: string, active: boolean): Promise<void> {
     await this.requireWritable(chatId);
     await this.deps.sendEvent(chatId, { type: "vote", payload: { target, active } });
+  }
+
+  /** ADR-013: creates or changes a reminder; `state: "deleted"` removes it for everybody. */
+  async setReminder(chatId: number, reminder: ReminderPayload): Promise<void> {
+    await this.requireWritable(chatId);
+    const title = reminder.title.trim();
+    const note = reminder.note?.trim() ?? "";
+    if (title.length === 0 || title.length > 80) throw new Error("Invalid reminder title.");
+    if (note.length > 300) throw new Error("Invalid reminder note.");
+    await this.deps.sendEvent(chatId, {
+      type: "reminder",
+      payload: note.length > 0
+        ? { rid: reminder.rid, title, due: reminder.due, note, state: reminder.state }
+        : { rid: reminder.rid, title, due: reminder.due, state: reminder.state },
+    });
   }
 
   /**

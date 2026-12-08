@@ -46,7 +46,7 @@ function validText(value: unknown, allowBlank: boolean): value is string {
 
 function isKnownType(type: string): type is KnownEventType {
   return type === "message" || type === "edit" || type === "delete" || type === "reaction" ||
-    type === "read" || type === "tag" || type === "question" || type === "vote" || type === "joined" ||
+    type === "read" || type === "tag" || type === "question" || type === "vote" || type === "reminder" || type === "joined" ||
     type === "left" || type === "chat.rename" || type === "preference.set" || type === "role.grant" ||
     type === "role.revoke" || type === "registry.set" || type === "profile.set" || type === "avatar";
 }
@@ -98,6 +98,25 @@ function validTogglePayload(type: "question" | "vote", payload: Record<string, u
   return validReference(payload.target) && typeof payload.active === "boolean"
     ? { id: "", type, payload: { target: payload.target, active: payload.active } }
     : null;
+}
+
+/** ADR-013: a reminder; title and note are kept as sent, the due time is whole Unix milliseconds. */
+function validReminderPayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  const { rid, title, due, note, state } = payload;
+  if (
+    !validId(rid) ||
+    typeof title !== "string" || title.trim().length === 0 || title.length > 80 ||
+    typeof due !== "number" || !Number.isSafeInteger(due) || due < 0 ||
+    (note !== undefined && (typeof note !== "string" || note.length > 300)) ||
+    (state !== "open" && state !== "done" && state !== "deleted")
+  ) {
+    return null;
+  }
+  return {
+    id: "",
+    type: "reminder",
+    payload: note === undefined ? { rid, title, due, state } : { rid, title, due, note, state },
+  };
 }
 
 function validTagPayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
@@ -190,6 +209,7 @@ function validPayload(type: KnownEventType, payload: Record<string, unknown>): K
     case "read": return validReadPayload(payload);
     case "question":
     case "vote": return validTogglePayload(type, payload);
+    case "reminder": return validReminderPayload(payload);
     case "tag": return validTagPayload(payload);
     case "joined":
     case "left": return { id: "", type, payload: {} };
