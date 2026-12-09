@@ -5,13 +5,13 @@ import { Text, XStack, YStack } from "tamagui";
 import ConfirmDialog from "@/components/confirm-dialog";
 import { Button } from "@/components/controls";
 import AppearanceImageField from "@/components/appearance-image-field";
+import SharedAvatarGallery from "@/components/shared-avatar-gallery";
 import { Spacing } from "@/config/layout";
 import { newId } from "@/storage";
 import { readAppearanceGallery, writeAppearanceGallery, type GalleryImage, type ImageKind } from "@/storage/appearanceImages";
 
 const thumbnailStyle: ImageStyle = { width: "100%", height: "100%" };
 const groups = [
-  { kind: "avatar", title: "Profilbilder", addLabel: "Profilbild hinzufügen", maxDimension: 512 },
   { kind: "background", title: "Chat-Hintergründe", addLabel: "Chat-Hintergrund hinzufügen", maxDimension: 1280 },
 ] as const;
 
@@ -65,6 +65,8 @@ export default function AppearanceGallery({ onPreview, previews }: Readonly<{
 
   return (
     <YStack gap={Spacing.three}>
+      <SharedAvatarGallery existing={images} selected={previews.avatar}
+        onPreview={(image) => onPreview("avatar", image)} />
       {groups.map(({ kind, title, addLabel, maxDimension }) => {
         const group = images.filter((image) => image.kind === kind);
         return (

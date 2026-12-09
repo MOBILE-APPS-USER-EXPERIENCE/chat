@@ -1,3 +1,4 @@
+import { safeAttachmentName } from "./attachment-names";
 import { decodeBase64Url, encodeBase64Url } from "./base64url";
 import type {
   DecodeResult,
@@ -42,11 +43,25 @@ function validText(value: unknown, allowBlank: boolean): value is string {
 function isKnownType(type: string): type is KnownEventType {
   return type === "message" || type === "edit" || type === "delete" || type === "reaction" ||
     type === "read" || type === "tag" || type === "question" || type === "vote" || type === "joined" ||
-    type === "left" || type === "chat.rename" || type === "preference.set";
+    type === "left" || type === "chat.rename" || type === "chat.image" || type === "preference.set" ||
+    type === "gallery.add" || type === "gallery.remove" || type === "profile.image";
 }
 
 function validMessagePayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
-  if (!validText(payload.text, false)) return null;
+  let attachments: { photo?: string; file?: string } | undefined;
+  if (payload.attachments !== undefined) {
+    if (!isRecord(payload.attachments)) return null;
+    const { photo, file } = payload.attachments;
+    if (!validAttachmentName(photo) || !validAttachmentName(file)) return null;
+    if (photo !== undefined || file !== undefined) {
+      attachments = {
+        ...(photo === undefined ? {} : { photo: safeAttachmentName(photo, "Bild.png") }),
+        ...(file === undefined ? {} : { file: safeAttachmentName(file, "Datei") }),
+      };
+    }
+  }
+  if (typeof payload.text !== "string" ||
+      (!validText(payload.text, false) && !(payload.text === "" && attachments))) return null;
   let replyTo: { eventId: string; quote: string } | undefined;
   if (payload.replyTo !== undefined) {
     if (!isRecord(payload.replyTo) || !validReference(payload.replyTo.eventId)) return null;
@@ -56,8 +71,16 @@ function validMessagePayload(payload: Record<string, unknown>): KnownEnvelopeEve
   return {
     id: "",
     type: "message",
-    payload: replyTo === undefined ? { text: payload.text } : { text: payload.text, replyTo },
+    payload: {
+      text: payload.text,
+      ...(replyTo === undefined ? {} : { replyTo }),
+      ...(attachments === undefined ? {} : { attachments }),
+    },
   };
+}
+
+function validAttachmentName(value: unknown): value is string | undefined {
+  return value === undefined || (typeof value === "string" && value.trim().length > 0 && value.length <= 120);
 }
 
 function validEditPayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
@@ -148,11 +171,25 @@ function validPayload(type: KnownEventType, payload: Record<string, unknown>): K
     case "vote": return validTogglePayload(type, payload);
     case "tag": return validTagPayload(payload);
     case "joined":
+    case "chat.image":
     case "left": return { id: "", type, payload: {} };
+    case "gallery.add": {
+      const { name } = payload;
+      return typeof name === "string" && name.trim().length > 0 && name.length <= 120
+        ? { id: "", type, payload: { name: name.trim() } } : null;
+    }
+    case "gallery.remove": return validGalleryImage(payload.image)
+      ? { id: "", type, payload: { image: payload.image } } : null;
+    case "profile.image": return payload.image === null || validGalleryImage(payload.image)
+      ? { id: "", type, payload: { image: payload.image } } : null;
     case "chat.rename": return validRenamePayload(payload);
     case "preference.set": return validPreferencePayload(payload);
     default: return null;
   }
+}
+
+function validGalleryImage(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 256 && /^.+:[A-Za-z0-9-]{8,64}$/u.test(value);
 }
 
 export function encodeEvent(event: EnvelopeEvent): string {

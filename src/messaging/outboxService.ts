@@ -8,6 +8,7 @@ import {
   InvalidTokenError,
 } from "./errors";
 import type { SyncApi } from "./ports";
+import type { OutgoingAttachments } from "./messageAttachments";
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : "Unknown error";
@@ -79,7 +80,7 @@ export class OutboxService {
    * outbox `clientMessageId`, so a retry posts the same text and the projection dedups it. An
    * invalid event throws before anything is stored. Returns the event id.
    */
-  async enqueueEvent(chatId: number, event: NewEnvelopeEvent): Promise<string> {
+  async enqueueEvent(chatId: number, event: NewEnvelopeEvent, attachments?: OutgoingAttachments): Promise<string> {
     const id = this.deps.newId();
     const text = buildEventText(id, event);
     await this.deps.storage.outbox.enqueue(
@@ -87,8 +88,8 @@ export class OutboxService {
         chatId,
         text,
         important: false,
-        photoUri: null,
-        fileUri: null,
+        photoUri: attachments?.photo ?? null,
+        fileUri: attachments?.file ?? null,
         position: null,
       },
       id,
@@ -186,7 +187,14 @@ export class OutboxService {
     if (!transitioned) return { stop: false, failedInDrain: false };
     if (!this.alive()) return { stop: false, failedInDrain: false };
     try {
-      await this.deps.api.postMessage(row.chatId, row.text ?? "", row.important);
+      if (row.photoUri || row.fileUri) {
+        await this.deps.api.postMessage(row.chatId, row.text ?? "", row.important, {
+          photo: row.photoUri ?? undefined,
+          file: row.fileUri ?? undefined,
+        });
+      } else {
+        await this.deps.api.postMessage(row.chatId, row.text ?? "", row.important);
+      }
     } catch (error) {
       if (error instanceof InvalidTokenError) {
         if (this.alive()) this.deps.onInvalidToken?.();

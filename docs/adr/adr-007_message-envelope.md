@@ -4,6 +4,7 @@
   format and every foreign-chat or legacy path). The "Implementation status" list below describes
   the state before ADR-011.
 - Related: ADR-004, ADR-005, ADR-006, `docs/envelope-v1.md`, `docs/envelope/`
+- Exception: ADR-013 defines the Main Chat gallery and profile-image selection events.
 
 ## Context
 

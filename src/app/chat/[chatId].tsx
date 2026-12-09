@@ -4,20 +4,21 @@ import type { TamaguiElement } from "@tamagui/web";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Image, KeyboardAvoidingView, type ImageStyle } from "react-native";
-import { isWeb, Spinner, Text, XStack, YStack } from "tamagui";
+import { isWeb, Popover, Spinner, Text, XStack, YStack } from "tamagui";
 
 import { openChatInfo } from "@/components/chat-row-actions";
 import ConfirmDialog from "@/components/confirm-dialog";
 import EditMessageBanner from "@/components/edit-message-banner";
 import Header from "@/components/header";
-import { SendHorizontal, UserPlus } from "@/components/icons";
+import { SaveMessageAttachment } from "@/components/message-attachment";
+import { Plus, SendHorizontal, UserPlus } from "@/components/icons";
 import MessageReactionPicker from "@/components/message-reaction-picker";
 import { ChatSearchNavigation, MessageSearchInput } from "@/components/message-search";
 import { MessageTagEditor, MessageTagFilter } from "@/components/message-tag-controls";
 import QuestionPin from "@/components/question-pin";
 import StrictTimeline from "@/components/strict-timeline";
 import { Spacing } from "@/config/layout";
-import type { TimelineItem } from "@/envelope";
+import type { AttachmentKind, TimelineItem } from "@/envelope";
 import { useAppearance } from "@/hooks/use-appearance";
 import { useChat } from "@/hooks/use-chat";
 import { useChatDraft } from "@/hooks/use-chat-draft";
@@ -28,14 +29,16 @@ import { useMessageEdit } from "@/hooks/use-message-edit";
 import { useMessageSearch } from "@/hooks/use-message-search";
 import { useOutbox } from "@/hooks/use-outbox";
 import { useProfileImages } from "@/hooks/use-profile-images";
+import { useGroupChatImage } from "@/hooks/use-group-chat-image";
 import { useProfiles } from "@/hooks/use-profiles";
 import { PendingOutboxError } from "@/messaging/errors";
 import { isPrivateChat, setForwardSource } from "@/messaging/forward-message";
+import type { DraftAttachments } from "@/messaging/messageAttachments";
 import { lastVisibleMessage } from "@/messaging/strictChat";
 import { chatWriter, syncRuntime } from "@/messaging/runtime";
 import { useSession } from "@/session/useSession";
 import { chatAccess } from "@/utils/chat-access";
-import { chatDisplayName, describeChatActionError } from "@/utils/chat-actions";
+import { chatDisplayName, describeChatActionError, directChatPeerHash } from "@/utils/chat-actions";
 import { chatHeader, chatKind, chatTitle } from "@/utils/chat-header";
 import {
   formatMessageSelection,
@@ -74,6 +77,8 @@ import {
   type QuestionSummary,
 } from "@/utils/study-room-questions";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { pickMessageFile } from "@/utils/message-file";
+import { pickMessagePhoto } from "@/utils/message-photo";
 
 /** Maximum length of one message text (envelope spec section 4). */
 const MAX_MESSAGE_LENGTH = 8000;
@@ -87,6 +92,7 @@ type ReplyDraft = { author: string; text: string; target: string };
 type TagTarget = { target: string; currentDisplays: string[] };
 
 const chatBackgroundStyle: ImageStyle = { width: "100%", height: "100%" };
+const draftPhotoPreviewStyle: ImageStyle = { width: Spacing.thirteen, height: Spacing.ten };
 
 export default function ChatScreen() {
   const { chatId: chatIdParam, messageId } = useLocalSearchParams<{
@@ -121,6 +127,7 @@ function ChatContent({
   initialTargetId: number | null;
 }>) {
   const { chat, loading: chatLoading } = useChat(chatId);
+  const groupImage = useGroupChatImage(chat);
   const { background } = useProfileImages(accountId);
   const { font } = useAppearance();
   const access = chat === null ? null : chatAccess(chat);
@@ -166,6 +173,10 @@ function ChatContent({
     clearDraft,
   } = useChatDraft(chatId);
   const [sending, setSending] = useState(false);
+  const [attachments, setAttachments] = useState<DraftAttachments>({});
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
+  const [pickingAttachment, setPickingAttachment] = useState<AttachmentKind>();
+  const sendLock = useRef(false);
   const inputRef = useRef<TamaguiElement>(null);
   const [selection, setSelection] = useState<MessageSelection>();
   const [restoredSelection, setRestoredSelection] = useState<MessageSelection>();
@@ -490,8 +501,12 @@ function ChatContent({
   }, [failedEvents, discard]);
 
   const editing = editTarget !== null;
+  const menuPhoto = menu?.deleted === true ? undefined : menu?.attachments?.find(
+    (attachment) => attachment.kind === "photo" && !!attachment.serverId,
+  );
   const canSaveEdit = editTarget !== null && isEditChange(editTarget.text, text) && !editSaving;
-  const canSend = !isReadOnly && !editing && text.trim().length > 0 && !sending;
+  const canSend = !isReadOnly && !editing && !sending && !pickingAttachment &&
+    (text.trim().length > 0 || !!attachments.photo || !!attachments.file);
   const selectedText = selection ? text.slice(selection.start, selection.end).trim() : "";
   const displayName =
     chat === null
@@ -501,7 +516,25 @@ function ChatContent({
         : (timeline.projection?.displayName ??
           chatDisplayName({ chat, members, profiles, selfUserid: currentUserId }));
 
+  async function handlePickAttachment(kind: AttachmentKind) {
+    if (pickingAttachment || sending || editing) return;
+    setAttachmentsOpen(false);
+    setPickingAttachment(kind);
+    setError(undefined);
+    try {
+      const selection = await (kind === "photo" ? pickMessagePhoto() : pickMessageFile());
+      if (selection) setAttachments((current) => ({ ...current, [kind]: selection }));
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : "Der Anhang konnte nicht ausgewählt werden.");
+    } finally {
+      setPickingAttachment(undefined);
+    }
+  }
+
   async function handleSend() {
+    if (!canSend || sendLock.current) return;
+    sendLock.current = true;
+    setAttachmentsOpen(false);
     setError(undefined);
     setSending(true);
     try {
@@ -509,7 +542,9 @@ function ChatContent({
         chatId,
         text,
         quote === null ? undefined : { target: quote.target, quote: quote.text },
+        attachments,
       );
+      setAttachments({});
       setSelectedTag(null);
       setTargetId(null);
       await clearDraft();
@@ -519,6 +554,7 @@ function ChatContent({
     } catch (caughtError) {
       setError(describeSendError(caughtError));
     } finally {
+      sendLock.current = false;
       setSending(false);
     }
   }
@@ -597,6 +633,8 @@ function ChatContent({
         avatar={{
           label: `Avatar für ${displayName}`,
           placeholder: displayName[0]?.toUpperCase() ?? "A",
+          image: groupImage,
+          userHash: directChatPeerHash(chat, members, profiles, currentUserId),
         }}
         showBackButton={true}
         onTitlePress={chat !== null ? () => openChatInfo(chat.id) : undefined}
@@ -818,10 +856,59 @@ function ChatContent({
                   onCancel={cancelEdit}
                 />
               )}
+              {!editing && (
+                <YStack gap={Spacing.one}>
+                  {pickingAttachment && (
+                    <Text role="status" color="textSecondary">
+                      {pickingAttachment === "photo" ? "Bild wird vorbereitet …" : "Datei wird gelesen …"}
+                    </Text>
+                  )}
+                  {(["photo", "file"] as const).map((kind) => {
+                    const attachment = attachments[kind];
+                    return attachment && (
+                      <XStack key={kind} items="center" gap={Spacing.two} backgroundColor="backgroundElement" px={Spacing.two}
+                        self={kind === "photo" ? "flex-start" : "stretch"}>
+                        {kind === "photo"
+                          ? <Image accessibilityLabel="Bildvorschau" source={{ uri: attachment.uri }}
+                              style={draftPhotoPreviewStyle} resizeMode="contain" />
+                          : <Text color="text" flex={1} numberOfLines={1}>{attachment.name}</Text>}
+                        <Button size="sm" variant="quiet" disabled={sending}
+                          aria-label={kind === "photo" ? "Bild entfernen" : `${attachment.name} entfernen`}
+                          onPress={() => setAttachments((current) => ({ ...current, [kind]: undefined }))}>×</Button>
+                      </XStack>
+                    );
+                  })}
+                </YStack>
+              )}
               <XStack gap={Spacing.two} items="flex-end">
+                {!editing && (
+                  <Popover open={attachmentsOpen} onOpenChange={setAttachmentsOpen}
+                    placement="top-start" offset={Spacing.one} disableFocus>
+                  <Popover.Trigger asChild>
+                  <Button circular size="lg" mb={2} borderWidth={1} borderColor="backgroundSelected"
+                    backgroundColor={attachmentsOpen ? "backgroundSelected" : "backgroundElement"} aria-label="Anhang hinzufügen"
+                    aria-expanded={attachmentsOpen} disabled={!!pickingAttachment || sending}
+                    onMouseDown={(event) => {
+                      const input = inputRef.current;
+                      if (input && "matches" in input && input.matches(":focus")) event.preventDefault();
+                    }}>
+                    <Plus color="text" aria-hidden />
+                  </Button>
+                  </Popover.Trigger>
+                  <Popover.Content aria-label="Anhang auswählen" flexDirection="row" gap={Spacing.one}
+                    p={Spacing.one} rounded={Spacing.two} backgroundColor="backgroundElement"
+                    borderWidth={1} borderColor="backgroundSelected">
+                    <Button size="sm" variant="quiet" aria-label="Bild anhängen"
+                      onPress={() => void handlePickAttachment("photo")}>Bild</Button>
+                    <Button size="sm" variant="quiet" aria-label="Datei anhängen"
+                      onPress={() => void handlePickAttachment("file")}>Datei</Button>
+                  </Popover.Content>
+                  </Popover>
+                )}
                 <TextArea
                   ref={inputRef}
                   flex={1}
+                  minW={0}
                   value={text}
                   onChangeText={(value) => {
                     updateText(value);
@@ -852,6 +939,7 @@ function ChatContent({
                       isComposing?: boolean;
                     };
                     if (isComposing) return;
+                    if (key === "Escape" && attachmentsOpen) setAttachmentsOpen(false);
                     if (isWeb && key === "Enter" && !shiftKey) {
                       if ("preventDefault" in e) e.preventDefault();
                       if (editing) {
@@ -869,6 +957,7 @@ function ChatContent({
                   }
                 />
                 <Button
+                  aria-label={editing ? "Änderung speichern" : "Nachricht senden"}
                   disabled={editing ? !canSaveEdit : !canSend}
                   onPress={() => void (editing ? handleSaveEdit() : handleSend())}
                   circular
@@ -924,7 +1013,18 @@ function ChatContent({
         )
       )}
       <ConfirmDialog
-        visible={menu !== null}
+        visible={menu !== null && isReadOnly && menuPhoto !== undefined}
+        title="Nachrichtenoptionen"
+        message="Bildanhang"
+        confirmLabel="Schließen"
+        destructive={false}
+        onConfirm={() => setMenu(null)}
+        onCancel={() => setMenu(null)}
+      >
+        {menuPhoto && <SaveMessageAttachment attachment={menuPhoto} />}
+      </ConfirmDialog>
+      <ConfirmDialog
+        visible={menu !== null && !isReadOnly}
         title="Nachrichtenoptionen"
         message="Sichtbar für alle Mitglieder dieses Chats, nicht abgesichert."
         confirmLabel="Tags bearbeiten"
@@ -943,6 +1043,7 @@ function ChatContent({
         }}
         onCancel={() => setMenu(null)}
       >
+        {menuPhoto && <SaveMessageAttachment attachment={menuPhoto} />}
         <MessageReactionPicker
           selected={menuReactions}
           onSelect={(emoji) => {

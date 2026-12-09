@@ -4,6 +4,7 @@ import type { NewEnvelopeEvent } from "../../envelope";
 import type { AccountStorage } from "../../storage/ports";
 import type { ChatRow } from "../../storage/types";
 import { ChatActions, type ChatActionResult } from "../chatActions";
+import type { OutgoingAttachments } from "../messageAttachments";
 import { OutboxService, type OutboxDeps } from "../outboxService";
 import type {
   CycleOptions,
@@ -37,6 +38,7 @@ export type SchedulerDeps = {
   openAccountStorage: (accountId: string) => Promise<AccountStorage>;
   createSyncApi: (server: { url: string }) => SyncApi;
   createChatActionsApi: () => import("../ports").ChatActionsApi;
+  refreshSharedImages?: () => Promise<void>;
   foreground: ForegroundSignal;
   events: StorageEvents;
   now: () => number;
@@ -287,11 +289,11 @@ export class SyncScheduler {
    * The event id becomes the outbox `clientMessageId`, so a retry posts the same text. Throws
    * (plain `Error`) when there is no active account storage yet, or when the event is invalid.
    */
-  async enqueueEvent(chatId: number, event: NewEnvelopeEvent): Promise<void> {
+  async enqueueEvent(chatId: number, event: NewEnvelopeEvent, attachments?: OutgoingAttachments): Promise<void> {
     if (this.outboxService === null) {
       throw new Error("No active account to enqueue an event into");
     }
-    await this.outboxService.enqueueEvent(chatId, event);
+    await this.outboxService.enqueueEvent(chatId, event, attachments);
     this.deps.events.emitOutbox(chatId);
     this.flushOutbox(chatId);
   }
@@ -449,6 +451,9 @@ export class SyncScheduler {
     if (this.stopped || generation !== this.generation) return;
     this.applyCycleResult(result);
     if (result.status === "ok") {
+      void this.deps.refreshSharedImages?.().catch(() => {
+        // A separate Main-Chat read may fail; the next regular sync retries it.
+      });
       // The outbox is drained alongside an ok sync cycle, not alongside token/offline/aborted results.
       await this.runOutboxDrain(generation);
       await this.healJoinedEvents(generation, result);

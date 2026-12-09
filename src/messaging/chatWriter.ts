@@ -1,6 +1,7 @@
 import type { NewEnvelopeEvent } from "../envelope";
 import { chatHeaderOf, isReference, normalizeTag, tagKey } from "../envelope";
 import type { AccountStorage } from "../storage/ports";
+import type { DraftAttachments, OutgoingAttachments } from "./messageAttachments";
 
 /** Maximum length of one quote, in UTF-16 units (envelope spec section 4). */
 const MAX_QUOTE_LENGTH = 200;
@@ -15,7 +16,7 @@ export type ChatWriterDeps = {
   /** The storage of the active account, or null while none is open. */
   getStorage: () => AccountStorage | null;
   /** Enqueues one envelope event into a chat. */
-  sendEvent: (chatId: number, event: NewEnvelopeEvent) => Promise<void>;
+  sendEvent: (chatId: number, event: NewEnvelopeEvent, attachments?: OutgoingAttachments) => Promise<void>;
   /** Rewrites the stored message event of one unsent outbox row in place. */
   updatePending: (
     chatId: number,
@@ -116,15 +117,30 @@ export class ChatWriter {
     chatId: number,
     text: string,
     replyTo?: { target: string; quote: string },
+    attachments?: DraftAttachments,
   ): Promise<void> {
-    await this.requireWritable(chatId);
+    const storage = await this.requireWritable(chatId);
+    if (this.deps.getStorage() !== storage) throw new Error("Die aktive Anmeldung hat sich geändert.");
     const trimmed = text.trim();
+    const photo = attachments?.photo;
+    const file = attachments?.file;
+    if (replyTo !== undefined && !isReference(replyTo.target)) {
+      throw new Error(`Invalid message reference: ${replyTo.target}`);
+    }
+    if (photo || file) {
+      await this.deps.sendEvent(chatId, {
+        type: "message",
+        payload: {
+          text: trimmed,
+          ...(replyTo === undefined ? {} : { replyTo: { eventId: replyTo.target, quote: clipQuote(replyTo.quote) } }),
+          attachments: { ...(photo ? { photo: photo.name } : {}), ...(file ? { file: file.name } : {}) },
+        },
+      }, { photo: photo?.uri, file: file?.uri });
+      return;
+    }
     if (replyTo === undefined) {
       await this.deps.sendEvent(chatId, { type: "message", payload: { text: trimmed } });
       return;
-    }
-    if (!isReference(replyTo.target)) {
-      throw new Error(`Invalid message reference: ${replyTo.target}`);
     }
     await this.deps.sendEvent(chatId, {
       type: "message",

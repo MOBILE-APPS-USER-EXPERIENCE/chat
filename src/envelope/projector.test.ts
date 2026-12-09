@@ -53,6 +53,32 @@ function withHeader(rows: ProjectionRow[], header: Partial<ChatHeader>): Project
 }
 
 describe("projectChat header", () => {
+  test("catalog events are hidden outside the Main Chat", () => {
+    const result = projectChat(input([row(1, owner, wire(1, "gallery.add", { name: "Picture" }))]));
+    expect(result.timeline).toEqual([]);
+    expect(result.counters.rejected).toBe(1);
+  });
+
+  test("group image updates stay out of the timeline and reject a non-owner", () => {
+    const result = projectChat(input([row(1, owner, wire(1, "chat.image")), row(2, member, wire(2, "chat.image"))]));
+    expect(result.timeline).toEqual([]);
+    expect(result.counters.rejected).toBe(1);
+  });
+
+  test("attachment-only messages use the ids of their server row", () => {
+    const text = wire(1, "message", { text: "", attachments: { photo: "Foto.png", file: "../Datei.pdf", id: "fake" } });
+    const result = projectChat(input([{ ...row(1, owner, text), photoId: "png-42", fileId: "file-42" }]));
+    expect(result.timeline).toHaveLength(1);
+    expect(result.timeline[0]).toMatchObject({
+      text: "", attachments: [
+        { kind: "photo", name: "Foto.png", serverId: "png-42" },
+        { kind: "file", name: "_Datei.pdf", serverId: "file-42" },
+      ],
+    });
+    const pending = projectChat(input([row(1, owner, text)]));
+    expect(pending.timeline[0]?.attachments?.every((attachment) => attachment.serverId === undefined)).toBe(true);
+  });
+
   test("a chat without a valid header projects to nothing", () => {
     const rows = [row(1, member, wire(1, "message", { text: "hidden" }))];
     const result = projectChat(input(rows, { chat: { ...input(rows).chat, name: "Study group" } }));

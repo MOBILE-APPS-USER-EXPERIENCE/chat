@@ -7,15 +7,20 @@ import { newId } from "../../storage";
 import { accountStorage } from "../../storage/accountStorage";
 import {
   createChatActionsApi,
+  createSharedImageApi,
   createSyncApi,
+  fetchMessageAttachment,
   isNetworkError,
 } from "../apiAdapter";
 import { ChatWriter } from "../chatWriter";
+import { canSetGroupImage } from "../groupChatImage";
 import { LocalDataService } from "../localData";
+import { SharedImages } from "../sharedImages";
 import { RequestGate } from "../requestGate";
 import { createForegroundSignal } from "./foregroundSignal";
 import { StorageEvents } from "./storageEvents";
 import { SyncScheduler } from "./syncScheduler";
+import type { AttachmentKind } from "../../envelope";
 
 export const storageEvents = new StorageEvents();
 const requestGate = new RequestGate();
@@ -25,14 +30,48 @@ const requestGate = new RequestGate();
 // const unsubscribeAccessTokens = session.subscribeAccessTokens(() => requestGate.reset());
 session.subscribeAccessTokens(() => requestGate.reset());
 
+let activePictures: { accountId: string; hash?: string; pictures: SharedImages } | undefined;
+
+function updateProfilePictures(): void {
+  const state = session.getState();
+  if (state.status !== "signed_in") {
+    if (!activePictures) return;
+    activePictures = undefined;
+  } else {
+    const { account } = state;
+    if (account.id === activePictures?.accountId && account.userHash === activePictures?.hash) return;
+    const pictures: SharedImages = new SharedImages(
+      createSharedImageApi(requestGate, () => activePictures?.pictures === pictures),
+      account.userHash,
+      newId,
+      () => {
+        if (activePictures?.pictures === pictures) storageEvents.emitSharedImages();
+      },
+    );
+    activePictures = { accountId: account.id, hash: account.userHash, pictures };
+  }
+  storageEvents.emitSharedImages();
+}
+
+session.subscribe(updateProfilePictures);
+updateProfilePictures();
+
+export function getSharedImages(accountId: string): SharedImages | undefined {
+  return activePictures?.accountId === accountId ? activePictures.pictures : undefined;
+}
+
 export const syncRuntime = new SyncScheduler({
   session,
   openAccountStorage: (accountId) => accountStorage.open(accountId),
-  createSyncApi: (server) =>
-    createSyncApi({
+  createSyncApi: (server) => {
+    const active = activePictures;
+    return createSyncApi({
       timeZone: serverTimeZoneForUrl(server.url),
-    }, requestGate),
+      isCurrent: () => active !== undefined && activePictures === active,
+    }, requestGate);
+  },
   createChatActionsApi: () => createChatActionsApi(requestGate),
+  refreshSharedImages: async () => { await activePictures?.pictures.refresh(); },
   isAccessBlocked: () => requestGate.isBlocked(),
   foreground: createForegroundSignal(),
   events: storageEvents,
@@ -43,6 +82,27 @@ export const syncRuntime = new SyncScheduler({
     void session.logout();
   },
 });
+
+export async function publishGroupChatImage(chatId: number, photo: string): Promise<void> {
+  const state = session.getState();
+  const current = activePictures;
+  const storage = syncRuntime.getAccountStorage();
+  if (state.status !== "signed_in" || current?.accountId !== state.account.id || !storage) {
+    throw new Error("Der Gruppenchat ist noch nicht verfügbar.");
+  }
+  const chat = await storage.chats.get(chatId);
+  if (activePictures !== current || !canSetGroupImage(chat, state.account.userid)) {
+    throw new Error("Nur der Chat-Ersteller kann das Gruppenbild ändern.");
+  }
+  await current.pictures.publishChatImage(chatId, photo);
+  if (activePictures === current) await syncRuntime.pollNow(chatId);
+}
+
+export function downloadMessageAttachment(accountId: string, kind: AttachmentKind, id: string) {
+  const active = activePictures;
+  if (!active || active.accountId !== accountId) throw new Error("Die aktive Anmeldung hat sich geändert.");
+  return fetchMessageAttachment(requestGate, () => activePictures === active, kind, id);
+}
 
 export { SyncScheduler } from "./syncScheduler";
 export type {
@@ -72,7 +132,7 @@ export const localData = new LocalDataService({
  */
 export const chatWriter = new ChatWriter({
   getStorage: () => syncRuntime.getAccountStorage(),
-  sendEvent: (chatId, event) => syncRuntime.enqueueEvent(chatId, event),
+  sendEvent: (chatId, event, attachments) => syncRuntime.enqueueEvent(chatId, event, attachments),
   updatePending: (chatId, clientMessageId, text) =>
     syncRuntime.updatePendingMessage(chatId, clientMessageId, text),
 });

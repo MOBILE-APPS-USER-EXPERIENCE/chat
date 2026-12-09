@@ -5,6 +5,7 @@ import {
 } from "react-native";
 import { FontSize, Spacing } from "@/config/layout";
 import { useAppearance } from "@/hooks/use-appearance";
+import { useAvatarImageId, useSharedImage } from "@/hooks/use-shared-images";
 import { GetProps, Text, View } from "tamagui";
 
 const avatarImageStyle: ImageStyle = { width: Spacing.seven, height: Spacing.seven };
@@ -14,10 +15,14 @@ export type AvatarProps = Readonly<
     label: string;
     placeholder: string;
     image?: string | ImageSourcePropType;
+    userHash?: string;
   }>;
 
-export default function Avatar({ label, placeholder, image, ...viewProps }: AvatarProps,) {
+export default function Avatar({ label, placeholder, image, userHash, ...viewProps }: AvatarProps) {
   const { settings, font } = useAppearance();
+  const imageId = useAvatarImageId(userHash);
+  const profilePicture = useSharedImage(imageId);
+  const source = image ?? profilePicture;
   return (
     <View
       minW={Spacing.seven}
@@ -25,16 +30,16 @@ export default function Avatar({ label, placeholder, image, ...viewProps }: Avat
       items="center"
       justify="center"
       rounded={settings.surfaces.avatarRadius}
-      overflow={image ? "hidden" : undefined}
+      overflow={source ? "hidden" : undefined}
       borderWidth={1}
       borderColor="backgroundElement"
       backgroundColor="backgroundSelected"
       {...viewProps}
       aria-label={label}
     >
-      {image ? (
+      {source ? (
         <Image
-          source={typeof image === "string" ? { uri: image } : image}
+          source={typeof source === "string" ? { uri: source } : source}
           style={avatarImageStyle}
           resizeMode="cover"
         />

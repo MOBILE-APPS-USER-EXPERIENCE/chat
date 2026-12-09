@@ -106,6 +106,78 @@
       }
     },
     {
+      "name": "catalog image",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwOSIsInR5cGUiOiJnYWxsZXJ5LmFkZCIsInBheWxvYWQiOnsibmFtZSI6IkxpYnJhcnkgcGhvdG8ifX0",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000009",
+          "type": "gallery.add",
+          "payload": {
+            "name": "Library photo"
+          }
+        }
+      }
+    },
+    {
+      "name": "profile image selection",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxMCIsInR5cGUiOiJwcm9maWxlLmltYWdlIiwicGF5bG9hZCI6eyJpbWFnZSI6Imhhc2g6MGI2ZTFjMGUtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDA5In19",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000010",
+          "type": "profile.image",
+          "payload": {
+            "image": "hash:0b6e1c0e-0000-4000-8000-000000000009"
+          }
+        }
+      }
+    },
+    {
+      "name": "reset profile image",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxMSIsInR5cGUiOiJwcm9maWxlLmltYWdlIiwicGF5bG9hZCI6eyJpbWFnZSI6bnVsbH19",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000011",
+          "type": "profile.image",
+          "payload": {
+            "image": null
+          }
+        }
+      }
+    },
+    {
+      "name": "group image without payload",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxMiIsInR5cGUiOiJjaGF0LmltYWdlIn0",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000012",
+          "type": "chat.image",
+          "payload": {}
+        }
+      }
+    },
+    {
+      "name": "attachment-only message",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxMyIsInR5cGUiOiJtZXNzYWdlIiwicGF5bG9hZCI6eyJ0ZXh0IjoiIiwiYXR0YWNobWVudHMiOnsicGhvdG8iOiJGb3RvLnBuZyIsImZpbGUiOiJOb3RpemVuLnBkZiJ9fX0",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000013",
+          "type": "message",
+          "payload": {
+            "text": "",
+            "attachments": {
+              "photo": "Foto.png",
+              "file": "Notizen.pdf"
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "unknown fields are kept in the payload, the envelope ignores extras",
       "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNyIsInR5cGUiOiJmdXR1cmUudHlwZSIsInBheWxvYWQiOnsiYW55dGhpbmciOlsxLDIseyJkZWVwIjp0cnVlfV19fQ",
       "expect": {

@@ -1,5 +1,6 @@
 import type { OutsiderGroup, ProjectChatResult, TimelineItem } from "../envelope";
 import { tagKey } from "../envelope";
+import { messageSummary } from "../messaging/messageAttachments";
 import type { ProfileRow } from "../storage/types";
 
 /** One chip per distinct emoji of a message. */
@@ -173,7 +174,7 @@ export function replyQuoteText(
   );
   if (target === undefined) return "Nachricht nicht verfügbar";
   if (target.deleted === true) return "Nachricht gelöscht";
-  const singleLine = (target.text ?? "").replace(/\s+/g, " ").trim();
+  const singleLine = messageSummary(target).replace(/\s+/g, " ").trim();
   if (singleLine.length === 0) return "Nachricht";
   return singleLine.length > QUOTE_PREVIEW_LENGTH
     ? `${singleLine.slice(0, QUOTE_PREVIEW_LENGTH - 1)}…`
@@ -190,7 +191,7 @@ export function strictReplyPreview(
     item.author.toLowerCase() === selfUserid.toLowerCase()
       ? "Du"
       : profileName(item.author, profiles);
-  const singleLine = (item.text ?? "").replace(/\s+/g, " ").trim();
+  const singleLine = messageSummary(item).replace(/\s+/g, " ").trim();
   const text =
     item.deleted === true
       ? "Nachricht gelöscht"

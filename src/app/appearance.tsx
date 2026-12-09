@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { ScrollView, Spinner, Text, XStack, YStack } from "tamagui";
 import AppearanceGallery from "@/components/appearance-gallery";
+import { useSharedImage } from "@/hooks/use-shared-images";
 import { Button, Input, TextArea } from "@/components/controls";
 
 import Header from "@/components/header";
@@ -53,8 +54,9 @@ export default function AppearanceScreen() {
   const [showShare, setShowShare] = useState(false);
   const [step, setStep] = useState(0);
   const stepScroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [avatarImage, setAvatarImage] = useState<string>();
+  const [avatarImageId, setAvatarImageId] = useState<string>();
   const [chatImage, setChatImage] = useState<string>();
+  const avatarImage = useSharedImage(avatarImageId);
   const [textBackground, setTextBackground] = useState("");
   const textBackgroundColor = readHex(textBackground);
   const currentStep = steps[step];
@@ -218,9 +220,9 @@ export default function AppearanceScreen() {
                 </YStack>
               )}
                 <YStack display={step === 3 ? "flex" : "none"} gap={Spacing.three}>
-                  <AppearanceGallery previews={{ avatar: avatarImage, background: chatImage }}
+                  <AppearanceGallery previews={{ avatar: avatarImageId, background: chatImage }}
                     onPreview={(kind, image) => {
-                      if (kind === "avatar") setAvatarImage(image);
+                      if (kind === "avatar") setAvatarImageId(image);
                       else setChatImage(image);
                     }} />
                   <YStack gap={Spacing.one}>

@@ -5,6 +5,7 @@
 import { buildChatName } from "@/envelope";
 import type { ChatSnapshot, RawMessageInput } from "../../storage/types";
 import { ChatNotFoundError } from "../errors";
+import type { OutgoingAttachments } from "../messageAttachments";
 import type { ProfileInput, SyncApi } from "../ports";
 
 export class FakeNetworkError extends Error {
@@ -41,6 +42,7 @@ export class FakeSyncApi implements SyncApi {
     chatId: number;
     text: string;
     important: boolean;
+    attachments?: OutgoingAttachments;
   }[] = [];
   /** Called synchronously when a request starts. */
   onCall: ((call: ApiCall) => void) | null = null;
@@ -133,11 +135,12 @@ export class FakeSyncApi implements SyncApi {
     chatId: number,
     text: string,
     important: boolean,
+    attachments?: OutgoingAttachments,
   ): Promise<void> {
     await this.enter({ method: "postMessage", chatId });
     const gate = this.postGate;
     if (gate !== null) await gate;
-    this.postMessageCalls.push({ chatId, text, important });
+    this.postMessageCalls.push({ chatId, text, important, ...(attachments ? { attachments } : {}) });
   }
 
   private async enter(call: ApiCall): Promise<void> {

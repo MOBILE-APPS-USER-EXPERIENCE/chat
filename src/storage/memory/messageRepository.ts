@@ -16,6 +16,13 @@ export class MemoryMessageRepository implements MessageRepository {
             .map(message => ({ ...message }));
     }
 
+    async listPhotoMessages(chatId: number, userid: string) {
+        return [...(this.db.messages.get(chatId)?.values() ?? [])]
+            .filter(message => message.userid === userid && message.photoId !== null)
+            .sort((a, b) => a.id - b.id)
+            .map(message => ({ ...message }));
+    }
+
     async listPage(chatId: number, opts: { beforeId?: number; limit: number }) {
         if (!Number.isInteger(opts.limit) || opts.limit <= 0) {
             throw new RangeError(`limit must be a positive integer, got ${opts.limit}`);

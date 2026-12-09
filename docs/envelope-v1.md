@@ -90,7 +90,7 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 
 | Type | Payload | Valid when | Authority | Effect |
 |---|---|---|---|---|
-| `message` | `text` (1..8000, not whitespace-only), optional `replyTo: {eventId: Reference, quote: string up to 200}` | fields valid, `replyTo` points to an earlier message | anyone can post it. Display depends on participation. | A message. |
+| `message` | `text` (1..8000, not whitespace-only, or empty with attachments), optional `replyTo: {eventId: Reference, quote: string up to 200}`, optional `attachments: {photo?, file?}` with filenames up to 120 UTF-16 units | fields valid, `replyTo` points to an earlier message | anyone can post it. Display depends on participation. | A message with optional photo and file from the same server row. See ADR-015. |
 | `edit` | `target: Reference`, `text` (1..8000) | target is a message row with lower id | author equals the target's author | Replaces the shown text. The highest server id wins. Ignored after a delete. |
 | `delete` | `target: Reference` | target is a message row with lower id | author equals the target's author, or author is the owner and the header has `moderation: true` | Hides the target. Final. |
 | `reaction` | `target: Reference`, `emoji` (1..16), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, author, emoji)`. The last event wins. |
@@ -100,7 +100,11 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 | `vote` | `target: Reference`, `active: boolean` | target is a message row with lower id | participant at row, not the target's author | Sets the vote of `(target, author)` (ADR-009). The last event wins. |
 | `joined`, `left` | none | | none (see 6.2) | Opens or closes a membership interval of the author. |
 | `chat.rename` | `name` (2..100 after trim) | | author is the owner | Display-name override. The last one wins. |
+| `chat.image` | none | group chat row has an attached `photoid` | author is the owner | Updates the image shown in the chat list and header. See ADR-014. |
 | `preference.set` | `key`, optional `chatId` (integer), `value` (JSON, at most 2000 characters serialised) | `key` is registered | personal chat only, author is the owner and is the current user | Last wins per `(key, chatId)`. Keys: `learning_status`, `mute`, `read_marker`. |
+| `gallery.add` | `name` (1..120 after trim) | Main Chat row has a server-assigned `userhash` and `photoid` | any signed-in account | Adds a PNG to the shared catalog under `userhash:eventId`. See ADR-013. |
+| `gallery.remove` | `image` (catalog image id) | Main Chat only | the image's publisher | Removes the image from the catalog and causes existing selections to fall back to initials. |
+| `profile.image` | `image` (catalog image id or null) | Main Chat only, non-null image is in the catalog | the row's author hash | Sets or clears that author's profile image. The latest valid selection wins. |
 
 Reserved and treated as unknown: `pin`, `broadcast`, `role.*`, `registry.*`, `avatar`,
 `thread.*`, `chat.upgrade`. Unknown types are valid envelopes. They are hidden and counted.
@@ -114,7 +118,10 @@ silently and is not counted as `rejected`. Drafts are never events.
 - The event id is the outbox `clientMessageId`. The outbox row stores the final wire text, so a
   retry posts the same text. The projection dedups by `(author, id)`, which closes the
   duplicate-on-retry risk.
-- Every event type goes through the outbox. Only `message` events render as pending bubbles. Other
+- Most chat events go through the outbox. Gallery and profile selection events use direct
+  `postmessage` to the Main Chat (ADR-013), and `chat.image` uses direct `postmessage` to its
+  group (ADR-014). The `gallery.add` and `chat.image` events each attach a photo.
+  Only `message` events render as pending bubbles. Other
   pending events are applied as an optimistic overlay until they appear in the log.
 - A pending message is hidden as soon as the log contains its event id.
 - The owner enqueues `joined` right after `createchat`. A user who joins a chat enqueues `joined`

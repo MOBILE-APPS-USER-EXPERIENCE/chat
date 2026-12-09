@@ -28,6 +28,7 @@ import {
   type ChatMembership,
 } from "@/hooks/use-chat-membership";
 import { useChatPreviews } from "@/hooks/use-chat-previews";
+import { useGroupChatImage } from "@/hooks/use-group-chat-image";
 import { useChats } from "@/hooks/use-chats";
 import { useNotice } from "@/hooks/use-notice";
 import { useNow } from "@/hooks/use-now";
@@ -36,7 +37,7 @@ import { useSyncStatus } from "@/hooks/use-sync-status";
 import { useSession } from "@/session";
 import type { ChatRow, ProfileRow } from "@/storage/types";
 import { chatAccess } from "@/utils/chat-access";
-import { chatDisplayName } from "@/utils/chat-actions";
+import { chatDisplayName, directChatPeerHash } from "@/utils/chat-actions";
 import {
   chatActivityTime,
   chatListName,
@@ -67,6 +68,7 @@ function ChatListItem({
   membership: ChatMembership;
 }>) {
   const { members } = useChatMembers(chat.id, chat.directchat);
+  const groupImage = useGroupChatImage(chat);
   const { font } = useAppearance();
   const displayName = chatListName(
     chat.directchat,
@@ -131,6 +133,8 @@ function ChatListItem({
           <Avatar
             label={`Avatar für ${displayName}`}
             placeholder={displayName[0]?.toUpperCase() ?? "A"}
+            image={groupImage}
+            userHash={directChatPeerHash(chat, members, profiles, selfUserid)}
             mr={Spacing.two}
           />
           <YStack items="flex-start" gap={Spacing.two} flex={1} w="100%">

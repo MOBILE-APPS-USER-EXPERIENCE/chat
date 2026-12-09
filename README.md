@@ -113,9 +113,13 @@ vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
   privaten Chat in einen öffentlichen fragt die App vorher nach. Client-Konvention
   `[fwd:<Name>] <Text>` ([ADR-010](docs/adr/adr-010_forward-convention.md)): Der Name ist
   nur ein Label, und andere Apps zeigen den Präfix als Text.
+- Gruppenbilder ändern Chat-Ersteller über „Chat-Infos“. Mitglieder sehen das Bild nach der
+  Synchronisierung in der Chatliste und im Chat-Header. [ADR-014](docs/adr/adr-014_group-chat-images.md)
 
-Nicht implementiert sind in diesem Branch Anhänge/Uploads, QR-Code-Scannen und
-Push-Nachrichten.
+- Normale Nachrichten können ein Bild und eine Datei enthalten, auch ohne Begleittext. Anhänge
+  lassen sich in der Nachricht herunterladen und speichern. [ADR-015](docs/adr/adr-015_message-attachments.md)
+
+Offen sind QR-Code-Scannen und Push-Nachrichten.
 
 ## Architektur
 

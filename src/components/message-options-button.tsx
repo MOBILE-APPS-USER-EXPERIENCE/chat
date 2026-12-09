@@ -1,7 +1,10 @@
 import type { ComponentType } from "react";
+import type { MessageAttachment } from "@/envelope";
 
 export type MessageOptionsButtonProps = {
   messageId: number;
+  photo?: MessageAttachment;
+  readOnly?: boolean;
   onEditTags: () => void;
   onReply: () => void;
   reactions: readonly string[];

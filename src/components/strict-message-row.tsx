@@ -1,8 +1,10 @@
 import { memo, useCallback } from "react";
 import { Button, Text, XStack, YStack } from "tamagui";
 
+import Avatar from "@/components/avatar";
 import { Check, ClockFading, CloudUpload, OctagonX } from "@/components/icons";
 import MessageMarkdown from "@/components/message-markdown";
+import MessageAttachment from "@/components/message-attachment";
 import MessageOptionsButton from "@/components/message-options-button";
 import { reactionLabel } from "@/components/message-reaction-picker";
 import QuestionVoteButton from "@/components/question-vote-button";
@@ -12,6 +14,8 @@ import { useMessageSwipe } from "@/hooks/use-message-swipe";
 import type { PendingEvent } from "@/messaging/strictChat";
 import type { ProfileRow } from "@/storage/types";
 import { formatClock } from "@/utils/format-date-times";
+import { profileHash } from "@/utils/chat-actions";
+import { initialsOf } from "@/utils/chat-permissions";
 import { canForwardText, forwardDisplayText, parseForwardText } from "@/utils/forward-text";
 import { describeOutboxError } from "@/utils/strict-outbox";
 import {
@@ -37,6 +41,7 @@ function StrictBubble({
   onLongPress,
   above,
   forwarded = false,
+  photo = false,
   children,
 }: Readonly<{
   isOwn: boolean;
@@ -50,6 +55,7 @@ function StrictBubble({
   above?: React.ReactNode;
   /** ADR-010: forwarded messages use a slightly darker bubble. */
   forwarded?: boolean;
+  photo?: boolean;
   children: React.ReactNode;
 }>) {
   const topLeftRadius = !isGroupStart || isOwn ? 8 : 0;
@@ -63,7 +69,7 @@ function StrictBubble({
       items={isOwn ? "flex-end" : "flex-start"}
     >
       {above}
-      <YStack maxW="90%" {...gestureSurface}>
+      <YStack maxW="90%" w={photo ? 420 : undefined} {...gestureSurface}>
         <YStack
           className="message-with-options"
           gap={Spacing.one}
@@ -190,9 +196,12 @@ const StrictMessageRow = memo(function StrictMessageRow({
   // Only a queued message becomes a bubble; a queued reaction, tag, edit or delete is already
   // part of the overlay and is reported by the banner instead.
   const outbox = pending?.eventType === "message" ? pending : undefined;
+  const photo = item.deleted === true ? undefined : item.attachments?.find(
+    (attachment) => attachment.kind === "photo" && !!attachment.serverId,
+  );
   const reply = useCallback(() => onReply(item), [item, onReply]);
   const openMenu = useCallback(() => onOpenMenu(item), [item, onOpenMenu]);
-  const gesture = useMessageSwipe(readOnly ? noop : reply, readOnly ? noop : openMenu);
+  const gesture = useMessageSwipe(readOnly ? noop : reply, readOnly && !photo ? noop : openMenu);
   const editTags = useCallback(() => onEditTags(target, tags), [onEditTags, target, tags]);
   const edit = useCallback(() => onEdit(item), [item, onEdit]);
   const remove = useCallback(() => onDelete(item), [item, onDelete]);
@@ -211,11 +220,16 @@ const StrictMessageRow = memo(function StrictMessageRow({
       offset={gesture.offset}
       onLongPress={gesture.onLongPress}
       forwarded={forward !== null}
+      photo={item.deleted !== true && item.attachments?.some(({ kind, serverId }) => kind === "photo" && !!serverId)}
       above={forward === null ? undefined : (
         <Text fontSize={11} color="textSecondary">{`↪ Weitergeleitet von ${forward.author}`}</Text>
       )}
     >
-      <XStack gap={Spacing.two} items="baseline" justify="flex-start">
+      <XStack gap={Spacing.two} items="center" justify="flex-start">
+        {isGroupStart && (
+          <Avatar label={`Profilbild von ${author}`} placeholder={initialsOf(author)}
+            userHash={profileHash(profiles, item.author)} />
+        )}
         {isGroupStart && !isOwn && (
           <Text fontWeight="600" color="text">{author}{unverified}</Text>
         )}
@@ -237,7 +251,12 @@ const StrictMessageRow = memo(function StrictMessageRow({
       {item.deleted === true ? (
         <Text color="textSecondary">Nachricht gelöscht</Text>
       ) : (
-        <MessageMarkdown text={forwardDisplayText(item.text)} />
+        <>
+          {!!item.text && <MessageMarkdown text={forwardDisplayText(item.text)} />}
+          {item.attachments?.map((attachment) => (
+            <MessageAttachment key={attachment.kind} attachment={attachment} pending={outbox !== undefined} />
+          ))}
+        </>
       )}
       {item.edited === true && (
         <Text fontSize={11} color="textSecondary">bearbeitet</Text>
@@ -283,9 +302,11 @@ const StrictMessageRow = memo(function StrictMessageRow({
           <QuestionVoteButton votes={question.votes} active={question.votedBySelf}
             onPress={question.isOwn || readOnly || !onToggleVote ? undefined : () => onToggleVote(question)} />
         )}
-        {!readOnly && (
+        {(!readOnly || photo) && (
           <MessageOptionsButton
             messageId={item.serverId}
+            photo={photo}
+            readOnly={readOnly}
             onEditTags={editTags}
             reactions={reactions.map(({ emoji }) => emoji)}
             onReact={react}

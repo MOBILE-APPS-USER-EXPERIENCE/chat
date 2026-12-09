@@ -18,6 +18,16 @@ export class StorageEvents {
   private readonly anyChatDataListeners = new Set<Listener>();
   private readonly chatDataListeners = new Map<number, Set<Listener>>();
   private readonly accountSettingsListeners = new Set<Listener>();
+  private readonly sharedImageListeners = new Set<Listener>();
+
+  subscribeSharedImages(listener: Listener): () => void {
+    this.sharedImageListeners.add(listener);
+    return () => { this.sharedImageListeners.delete(listener); };
+  }
+
+  emitSharedImages(): void {
+    for (const listener of [...this.sharedImageListeners]) listener();
+  }
 
   subscribeChats(listener: Listener): () => void {
     this.chatListeners.add(listener);

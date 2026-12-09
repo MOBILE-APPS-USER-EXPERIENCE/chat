@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { Button, H2, ScrollView, Spinner, Text, XStack, YStack } from "tamagui";
 
 import Avatar from "@/components/avatar";
+import AppearanceImageField from "@/components/appearance-image-field";
 import { ChatMembershipConfirm, ChatMembershipStatus } from "@/components/chat-membership-dialogs";
 import Header from "@/components/header";
 import { Spacing } from "@/config/layout";
@@ -10,8 +11,13 @@ import { useChat } from "@/hooks/use-chat";
 import { useChatMembers } from "@/hooks/use-chat-members";
 import { useChatMembership } from "@/hooks/use-chat-membership";
 import { useProfiles } from "@/hooks/use-profiles";
+import { useGroupChatImage } from "@/hooks/use-group-chat-image";
+import { AccessDeniedError } from "@/messaging/errors";
+import { canSetGroupImage } from "@/messaging/groupChatImage";
+import { publishGroupChatImage } from "@/messaging/runtime";
 import { useSession } from "@/session";
-import { chatDisplayName } from "@/utils/chat-actions";
+import { chatDisplayName, directChatPeerHash, profileHash } from "@/utils/chat-actions";
+import { ACCESS_DENIED_MESSAGE, describeAuthError } from "@/utils/auth-error";
 import {
   canDeleteChat,
   canLeaveChat,
@@ -25,11 +31,15 @@ import {
 /** Minimum touch target of 44 × 44 (accessibility guideline), built from the spacing scale. */
 const TOUCH_TARGET = Spacing.six + Spacing.one;
 
-function MemberLine({ member, invited }: Readonly<{ member: ChatMemberView; invited: boolean }>) {
+function MemberLine({ member, invited, userHash }: Readonly<{
+  member: ChatMemberView;
+  invited: boolean;
+  userHash?: string;
+}>) {
   const hint = [member.isSelf && "(Du)", member.isOwner && "Ersteller"].filter(Boolean).join(" · ");
   return (
     <XStack items="center" gap={Spacing.three} py={Spacing.one} opacity={invited ? 0.5 : 1}>
-      <Avatar label={`Avatar für ${member.name}`} placeholder={member.initials} />
+      <Avatar label={`Avatar für ${member.name}`} placeholder={member.initials} userHash={userHash} />
       <YStack flex={1} minW={0}>
         <Text color="text" fontWeight="600" numberOfLines={1}>{member.name}</Text>
         {hint.length > 0 && <Text color="textSecondary" fontSize={12}>{hint}</Text>}
@@ -47,6 +57,7 @@ export default function ChatInfoScreen() {
   const { chatId: param } = useLocalSearchParams<{ chatId: string }>();
   const chatId = Number(param);
   const { chat, loading } = useChat(chatId);
+  const groupImage = useGroupChatImage(chat);
   const { members } = useChatMembers(chatId);
   const { profiles } = useProfiles();
   const session = useSession();
@@ -81,11 +92,23 @@ export default function ChatInfoScreen() {
       <ScrollView>
         <YStack px={Spacing.four} pb={Spacing.six} gap={Spacing.four}>
           <YStack items="center" gap={Spacing.two}>
-            <Avatar label={`Chatbild von ${name}`} placeholder={initialsOf(name)} />
+            <Avatar label={`Chatbild von ${name}`} placeholder={initialsOf(name)} image={groupImage}
+              userHash={directChatPeerHash(chat, members, profiles, selfUserid)} />
             <H2 color="text" text="center">{name}</H2>
             <Text color="textSecondary">
               {`${chatKindLabel(chat)} · ${memberCountLabel(grouped.joined.length)}`}
             </Text>
+            {canSetGroupImage(chat, selfUserid) && (
+              <AppearanceImageField label="Gruppenbild ändern" output="png" maxDimension={256}
+                onAdd={async (photo) => {
+                  try {
+                    await publishGroupChatImage(chatId, photo);
+                  } catch (issue) {
+                    throw new Error(issue instanceof AccessDeniedError ? ACCESS_DENIED_MESSAGE :
+                      describeAuthError(issue, "Das Gruppenbild konnte nicht gespeichert werden."));
+                  }
+                }} />
+            )}
           </YStack>
 
           <YStack gap={Spacing.one}>
@@ -97,7 +120,8 @@ export default function ChatInfoScreen() {
           <YStack gap={Spacing.one}>
             <Text color="text" fontWeight="700">Mitglieder</Text>
             {grouped.joined.map((member) => (
-              <MemberLine key={member.userid} member={member} invited={false} />
+              <MemberLine key={member.userid} member={member} invited={false}
+                userHash={profileHash(profiles, member.userid)} />
             ))}
           </YStack>
 
@@ -105,7 +129,8 @@ export default function ChatInfoScreen() {
             <YStack gap={Spacing.one}>
               <Text color="text" fontWeight="700">Eingeladen</Text>
               {grouped.invited.map((member) => (
-                <MemberLine key={member.userid} member={member} invited />
+                <MemberLine key={member.userid} member={member} invited
+                  userHash={profileHash(profiles, member.userid)} />
               ))}
             </YStack>
           )}

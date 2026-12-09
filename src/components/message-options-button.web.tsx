@@ -3,13 +3,14 @@ import { Popover, Text, XStack } from "tamagui";
 import { Button } from "@/components/controls";
 
 import { ChevronLeft } from "@/components/icons";
+import { SaveMessageAttachment } from "@/components/message-attachment";
 import MessageReactionPicker from "@/components/message-reaction-picker";
 import { Spacing } from "@/config/layout";
 import { useAppearance } from "@/hooks/use-appearance";
 import type { MessageOptionsButtonProps } from "./message-options-button";
 
 export default function MessageOptionsButton({ messageId, onEditTags, onReply, reactions, onReact, shared, onEdit, onDelete, onForward,
-  onToggleQuestion, isQuestion }: MessageOptionsButtonProps) {
+  onToggleQuestion, isQuestion, photo, readOnly }: MessageOptionsButtonProps) {
   const [open, setOpen] = useState(false);
   const { settings } = useAppearance();
 
@@ -26,6 +27,8 @@ export default function MessageOptionsButton({ messageId, onEditTags, onReply, r
       </Popover.Trigger>
       <Popover.Content aria-label="Nachrichtenoptionen" backgroundColor="background"
         borderWidth={1} borderColor="backgroundSelected" rounded={settings.surfaces.cardRadius} p={Spacing.two} gap={Spacing.one}>
+        {photo && <SaveMessageAttachment attachment={photo} />}
+        {!readOnly && <>
         <Text color="textSecondary" fontSize={12}>
           {shared
             ? "Sichtbar für alle Mitglieder dieses Chats, nicht abgesichert."
@@ -69,6 +72,7 @@ export default function MessageOptionsButton({ messageId, onEditTags, onReply, r
         }}>
           Tags bearbeiten
         </Button>
+        </>}
       </Popover.Content>
     </Popover>
   );

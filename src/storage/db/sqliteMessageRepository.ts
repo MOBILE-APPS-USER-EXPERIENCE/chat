@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, lt } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, isNotNull, lt } from 'drizzle-orm';
 
 import type { MessageRepository } from '../ports';
 import type { RawMessageInput } from '../types';
@@ -31,6 +31,15 @@ export class SqliteMessageRepository implements MessageRepository {
             .orderBy(asc(rawMessages.id))
             .all();
         return rows.map(toRawMessage);
+    }
+
+    async listPhotoMessages(chatId: number, userid: string) {
+        return this.db.select()
+            .from(rawMessages)
+            .where(and(eq(rawMessages.chatId, chatId), eq(rawMessages.userid, userid), isNotNull(rawMessages.photoId)))
+            .orderBy(asc(rawMessages.id))
+            .all()
+            .map(toRawMessage);
     }
 
     async listPage(chatId: number, opts: { beforeId?: number; limit: number }) {
