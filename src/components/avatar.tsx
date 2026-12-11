@@ -17,16 +17,17 @@ export type AvatarProps = Readonly<
     placeholder: string;
     image?: string | ImageSourcePropType;
     userHash?: string;
+    identity?: string;
   }>;
 
-export default function Avatar({ label, placeholder, image, userHash, ...viewProps }: AvatarProps) {
+export default function Avatar({ label, placeholder, image, userHash, identity, ...viewProps }: AvatarProps) {
   const { settings, font, mode } = useAppearance();
   const imageId = useAvatarImageId(userHash);
   const profilePicture = useSharedImage(imageId);
   const source = image ?? profilePicture;
-  const identity = userHash || placeholder;
-  const avatarColor = rainbowIdentityColor(identity, mode);
-  const avatarBackground = rainbowIdentityColor(identity, mode === "light" ? "dark" : "light");
+  const identityKey = userHash || identity || placeholder;
+  const avatarColor = rainbowIdentityColor(identityKey, mode);
+  const avatarBackground = rainbowIdentityColor(identityKey, mode === "light" ? "dark" : "light");
   return (
     <View
       w={Spacing.seven}

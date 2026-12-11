@@ -87,6 +87,9 @@ export default function ChatInfoScreen() {
   }
 
   const name = chatDisplayName({ chat, members, profiles, selfUserid });
+  const directPeerUserid = chat.directchat
+    ? members.find((member) => member.userid.toLowerCase() !== selfUserid.toLowerCase())?.userid
+    : undefined;
   const mayLeave = canLeaveChat(chat);
   const mayDelete = canDeleteChat(chat);
   const leaveDisabled = membership.offline || membership.busy;
@@ -97,7 +100,10 @@ export default function ChatInfoScreen() {
       <ScrollView>
         <YStack px={Spacing.four} pb={Spacing.six} gap={Spacing.four}>
           <YStack items="center" gap={Spacing.two}>
-            <Avatar label={`Chatbild von ${name}`} placeholder={initialsOf(name)} image={groupImage}
+            <Avatar label={`Chatbild von ${name}`} placeholder={initialsOf(name)}
+              image={chat.directchat && directPeerUserid
+                ? avatarImages[directPeerUserid.toLowerCase()]
+                : groupImage}
               userHash={directChatPeerHash(chat, members, profiles, selfUserid)} />
             <H2 color="text" text="center">{name}</H2>
             <Text color="textSecondary">

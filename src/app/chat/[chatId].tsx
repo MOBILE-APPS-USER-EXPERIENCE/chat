@@ -30,6 +30,7 @@ import { useMessageEdit } from "@/hooks/use-message-edit";
 import { useMessageSearch } from "@/hooks/use-message-search";
 import { useNow } from "@/hooks/use-now";
 import { useOutbox } from "@/hooks/use-outbox";
+import { useProfileAvatarImages } from "@/hooks/use-profile-avatar-images";
 import { useProfileImages } from "@/hooks/use-profile-images";
 import { useGroupChatImage } from "@/hooks/use-group-chat-image";
 import { useProfiles } from "@/hooks/use-profiles";
@@ -230,6 +231,14 @@ function ChatContent({
 
   const { profiles } = useProfiles();
   const { members } = useChatMembers(chatId);
+  const memberUserids = useMemo(() => members.map(({ userid }) => userid), [members]);
+  const {
+    images: profileAvatarImages,
+    error: profileAvatarError,
+  } = useProfileAvatarImages(memberUserids);
+  const directPeerUserid = chat?.directchat
+    ? members.find((member) => member.userid.toLowerCase() !== currentUserId.toLowerCase())?.userid
+    : undefined;
   const insets = useSafeAreaInsets();
   const ownerUserid = chat?.ownerUserid ?? null;
   const currentMemberIds = useMemo(() => {
@@ -638,7 +647,9 @@ function ChatContent({
         avatar={{
           label: `Avatar für ${displayName}`,
           placeholder: displayName[0]?.toUpperCase() ?? "A",
-          image: groupImage,
+          image: chat?.directchat && directPeerUserid
+            ? profileAvatarImages[directPeerUserid.toLowerCase()]
+            : groupImage,
           userHash: directChatPeerHash(chat, members, profiles, currentUserId),
         }}
         showBackButton={true}
@@ -732,6 +743,11 @@ function ChatContent({
             {reactionError}
           </Text>
         )}
+        {profileAvatarError && (
+          <Text color="error" px={Spacing.three} role="alert">
+            {profileAvatarError}
+          </Text>
+        )}
         <YStack flex={1} position="relative" overflow="hidden">
           {background && (
             <YStack position="absolute" t={0} r={0} b={0} l={0} z={0} pointerEvents="none">
@@ -754,6 +770,8 @@ function ChatContent({
                 times={timeline.times}
                 selfUserid={currentUserId}
                 profiles={profiles}
+                profileAvatarImages={profileAvatarImages}
+                isDirectChat={chat?.directchat === true}
                 loading={chatLoading || timeline.loading}
                 error={timeline.error}
                 highlightedId={activeTargetId}

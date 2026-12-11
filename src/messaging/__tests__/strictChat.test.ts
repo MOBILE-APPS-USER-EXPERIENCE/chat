@@ -145,7 +145,7 @@ describe("toProjectionInput", () => {
       selfUserid: owner,
     });
     expect(input.rows).toEqual([
-      { serverId: 1, author: owner, text: null, photoId: null },
+      { serverId: 1, author: owner, text: null },
       { serverId: 2, author: owner, text: "Hallo", photoId: "photo-2" },
     ]);
   });

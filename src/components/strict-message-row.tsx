@@ -135,6 +135,8 @@ const StrictMessageRow = memo(function StrictMessageRow({
   projection,
   selfUserid,
   profiles,
+  profileAvatarImages,
+  isGroupChat,
   isOwn,
   isGroupStart,
   isNewest,
@@ -161,6 +163,8 @@ const StrictMessageRow = memo(function StrictMessageRow({
   projection: ProjectChatResult;
   selfUserid: string;
   profiles: readonly ProfileRow[];
+  profileAvatarImages: Readonly<Record<string, string>>;
+  isGroupChat: boolean;
   isOwn: boolean;
   isGroupStart: boolean;
   isNewest: boolean;
@@ -221,12 +225,13 @@ const StrictMessageRow = memo(function StrictMessageRow({
       mt={isGroupStart ? Spacing.two : Spacing.one}
       flexDirection={isOwn ? "row-reverse" : "row"}
     >
-      {!isOwn && (
+      {!isOwn && isGroupChat && (
         <XStack w={Spacing.six} h={Spacing.six} items="center" justify="center">
           {isGroupStart && (
             <Avatar h={Spacing.six} w={Spacing.six}
               label={`Profilbild von ${author}`} placeholder={initialsOf(author)}
-              userHash={profileHash(profiles, item.author)} />
+              image={profileAvatarImages[item.author.toLowerCase()]}
+              userHash={authorHash} identity={author} />
           )}
         </XStack>
       )}
@@ -245,7 +250,7 @@ const StrictMessageRow = memo(function StrictMessageRow({
         )}
       >
         <XStack gap={Spacing.two} items="center" justify="flex-start">
-          {isGroupStart && !isOwn && (
+          {isGroupStart && !isOwn && isGroupChat && (
             <Text fontWeight="600" color={authorColor}>{author}{unverified}</Text>
           )}
           {question && <Text color="accent" fontSize={11} fontWeight="700">{isOwn ? "Meine Frage" : "fragt:"}</Text>}
