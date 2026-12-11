@@ -64,8 +64,7 @@ export type OutboxInput = {
   chatId: number;
   text: string | null;
   important: boolean;
-  // photoUri/fileUri/position are columns in the dbml schema for future attachment work;
-  // accept and store them but always pass null for now (#38 is text-only).
+  /** Data URIs keep selected bytes available for retries until the outbox row is removed. */
   photoUri: string | null;
   fileUri: string | null;
   position: string | null;

@@ -2,15 +2,20 @@ import { memo, useCallback } from "react";
 import { Button, Text, XStack, YStack } from "tamagui";
 
 import { Check, ClockFading, CloudUpload, OctagonX } from "@/components/icons";
+import MessageAttachment from "@/components/message-attachment";
 import MessageMarkdown from "@/components/message-markdown";
 import MessageOptionsButton from "@/components/message-options-button";
 import { reactionLabel } from "@/components/message-reaction-picker";
 import QuestionVoteButton from "@/components/question-vote-button";
 import { Spacing } from "@/config/layout";
 import type { ProjectChatResult, TimelineItem } from "@/envelope";
+import { useAppearance } from "@/hooks/use-appearance";
 import { useMessageSwipe } from "@/hooks/use-message-swipe";
 import type { PendingEvent } from "@/messaging/strictChat";
 import type { ProfileRow } from "@/storage/types";
+import { rainbowIdentityColor } from "@/utils/appearance";
+import { profileHash } from "@/utils/chat-actions";
+import { initialsOf } from "@/utils/chat-permissions";
 import { formatClock } from "@/utils/format-date-times";
 import { canForwardText, forwardDisplayText, parseForwardText } from "@/utils/forward-text";
 import { describeOutboxError } from "@/utils/strict-outbox";
@@ -22,6 +27,7 @@ import {
   tagDisplays,
 } from "@/utils/strict-timeline";
 import type { QuestionSummary } from "@/utils/study-room-questions";
+import Avatar from "./avatar";
 
 function noop(): void {
   // A read-only chat keeps the bubble inert: swipe and long-press do nothing.
@@ -37,6 +43,8 @@ function StrictBubble({
   onLongPress,
   above,
   forwarded = false,
+  photo = false,
+  viewProps,
   children,
 }: Readonly<{
   isOwn: boolean;
@@ -50,20 +58,19 @@ function StrictBubble({
   above?: React.ReactNode;
   /** ADR-010: forwarded messages use a slightly darker bubble. */
   forwarded?: boolean;
+  photo?: boolean;
+  viewProps?: React.ComponentProps<typeof YStack>;
   children: React.ReactNode;
 }>) {
   const topLeftRadius = !isGroupStart || isOwn ? 8 : 0;
   const topRightRadius = !isGroupStart || !isOwn ? 8 : 0;
   return (
     <YStack
-      w="100%"
-      px={Spacing.three}
-      mb={isNewest ? Spacing.two : 0}
-      mt={isGroupStart ? Spacing.two : Spacing.one}
-      items={isOwn ? "flex-end" : "flex-start"}
+      px={Spacing.two}
+      {...viewProps}
     >
       {above}
-      <YStack maxW="90%" {...gestureSurface}>
+      <YStack w={photo ? 420 : undefined} {...gestureSurface}>
         <YStack
           className="message-with-options"
           gap={Spacing.one}
@@ -128,6 +135,8 @@ const StrictMessageRow = memo(function StrictMessageRow({
   projection,
   selfUserid,
   profiles,
+  profileAvatarImages,
+  isGroupChat,
   isOwn,
   isGroupStart,
   isNewest,
@@ -154,6 +163,8 @@ const StrictMessageRow = memo(function StrictMessageRow({
   projection: ProjectChatResult;
   selfUserid: string;
   profiles: readonly ProfileRow[];
+  profileAvatarImages: Readonly<Record<string, string>>;
+  isGroupChat: boolean;
   isOwn: boolean;
   isGroupStart: boolean;
   isNewest: boolean;
@@ -186,13 +197,19 @@ const StrictMessageRow = memo(function StrictMessageRow({
   const reactions = reactionSummaries(projection, target, selfUserid);
   const tags = tagDisplays(projection, target);
   const author = profileName(item.author, profiles);
+  const authorHash = profileHash(profiles, item.author);
+  const { mode } = useAppearance();
+  const authorColor = rainbowIdentityColor(authorHash || initialsOf(author), mode);
   const unverified = item.participation === "unverified" ? " (nicht verifiziert)" : "";
   // Only a queued message becomes a bubble; a queued reaction, tag, edit or delete is already
   // part of the overlay and is reported by the banner instead.
   const outbox = pending?.eventType === "message" ? pending : undefined;
+  const photo = item.deleted === true ? undefined : item.attachments?.find(
+    (attachment) => attachment.kind === "photo" && !!attachment.serverId,
+  );
   const reply = useCallback(() => onReply(item), [item, onReply]);
   const openMenu = useCallback(() => onOpenMenu(item), [item, onOpenMenu]);
-  const gesture = useMessageSwipe(readOnly ? noop : reply, readOnly ? noop : openMenu);
+  const gesture = useMessageSwipe(readOnly ? noop : reply, readOnly && !photo ? noop : openMenu);
   const editTags = useCallback(() => onEditTags(target, tags), [onEditTags, target, tags]);
   const edit = useCallback(() => onEdit(item), [item, onEdit]);
   const remove = useCallback(() => onDelete(item), [item, onDelete]);
@@ -202,134 +219,160 @@ const StrictMessageRow = memo(function StrictMessageRow({
   );
 
   return (
-    <StrictBubble
-      isOwn={isOwn}
-      isGroupStart={isGroupStart}
-      isNewest={isNewest}
-      highlighted={highlighted}
-      gestureSurface={gesture.surface}
-      offset={gesture.offset}
-      onLongPress={gesture.onLongPress}
-      forwarded={forward !== null}
-      above={forward === null ? undefined : (
-        <Text fontSize={11} color="textSecondary">{`↪ Weitergeleitet von ${forward.author}`}</Text>
-      )}
+    <XStack
+      w="100%"
+      mb={isNewest ? Spacing.two : 0}
+      mt={isGroupStart ? Spacing.two : Spacing.one}
+      flexDirection={isOwn ? "row-reverse" : "row"}
     >
-      <XStack gap={Spacing.two} items="baseline" justify="flex-start">
-        {isGroupStart && !isOwn && (
-          <Text fontWeight="600" color="text">{author}{unverified}</Text>
-        )}
-        {question && <Text color="accent" fontSize={11} fontWeight="700">{isOwn ? "Meine Frage" : "fragt:"}</Text>}
-      </XStack>
-      {item.replyTo !== null && item.replyTo !== undefined && (
-        <YStack
-          backgroundColor="backgroundSecondary"
-          borderLeftWidth={2}
-          borderLeftColor="accent"
-          px={Spacing.two}
-          py={Spacing.one}
-        >
-          <Text color="textSecondary" fontSize={12} numberOfLines={1}>
-            {replyQuoteText(projection.timeline, item.replyTo)}
-          </Text>
-        </YStack>
-      )}
-      {item.deleted === true ? (
-        <Text color="textSecondary">Nachricht gelöscht</Text>
-      ) : (
-        <MessageMarkdown text={forwardDisplayText(item.text)} />
-      )}
-      {item.edited === true && (
-        <Text fontSize={11} color="textSecondary">bearbeitet</Text>
-      )}
-      {reactions.length > 0 && (
-        <XStack gap={Spacing.one} flexWrap="wrap">
-          {reactions.map(({ emoji, count, mine }) => (
-            <Text
-              key={emoji}
-              self="flex-start"
-              color="text"
-              backgroundColor={mine ? "backgroundSelected" : "backgroundSecondary"}
-              rounded={Spacing.one}
-              px={Spacing.two}
-              py={Spacing.one}
-              onPress={readOnly ? undefined : () => onReact(target, emoji, mine)}
-              aria-label={`Reaktion umschalten: ${reactionLabel(emoji)}`}
-            >
-              {count > 1 ? `${emoji} ${count}` : emoji}
-            </Text>
-          ))}
+      {!isOwn && isGroupChat && (
+        <XStack w={Spacing.six} h={Spacing.six} items="center" justify="center">
+          {isGroupStart && (
+            <Avatar h={Spacing.six} w={Spacing.six}
+              label={`Profilbild von ${author}`} placeholder={initialsOf(author)}
+              image={profileAvatarImages[item.author.toLowerCase()]}
+              userHash={authorHash} identity={author} />
+          )}
         </XStack>
       )}
-      {tags.length > 0 && (
-        <XStack gap={Spacing.one} flexWrap="wrap">
-          {tags.map((tag) => (
-            <Text
-              key={tag}
-              color="text"
-              backgroundColor="backgroundSecondary"
-              px={Spacing.two}
-              py={Spacing.one}
-              rounded={Spacing.one}
-              overflowWrap="anywhere"
-            >
-              {tag}
-            </Text>
-          ))}
+      <StrictBubble
+        isOwn={isOwn}
+        isGroupStart={isGroupStart}
+        isNewest={isNewest}
+        highlighted={highlighted}
+        gestureSurface={gesture.surface}
+        offset={gesture.offset}
+        onLongPress={gesture.onLongPress}
+        forwarded={forward !== null}
+        photo={item.deleted !== true && item.attachments?.some(({ kind, serverId }) => kind === "photo" && !!serverId)}
+        above={forward === null ? undefined : (
+          <Text fontSize={11} color="textSecondary">{`↪ Weitergeleitet von ${forward.author}`}</Text>
+        )}
+      >
+        <XStack gap={Spacing.two} items="center" justify="flex-start">
+          {isGroupStart && !isOwn && isGroupChat && (
+            <Text fontWeight="600" color={authorColor}>{author}{unverified}</Text>
+          )}
+          {question && <Text color="accent" fontSize={11} fontWeight="700">{isOwn ? "Meine Frage" : "fragt:"}</Text>}
         </XStack>
-      )}
-      <XStack gap={Spacing.two} items="center" justify="space-between" mr={-Spacing.two}>
-        {question && (
-          <QuestionVoteButton votes={question.votes} active={question.votedBySelf}
-            onPress={question.isOwn || readOnly || !onToggleVote ? undefined : () => onToggleVote(question)} />
-        )}
-        {!readOnly && (
-          <MessageOptionsButton
-            messageId={item.serverId}
-            onEditTags={editTags}
-            reactions={reactions.map(({ emoji }) => emoji)}
-            onReact={react}
-            onReply={reply}
-            shared
-            onEdit={canEdit ? edit : undefined}
-            onDelete={canDelete ? remove : undefined}
-            onToggleQuestion={onToggleQuestion ? () => onToggleQuestion(item) : undefined}
-            isQuestion={question !== undefined}
-            onForward={onForward && canForwardText(item.text, item.deleted === true)
-              ? () => onForward(item) : undefined}
-          />
-        )}
-        {outbox === undefined ? (
-
-          <XStack gap={Spacing.two} items="center" justify="flex-end">
-            <Text color="textSecondary" fontSize={11} self="flex-end">
-              {formatClock(time)}
+        {item.replyTo !== null && item.replyTo !== undefined && (
+          <YStack
+            backgroundColor="backgroundSecondary"
+            borderLeftWidth={2}
+            borderLeftColor="accent"
+            px={Spacing.two}
+            py={Spacing.one}
+          >
+            <Text color="textSecondary" fontSize={12} numberOfLines={1}>
+              {replyQuoteText(projection.timeline, item.replyTo)}
             </Text>
-            {isOwn && (
-              <Check
-                color={readByAll ? "accent" : "textSecondary"}
-                size={12}
-                aria-label={readByAll ? "Gelesen" : "Gesendet"}
-              />
-            )}
-          </XStack>
+          </YStack>
+        )}
+        {item.deleted === true ? (
+          <Text color="textSecondary">Nachricht gelöscht</Text>
         ) : (
-          <PendingStatus pending={outbox} />
+          <>
+            {!!item.text && <MessageMarkdown text={forwardDisplayText(item.text)} />}
+            {item.attachments?.map((attachment) => (
+              <MessageAttachment key={attachment.kind} attachment={attachment} pending={outbox !== undefined} />
+            ))}
+          </>
         )}
-      </XStack>
-      {outbox !== undefined && outbox.status === "failed" && (
-        <Button
-          py={Spacing.one}
-          px={Spacing.two}
-          self="flex-end"
-          backgroundColor="error"
-          color="errorText"
-          onPress={() => onDiscard(outbox.clientMessageId)}
-        >
-          Verwerfen
-        </Button>
-      )}
-    </StrictBubble>
+        {item.edited === true && (
+          <Text fontSize={11} color="textSecondary">bearbeitet</Text>
+        )}
+        {reactions.length > 0 && (
+          <XStack gap={Spacing.one} flexWrap="wrap">
+            {reactions.map(({ emoji, count, mine }) => (
+              <Text
+                key={emoji}
+                self="flex-start"
+                color="text"
+                backgroundColor={mine ? "backgroundSelected" : "backgroundSecondary"}
+                rounded={Spacing.one}
+                px={Spacing.two}
+                py={Spacing.one}
+                onPress={readOnly ? undefined : () => onReact(target, emoji, mine)}
+                aria-label={`Reaktion umschalten: ${reactionLabel(emoji)}`}
+              >
+                {count > 1 ? `${emoji} ${count}` : emoji}
+              </Text>
+            ))}
+          </XStack>
+        )}
+        {tags.length > 0 && (
+          <XStack gap={Spacing.one} flexWrap="wrap">
+            {tags.map((tag) => (
+              <Text
+                key={tag}
+                color="text"
+                backgroundColor="backgroundSecondary"
+                px={Spacing.two}
+                py={Spacing.one}
+                rounded={Spacing.one}
+                overflowWrap="anywhere"
+              >
+                {tag}
+              </Text>
+            ))}
+          </XStack>
+        )}
+        <XStack gap={Spacing.two} items="center" justify="space-between" mr={-Spacing.two}>
+          {question && (
+            <QuestionVoteButton votes={question.votes} active={question.votedBySelf}
+              onPress={question.isOwn || readOnly || !onToggleVote ? undefined : () => onToggleVote(question)} />
+          )}
+          {(!readOnly || photo) && (
+            <MessageOptionsButton
+              messageId={item.serverId}
+              photo={photo}
+              readOnly={readOnly}
+              onEditTags={editTags}
+              reactions={reactions.map(({ emoji }) => emoji)}
+              onReact={react}
+              onReply={reply}
+              shared
+              onEdit={canEdit ? edit : undefined}
+              onDelete={canDelete ? remove : undefined}
+              onToggleQuestion={onToggleQuestion ? () => onToggleQuestion(item) : undefined}
+              isQuestion={question !== undefined}
+              onForward={onForward && canForwardText(item.text, item.deleted === true)
+                ? () => onForward(item) : undefined}
+            />
+          )}
+          {outbox === undefined ? (
+
+            <XStack gap={Spacing.two} items="center" justify="flex-end">
+              <Text color="textSecondary" fontSize={11} self="flex-end">
+                {formatClock(time)}
+              </Text>
+              {isOwn && (
+                <Check
+                  color={readByAll ? "accent" : "textSecondary"}
+                  size={12}
+                  aria-label={readByAll ? "Gelesen" : "Gesendet"}
+                />
+              )}
+            </XStack>
+          ) : (
+            <PendingStatus pending={outbox} />
+          )}
+        </XStack>
+        {outbox?.status === "failed" && (
+          <Button
+            py={Spacing.one}
+            px={Spacing.two}
+            self="flex-end"
+            backgroundColor="error"
+            color="errorText"
+            onPress={() => onDiscard(outbox.clientMessageId)}
+          >
+            Verwerfen
+          </Button>
+        )}
+      </StrictBubble>
+
+    </XStack>
   );
 });
 

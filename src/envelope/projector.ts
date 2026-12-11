@@ -3,6 +3,9 @@ import { chatHeaderOf, normalizeTag, tagKey } from "./header";
 import type {
   DecodedEnvelopeEvent,
   KnownEnvelopeEvent,
+  MainChatMediaEvent,
+  MessageAttachment,
+  MessagePayload,
   Participation,
   ProjectChatInput,
   ProjectChatResult,
@@ -14,7 +17,8 @@ import type {
 type PreparedRow =
   | { row: ProjectionRow; kind: "skip"; decoded?: DecodedEnvelopeEvent }
   | { row: ProjectionRow; kind: "unreadable" | "newer-version" }
-  | { row: ProjectionRow; kind: "event"; decoded: DecodedEnvelopeEvent; event: KnownEnvelopeEvent };
+  | { row: ProjectionRow; kind: "event"; decoded: DecodedEnvelopeEvent;
+      event: Exclude<KnownEnvelopeEvent, MainChatMediaEvent | { type: "chat.image" }> };
 
 interface MessageState {
   item: TimelineItem;
@@ -37,6 +41,20 @@ function eventIdKey(author: string, id: string): string {
 
 function preferenceSlot(chatId: number | undefined): string {
   return chatId === undefined ? "" : String(chatId);
+}
+
+function messageAttachments(
+  row: ProjectionRow,
+  names: MessagePayload["attachments"],
+): MessageAttachment[] {
+  const attachments: MessageAttachment[] = [];
+  if (row.photoId || names?.photo) {
+    attachments.push({ kind: "photo", name: names?.photo ?? "Bild.png", serverId: row.photoId ?? undefined });
+  }
+  if (row.fileId || names?.file) {
+    attachments.push({ kind: "file", name: names?.file ?? "Datei", serverId: row.fileId ?? undefined });
+  }
+  return attachments;
 }
 
 export function projectChat(input: ProjectChatInput): ProjectChatResult {
@@ -103,6 +121,17 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
     if (!validated.known) {
       counters.unknownType += 1;
       prepared.push({ row, kind: "skip", decoded: decoded.event });
+      continue;
+    }
+    if (validated.event.type === "gallery.add" ||
+      validated.event.type === "gallery.remove" || validated.event.type === "profile.image") {
+      counters.rejected += 1;
+      prepared.push({ row, kind: "skip" });
+      continue;
+    }
+    if (validated.event.type === "chat.image") {
+      if (header.kind !== "group" || rowAuthor(row) !== owner) counters.rejected += 1;
+      prepared.push({ row, kind: "skip" });
       continue;
     }
     prepared.push({ row, kind: "event", decoded: decoded.event, event: validated.event });
@@ -253,9 +282,11 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
         counters.rejected += 1;
         continue;
       }
+      const attachments = messageAttachments(row, event.payload.attachments);
       const item: TimelineItem = {
         serverId: row.serverId, kind: "message", author, eventId: event.id, participation,
         text: event.payload.text, edited: false, deleted: false,
+        ...(attachments.length === 0 ? {} : { attachments }),
         replyTo: event.payload.replyTo?.eventId ?? null,
       };
       timeline.push(item);

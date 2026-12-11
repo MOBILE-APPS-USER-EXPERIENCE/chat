@@ -59,6 +59,32 @@ function withHeader(rows: ProjectionRow[], header: Partial<ChatHeader>): Project
 }
 
 describe("projectChat header", () => {
+  test("catalog events are hidden outside the Main Chat", () => {
+    const result = projectChat(input([row(1, owner, wire(1, "gallery.add", { name: "Picture" }))]));
+    expect(result.timeline).toEqual([]);
+    expect(result.counters.rejected).toBe(1);
+  });
+
+  test("group image updates stay out of the timeline and reject a non-owner", () => {
+    const result = projectChat(input([row(1, owner, wire(1, "chat.image")), row(2, member, wire(2, "chat.image"))]));
+    expect(result.timeline).toEqual([]);
+    expect(result.counters.rejected).toBe(1);
+  });
+
+  test("attachment-only messages use the ids of their server row", () => {
+    const text = wire(1, "message", { text: "", attachments: { photo: "Foto.png", file: "../Datei.pdf", id: "fake" } });
+    const result = projectChat(input([{ ...row(1, owner, text), photoId: "png-42", fileId: "file-42" }]));
+    expect(result.timeline).toHaveLength(1);
+    expect(result.timeline[0]).toMatchObject({
+      text: "", attachments: [
+        { kind: "photo", name: "Foto.png", serverId: "png-42" },
+        { kind: "file", name: "_Datei.pdf", serverId: "file-42" },
+      ],
+    });
+    const pending = projectChat(input([row(1, owner, text)]));
+    expect(pending.timeline[0]?.attachments?.every((attachment) => attachment.serverId === undefined)).toBe(true);
+  });
+
   test("a chat without a valid header projects to nothing", () => {
     const rows = [row(1, member, wire(1, "message", { text: "hidden" }))];
     const result = projectChat(input(rows, { chat: { ...input(rows).chat, name: "Study group" } }));
@@ -463,7 +489,9 @@ describe("projectChat system events (ADR-013/014)", () => {
   ): ProjectChatInput {
     return input(rows, {
       chat: { ...input(rows).chat, name: systemHeaderName(purpose) },
-      registeredSettings: { support_url: () => true },
+      registeredSettings: {
+        support_url: (value) => typeof value === "string",
+      },
     });
   }
 
@@ -483,6 +511,16 @@ describe("projectChat system events (ADR-013/014)", () => {
     expect(result.settings).toEqual({ support_url: "last" });
     expect(result.displayName).toBe("admin");
     expect(result.counters.rejected).toBe(3);
+  });
+
+  test("admin registered settings are validated and projected", () => {
+    const result = projectChat(withSystemPurpose([
+      row(1, owner, wire(1, "registry.set", { key: "support_url", value: "https://example.test" })),
+      row(2, owner, wire(2, "registry.set", { key: "support_url", value: 42 })),
+    ], "admin"));
+
+    expect(result.settings).toEqual({ support_url: "https://example.test" });
+    expect(result.counters.rejected).toBe(1);
   });
 
   test("admin and profile events are rejected outside their matching system purpose", () => {

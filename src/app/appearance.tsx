@@ -1,63 +1,77 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { ScrollView, Spinner, Text, XStack, YStack } from "tamagui";
 import AppearanceGallery from "@/components/appearance-gallery";
 import { Button, Input, TextArea } from "@/components/controls";
+import { useSharedImage } from "@/hooks/use-shared-images";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { ScrollView, Spinner, Text, XStack, YStack } from "tamagui";
 
-import Header from "@/components/header";
 import AppearanceTestChat from "@/components/appearance-test-chat";
-import { Check, CloudUpload, Compass, MessagesCircle, User } from "@/components/icons";
-import { router } from "expo-router";
+import Header from "@/components/header";
+import { Check, CloudUpload, Compass, User } from "@/components/icons";
 import { FontSize, Spacing } from "@/config/layout";
+import { useAdminState } from "@/hooks/use-admin";
 import { useAppearance } from "@/hooks/use-appearance";
+import { adminService } from "@/messaging/runtime";
 import {
-  APPEARANCE_MODES,
+  APPEARANCE_COLOR_LABELS,
   APPEARANCE_PRESETS,
   BUTTON_SHAPES,
   BUTTON_STYLES,
   BUTTON_WIDTHS,
   CORNER_LABELS,
   MAX_RADIUS,
-  readAppearanceCode,
+  readSharedAppearanceCode,
   readHex,
   readRadius,
   SURFACE_LABELS,
-  TEXT_SCALES,
-  type AppearanceMode,
+  appearanceColors,
+  toSharedAppearance,
+  type Appearance,
+  type AppearanceColorKey,
   type ButtonCorners,
+  type PaletteMode,
   type SurfaceCorners,
 } from "@/utils/appearance";
+import { router } from "expo-router";
 
-const modeLabels: Record<AppearanceMode, string> = {
-  system: "System",
-  light: "Hell",
-  dark: "Dunkel",
-};
 const presets = Object.keys(APPEARANCE_PRESETS) as (keyof typeof APPEARANCE_PRESETS)[];
 const corners = Object.keys(CORNER_LABELS) as (keyof ButtonCorners)[];
 const surfaces = Object.keys(SURFACE_LABELS) as (keyof SurfaceCorners)[];
+const colorKeys = Object.keys(APPEARANCE_COLOR_LABELS) as AppearanceColorKey[];
 
 const steps = [
-  { title: "Modus & Farben", description: "Wähle Hell, Dunkel oder System und probiere verschiedene Farben für den Chat aus.", Icon: Compass },
+  { title: "Farben", description: "Wähle eine Farbpalette oder stimme Akzent- und Nachrichtenfarben individuell ab.", Icon: Compass },
   { title: "Form & Stil", description: "Gestalte Knöpfe und Ecken. Probiere deine Knopfform direkt an „Senden“ aus.", Icon: Check },
-  { title: "Schriftgröße", description: "Wähle eine Größe, mit der du Nachrichten gut lesen kannst.", Icon: MessagesCircle },
   { title: "Galerie", description: "Füge Profilbilder und Chat-Hintergründe hinzu. Tippe auf ein Bild, um es im Testchat anzusehen.", Icon: User },
-  { title: "Theme teilen", description: "Teile dein Design als Theme-Code oder übernimm einen Code.", Icon: CloudUpload },
+  { title: "Theme anwenden", description: "Veröffentliche das Design im Admin-Systemchat, damit alle Clients es beim nächsten Sync übernehmen.", Icon: CloudUpload },
 ] as const;
 
 export default function AppearanceScreen() {
-  const { settings, apply, ready, failed, font } = useAppearance();
+  const { isAdmin, loading: adminLoading, error: adminError } = useAdminState();
+  const {
+    settings, applyShared: setSharedDraft, commitShared, clearSharedDraft, ready, failed, font,
+  } = useAppearance();
   const [accentDraft, setAccentDraft] = useState<string>();
   const [tintDraft, setTintDraft] = useState<string>();
+  const [colorDrafts, setColorDrafts] = useState<
+    Record<PaletteMode, Partial<Record<AppearanceColorKey, string>>>
+  >({ light: {}, dark: {} });
+  const [paletteMode, setPaletteMode] = useState<PaletteMode>("light");
   const [importCode, setImportCode] = useState("");
   const [importFeedback, setImportFeedback] = useState<"invalid" | "applied">();
+  const [publishError, setPublishError] = useState<string>();
+  const [publishFeedback, setPublishFeedback] = useState<string>();
+  const [publishing, setPublishing] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [step, setStep] = useState(0);
   const stepScroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [avatarImage, setAvatarImage] = useState<string>();
+  const [avatarImageId, setAvatarImageId] = useState<string>();
   const [chatImage, setChatImage] = useState<string>();
+  const avatarImage = useSharedImage(avatarImageId);
   const [textBackground, setTextBackground] = useState("");
   const textBackgroundColor = readHex(textBackground);
   const currentStep = steps[step];
+
+  useEffect(() => () => clearSharedDraft(), [clearSharedDraft]);
 
   useEffect(() => {
     stepScroll.current?.scrollTo({ y: 0, animated: false });
@@ -66,32 +80,108 @@ export default function AppearanceScreen() {
   const headingSize = font(FontSize.large);
   const detailSize = font(FontSize.medium);
 
+  function updateSharedAppearance(value: Appearance) {
+    setPublishError(undefined);
+    setPublishFeedback(undefined);
+    setSharedDraft(value);
+  }
+
   function selectPreset(preset: keyof typeof APPEARANCE_PRESETS | "custom") {
     setAccentDraft(undefined);
     setTintDraft(undefined);
+    setColorDrafts({ light: {}, dark: {} });
     const colors = preset === "custom" ? settings : APPEARANCE_PRESETS[preset];
-    apply({ ...settings, preset, accent: colors.accent, tint: colors.tint });
+    updateSharedAppearance({
+      ...settings,
+      preset,
+      accent: colors.accent,
+      tint: colors.tint,
+      colorOverrides: preset === "custom" ? settings.colorOverrides : { light: {}, dark: {} },
+    });
   }
 
   function updateColor(field: "accent" | "tint", draft: string) {
+    setPublishError(undefined);
+    setPublishFeedback(undefined);
     if (field === "accent") setAccentDraft(draft);
     else setTintDraft(draft);
     const color = readHex(draft);
-    if (color) apply({ ...settings, [field]: color });
+    if (color) updateSharedAppearance({ ...settings, [field]: color });
+  }
+
+  function updatePaletteColor(key: AppearanceColorKey, draft: string) {
+    setPublishError(undefined);
+    setPublishFeedback(undefined);
+    setColorDrafts((current) => ({
+      ...current,
+      [paletteMode]: { ...current[paletteMode], [key]: draft },
+    }));
+    const color = readHex(draft);
+    if (!color) return;
+    updateSharedAppearance({
+      ...settings,
+      colorOverrides: {
+        ...settings.colorOverrides,
+        [paletteMode]: { ...settings.colorOverrides[paletteMode], [key]: color },
+      },
+    });
   }
 
   function importAppearance() {
-    const imported = readAppearanceCode(importCode);
+    const imported = readSharedAppearanceCode(importCode);
     if (!imported) {
       setImportFeedback("invalid");
       return;
     }
     setAccentDraft(undefined);
     setTintDraft(undefined);
-    apply(imported);
+    setColorDrafts({ light: {}, dark: {} });
+    updateSharedAppearance({ ...settings, ...imported });
     setImportCode("");
     setImportFeedback("applied");
   }
+
+  async function publishAppearance() {
+    const shared = toSharedAppearance(settings);
+    setPublishing(true);
+    setPublishError(undefined);
+    setPublishFeedback(undefined);
+    try {
+      await adminService.setSetting("appearance", shared);
+      commitShared(shared);
+      setPublishFeedback("Theme zur Übertragung vorgemerkt. Andere Clients übernehmen es nach erfolgreicher Synchronisierung.");
+    } catch {
+      setPublishError("Das Theme konnte nicht für alle Clients veröffentlicht werden.");
+    } finally {
+      setPublishing(false);
+    }
+  }
+
+  if (adminLoading) {
+    return (
+      <YStack flex={1} backgroundColor="background">
+        <Header title="Theming-Baukasten" />
+        <YStack flex={1} items="center" justify="center">
+          <Spinner size="large" color="accent" />
+        </YStack>
+      </YStack>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <YStack flex={1} backgroundColor="background">
+        <Header title="Theming-Baukasten" />
+        <YStack flex={1} items="center" justify="center" px={Spacing.four}>
+          <Text role={adminError ? "alert" : undefined} color={adminError ? "error" : "textSecondary"}>
+            {adminError ?? "Der Admin-Bereich ist für dein Konto nicht verfügbar."}
+          </Text>
+          <Button mt={Spacing.two} onPress={() => router.back()}>Zurück</Button>
+        </YStack>
+      </YStack>
+    );
+  }
+
 
   return (
     <YStack flex={1} backgroundColor="background">
@@ -122,61 +212,72 @@ export default function AppearanceScreen() {
               </YStack>
               {step === 0 && (
                 <YStack gap={Spacing.three}>
-                <YStack gap={Spacing.two}>
-                  <Text color="text" fontSize={headingSize} fontWeight="700">Erscheinungsbild</Text>
-                  <XStack flexWrap="wrap" gap={Spacing.two}>
-                    {APPEARANCE_MODES.map((mode) => (
-                      <Button key={mode} aria-pressed={settings.mode === mode}
-                        fontSize={detailSize}
-                        backgroundColor={settings.mode === mode ? "accent" : "backgroundElement"}
-                        color={settings.mode === mode ? "accentContrast" : "text"}
-                        onPress={() => apply({ ...settings, mode })}>
-                        {modeLabels[mode]}
+                  <YStack gap={Spacing.two}>
+                    <Text color="text" fontSize={headingSize} fontWeight="700">Farben</Text>
+                    <XStack flexWrap="wrap" gap={Spacing.two}>
+                      {presets.map((preset) => (
+                        <Button key={preset} aria-pressed={settings.preset === preset}
+                          fontSize={detailSize} color="text"
+                          backgroundColor={settings.preset === preset ? "backgroundSelected" : "backgroundElement"}
+                          icon={<YStack w={12} h={12} rounded={12} backgroundColor={APPEARANCE_PRESETS[preset].accent} />}
+                          onPress={() => selectPreset(preset)}>
+                          {APPEARANCE_PRESETS[preset].label}
+                        </Button>
+                      ))}
+                      <Button aria-pressed={settings.preset === "custom"} fontSize={detailSize} color="text"
+                        backgroundColor={settings.preset === "custom" ? "backgroundSelected" : "backgroundElement"}
+                        onPress={() => selectPreset("custom")}>
+                        Eigene Farben
                       </Button>
-                    ))}
-                  </XStack>
-                </YStack>
-
-                <YStack gap={Spacing.two}>
-                  <Text color="text" fontSize={headingSize} fontWeight="700">Farben</Text>
-                  <XStack flexWrap="wrap" gap={Spacing.two}>
-                    {presets.map((preset) => (
-                      <Button key={preset} aria-pressed={settings.preset === preset}
-                        fontSize={detailSize} color="text"
-                        backgroundColor={settings.preset === preset ? "backgroundSelected" : "backgroundElement"}
-                        icon={<YStack w={12} h={12} rounded={12} backgroundColor={APPEARANCE_PRESETS[preset].accent} />}
-                        onPress={() => selectPreset(preset)}>
-                        {APPEARANCE_PRESETS[preset].label}
-                      </Button>
-                    ))}
-                    <Button aria-pressed={settings.preset === "custom"} fontSize={detailSize} color="text"
-                      backgroundColor={settings.preset === "custom" ? "backgroundSelected" : "backgroundElement"}
-                      onPress={() => selectPreset("custom")}>
-                      Eigene Farben
-                    </Button>
-                  </XStack>
-                  {settings.preset === "custom" && (
-                    <YStack gap={Spacing.two}>
-                      <ColorField label="Akzentfarbe" value={accentDraft ?? settings.accent}
-                        fontSize={detailSize} onChange={(value) => updateColor("accent", value)} />
-                      <ColorField label="Farbe der Nachrichtenblasen" value={tintDraft ?? settings.tint}
-                        fontSize={detailSize} onChange={(value) => updateColor("tint", value)} />
-                    </YStack>
-                  )}
-                </YStack>
+                    </XStack>
+                    {settings.preset === "custom" && (
+                      <YStack gap={Spacing.two}>
+                        <ColorField label="Akzentfarbe" value={accentDraft ?? settings.accent}
+                          fontSize={detailSize} onChange={(value) => updateColor("accent", value)} />
+                        <ColorField label="Farbe der Nachrichtenblasen" value={tintDraft ?? settings.tint}
+                          fontSize={detailSize} onChange={(value) => updateColor("tint", value)} />
+                        <YStack gap={Spacing.two}>
+                          <Text color="text" fontSize={detailSize} fontWeight="600">Weitere Farben</Text>
+                          <Text color="textSecondary" fontSize={detailSize}>
+                            Passe die Farbwerte getrennt für helle und dunkle Darstellung an.
+                          </Text>
+                          <XStack flexWrap="wrap" gap={Spacing.two}>
+                            {(["light", "dark"] as const).map((mode) => (
+                              <Button key={mode} aria-pressed={paletteMode === mode}
+                                fontSize={detailSize}
+                                backgroundColor={paletteMode === mode ? "accent" : "backgroundElement"}
+                                color={paletteMode === mode ? "accentContrast" : "text"}
+                                onPress={() => setPaletteMode(mode)}>
+                                {mode === "light" ? "Hell" : "Dunkel"}
+                              </Button>
+                            ))}
+                          </XStack>
+                          {colorKeys.map((key) => (
+                            <ColorField key={key} label={APPEARANCE_COLOR_LABELS[key]}
+                              value={colorDrafts[paletteMode][key] ?? appearanceColors(settings, paletteMode)[key]}
+                              fontSize={detailSize}
+                              onChange={(value) => updatePaletteColor(key, value)} />
+                          ))}
+                          <Text color="textSecondary" fontSize={detailSize}>
+                            Die Kontrastfarbe von Akzentflächen wird automatisch berechnet.
+                          </Text>
+                        </YStack>
+                      </YStack>
+                    )}
+                  </YStack>
                 </YStack>
               )}
               {step === 1 && (
                 <YStack gap={Spacing.three}>
                   <AppearanceOptions label="Knopfform" options={BUTTON_SHAPES}
                     value={settings.buttonShape} fontSize={detailSize}
-                    onChange={(buttonShape) => apply({ ...settings, buttonShape })} />
+                    onChange={(buttonShape) => updateSharedAppearance({ ...settings, buttonShape })} />
                   {settings.buttonShape === "custom" && (
                     <XStack flexWrap="wrap" gap={Spacing.two}>
                       {corners.map((corner) => (
                         <RadiusField key={corner} label={CORNER_LABELS[corner]}
                           value={settings.buttonCorners[corner]} fontSize={detailSize}
-                          onChange={(radius) => apply({
+                          onChange={(radius) => updateSharedAppearance({
                             ...settings, buttonCorners: { ...settings.buttonCorners, [corner]: radius },
                           })} />
                       ))}
@@ -184,17 +285,17 @@ export default function AppearanceScreen() {
                   )}
                   <AppearanceOptions label="Knopfstil" options={BUTTON_STYLES}
                     value={settings.buttonStyle} fontSize={detailSize}
-                    onChange={(buttonStyle) => apply({ ...settings, buttonStyle })} />
+                    onChange={(buttonStyle) => updateSharedAppearance({ ...settings, buttonStyle })} />
                   <AppearanceOptions label="Knopfbreite" options={BUTTON_WIDTHS}
                     value={settings.buttonWidth} fontSize={detailSize}
-                    onChange={(buttonWidth) => apply({ ...settings, buttonWidth })} />
+                    onChange={(buttonWidth) => updateSharedAppearance({ ...settings, buttonWidth })} />
                   <YStack gap={Spacing.two}>
                     <Text color="text" fontSize={detailSize} fontWeight="600">Weitere Eckenradien</Text>
                     <XStack flexWrap="wrap" gap={Spacing.two}>
                       {surfaces.map((surface) => (
                         <RadiusField key={surface} label={SURFACE_LABELS[surface]}
                           value={settings.surfaces[surface]} fontSize={detailSize}
-                          onChange={(radius) => apply({
+                          onChange={(radius) => updateSharedAppearance({
                             ...settings, surfaces: { ...settings.surfaces, [surface]: radius },
                           })} />
                       ))}
@@ -202,40 +303,25 @@ export default function AppearanceScreen() {
                   </YStack>
                 </YStack>
               )}
-              {step === 2 && (
-                <YStack gap={Spacing.two}>
-                  <XStack flexWrap="wrap" gap={Spacing.two}>
-                    {TEXT_SCALES.map((textScale) => (
-                      <Button key={textScale} aria-pressed={settings.textScale === textScale}
-                        fontSize={detailSize}
-                        backgroundColor={settings.textScale === textScale ? "accent" : "backgroundElement"}
-                        color={settings.textScale === textScale ? "accentContrast" : "text"}
-                        onPress={() => apply({ ...settings, textScale })}>
-                        {Math.round(textScale * 100)} %
-                      </Button>
-                    ))}
-                  </XStack>
+              <YStack display={step === 2 ? "flex" : "none"} gap={Spacing.three}>
+                <AppearanceGallery previews={{ avatar: avatarImageId, background: chatImage }}
+                  onPreview={(kind, image) => {
+                    if (kind === "avatar") setAvatarImageId(image);
+                    else setChatImage(image);
+                  }} />
+                <YStack gap={Spacing.one}>
+                  <Text color="text" fontSize={detailSize} fontWeight="600">Texthintergrund</Text>
+                  <Input aria-label="Farbe des Texthintergrunds" placeholder="#RRGGBB"
+                    value={textBackground} onChangeText={setTextBackground} maxLength={7}
+                    autoCapitalize="none" autoCorrect={false} color="text" fontSize={detailSize} />
+                  <Text color={textBackground && !textBackgroundColor ? "error" : "textSecondary"} fontSize={detailSize}>
+                    {textBackground && !textBackgroundColor
+                      ? "Gib einen HEX-Farbwert ein, zum Beispiel #fff3cc."
+                      : "Lass das Feld frei, um den Standard zu verwenden."}
+                  </Text>
                 </YStack>
-              )}
-                <YStack display={step === 3 ? "flex" : "none"} gap={Spacing.three}>
-                  <AppearanceGallery previews={{ avatar: avatarImage, background: chatImage }}
-                    onPreview={(kind, image) => {
-                      if (kind === "avatar") setAvatarImage(image);
-                      else setChatImage(image);
-                    }} />
-                  <YStack gap={Spacing.one}>
-                    <Text color="text" fontSize={detailSize} fontWeight="600">Texthintergrund</Text>
-                    <Input aria-label="Farbe des Texthintergrunds" placeholder="#RRGGBB"
-                      value={textBackground} onChangeText={setTextBackground} maxLength={7}
-                      autoCapitalize="none" autoCorrect={false} color="text" fontSize={detailSize} />
-                    <Text color={textBackground && !textBackgroundColor ? "error" : "textSecondary"} fontSize={detailSize}>
-                      {textBackground && !textBackgroundColor
-                        ? "Gib einen HEX-Farbwert ein, zum Beispiel #fff3cc."
-                        : "Lass das Feld frei, um den Standard zu verwenden."}
-                    </Text>
-                  </YStack>
-                </YStack>
-              {step === 4 && (
+              </YStack>
+              {step === 3 && (
                 <YStack gap={Spacing.two}>
                   <Button self="flex-start" fontSize={detailSize} aria-expanded={showShare}
                     onPress={() => setShowShare(!showShare)}>
@@ -243,9 +329,11 @@ export default function AppearanceScreen() {
                   </Button>
                   {showShare && (
                     <YStack gap={Spacing.one}>
-                      <Text color="textSecondary" fontSize={detailSize}>Kopiere den Code, um dein Theme zu teilen.</Text>
+                      <Text color="textSecondary" fontSize={detailSize}>
+                        Der Code enthält das gemeinsame Design, nicht deinen Farbmodus oder deine Schriftgröße.
+                      </Text>
                       <TextArea readOnly selectTextOnFocus aria-label="Theme-Code zum Teilen"
-                        value={JSON.stringify(settings)} color="text" backgroundColor="backgroundElement"
+                        value={JSON.stringify(toSharedAppearance(settings))} color="text" backgroundColor="backgroundElement"
                         fontFamily="mono" fontSize={detailSize} minH={Spacing.twelve} />
                     </YStack>
                   )}
@@ -261,9 +349,17 @@ export default function AppearanceScreen() {
                   {importFeedback && (
                     <Text aria-live="polite" fontSize={detailSize}
                       color={importFeedback === "invalid" ? "error" : "text"}>
-                      {importFeedback === "invalid" ? "Der Theme-Code ist ungültig." : "Theme übernommen."}
+                      {importFeedback === "invalid"
+                        ? "Der Theme-Code ist ungültig."
+                        : "Vorschau aktualisiert. Zum Teilen mit allen Clients veröffentlichen."}
                     </Text>
                   )}
+                  <Button self="flex-start" fontSize={detailSize} disabled={publishing}
+                    onPress={() => void publishAppearance()}>
+                    {publishing ? "Wird veröffentlicht …" : "Für alle Clients anwenden"}
+                  </Button>
+                  {!!publishError && <Text role="alert" color="error">{publishError}</Text>}
+                  {!!publishFeedback && <Text aria-live="polite" color="textSecondary">{publishFeedback}</Text>}
                 </YStack>
               )}
               <XStack gap={Spacing.two} flexWrap="wrap">
@@ -276,10 +372,10 @@ export default function AppearanceScreen() {
               </XStack>
               {failed && (
                 <Text role="alert" color="error" fontSize={detailSize}>
-                  Die Einstellungen konnten lokal nicht geladen oder gespeichert werden.
+                  Die Einstellungen konnten nicht geladen oder gespeichert werden.
                 </Text>
               )}
-          </YStack>
+            </YStack>
           </ScrollView>
         </>
       )}

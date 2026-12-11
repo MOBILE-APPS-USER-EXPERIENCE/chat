@@ -109,8 +109,6 @@ export function useChatTimeline(
 
   const chatName = state.chat?.name ?? "";
   const membersKey = JSON.stringify(state.members);
-  const rowCount = state.rows.length;
-  const maxRowId = rowCount === 0 ? 0 : state.rows[rowCount - 1].id;
   const outboxRowsKey = outboxKey(outbox);
 
   const projected = useMemo(() => {
@@ -126,10 +124,10 @@ export function useChatTimeline(
       projection: projectChat({ ...input, rows: appended.rows }),
       pending: appended.pending,
     };
-    // Keyed by name, members JSON, row count, max id and outbox key; the state fields are read
+    // Keyed by name, members JSON, stored rows and outbox key; the other state fields are read
     // through the closure, so they are intentionally not dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
-  }, [chatName, membersKey, rowCount, maxRowId, outboxRowsKey, selfUserid]);
+  }, [chatName, membersKey, state.rows, outboxRowsKey, selfUserid]);
 
   const projection = projected?.projection ?? null;
 

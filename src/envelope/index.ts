@@ -1,4 +1,5 @@
 export { buildEventText } from "./build";
+export { safeAttachmentName } from "./attachment-names";
 export { decodeText, encodeEvent, isValidUserid, validateEvent } from "./codec";
 export {
     buildChatName,

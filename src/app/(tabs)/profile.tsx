@@ -1,4 +1,3 @@
-import AppearanceTestChat from "@/components/appearance-test-chat";
 import { AccessTokenField } from "@/components/auth/access-token-field";
 import ConfirmDialog from "@/components/confirm-dialog";
 import { Button, Input, TextArea } from "@/components/controls";
@@ -12,27 +11,40 @@ import { Image, type ImageStyle } from "react-native";
 import { ScrollView, Spinner, Text, XStack, YStack } from "tamagui";
 
 import Header from "@/components/header";
+import SharedImageChoices from "@/components/shared-image-choices";
 import { Spacing } from "@/config/layout";
 import { useAdminState } from "@/hooks/use-admin";
 import { useAppearance } from "@/hooks/use-appearance";
 import { useProfileAvatarImages } from "@/hooks/use-profile-avatar-images";
 import { useProfileImages } from "@/hooks/use-profile-images";
 import { useOwnProfile } from "@/hooks/use-profile-system";
+import { useAvatarImageId, useSharedImages } from "@/hooks/use-shared-images";
 import { profileService } from "@/messaging/runtime";
 import { triggerPrimaryButtonHaptic } from "@/utils/primary-button-haptic";
+import {
+  APPEARANCE_MODES,
+  TEXT_SCALES,
+  type AppearanceMode,
+} from "@/utils/appearance";
 
-const imageGroups = [
-  { kind: "avatar", title: "Profilbild" },
-  { kind: "background", title: "Hintergrundbild" },
-] as const;
 const thumbnail: ImageStyle = { width: "100%", height: 72 };
+const modeLabels: Record<AppearanceMode, string> = {
+  system: "System",
+  light: "Hell",
+  dark: "Dunkel",
+};
 
 export default function ProfileScreen() {
   const [dialogVisible, setDialogVisible] = useState(false);
   const [error, setError] = useState<string>();
   const sessionState = useSession();
   const [imagesOpen, setImagesOpen] = useState(false);
+  const [backgroundsOpen, setBackgroundsOpen] = useState(false);
   const images = useProfileImages(sessionState.status === "signed_in" ? sessionState.account.id : undefined);
+  const backgrounds = images;
+  const pictures = useSharedImages();
+  const ownHash = sessionState.status === "signed_in" ? sessionState.account.userHash : undefined;
+  const avatar = useAvatarImageId(ownHash);
   const selfUserid = sessionState.status === "signed_in" ? sessionState.account.userid : undefined;
   const adminState = useAdminState(selfUserid);
   const ownProfile = useOwnProfile();
@@ -40,7 +52,7 @@ export default function ProfileScreen() {
   const profileAvatarImages = useProfileAvatarImages(profileUserids);
   const ownAvatar = selfUserid ? profileAvatarImages.images[selfUserid.toLowerCase()] : undefined;
   const [avatarOverride, setAvatarOverride] = useState<{ source?: string; image?: string }>();
-  const { font } = useAppearance();
+  const { settings, applyLocalPreferences, failed: appearanceFailed, font } = useAppearance();
   const [statusDraft, setStatusDraft] = useState<{ source: string; value: string }>();
   const [bioDraft, setBioDraft] = useState<{ source: string; value: string }>();
   const [profileBusy, setProfileBusy] = useState(false);
@@ -117,6 +129,7 @@ export default function ProfileScreen() {
         avatar={{
           label: "Eigenes Profilbild",
           placeholder: getUserInitials(),
+          userHash: ownHash,
           image: headerAvatar,
         }}
         showBackButton={false}
@@ -214,52 +227,76 @@ export default function ProfileScreen() {
             </>
           )}
 
-          <Button aria-expanded={imagesOpen} fontSize={font(16)} onPress={() => setImagesOpen(!imagesOpen)}>
-            Profilbild und Hintergrund auswählen
+          {pictures && (
+            <Button aria-expanded={imagesOpen} fontSize={font(16)} onPress={() => setImagesOpen(!imagesOpen)}>
+              Profilbild auswählen
+            </Button>
+          )}
+          {imagesOpen && pictures && (
+            <SharedImageChoices selected={avatar} onSelect={(image) => pictures.selectAvatar(image)} />
+          )}
+          <Button aria-expanded={backgroundsOpen} fontSize={font(16)} onPress={() => setBackgroundsOpen(!backgroundsOpen)}>
+            Hintergrundbild auswählen
           </Button>
-          {imagesOpen && images.current && (
-            <YStack w="100%" gap={Spacing.three}>
-              {imageGroups.map(({ kind, title }) => {
-                const options = images.current?.images.filter((image) => image.kind === kind) ?? [];
-                const selected = images[kind];
-                return (
-                  <YStack key={kind} gap={Spacing.two}>
-                    <Text role="heading" color="text" fontSize={font(16)} fontWeight="700">{title}</Text>
-                    {options.length === 0 && <Text color="textSecondary">Für diese Kategorie sind noch keine Bilder in der Galerie.</Text>}
-                    <ScrollView horizontal showsHorizontalScrollIndicator
-                      keyboardShouldPersistTaps="handled" aria-label={`${title}: Bildergalerie`}>
-                      <XStack gap={Spacing.two} pb={Spacing.two} p={Spacing.one}>
-                        <Button aria-label={`${title}: Standard`} aria-pressed={!selected} disabled={images.saving}
-                          w={128} h="auto" borderWidth={2}
-                          borderColor={!selected ? "accent" : "backgroundSelected"}
-                          onPress={() => void images.select(kind)}>
-                          Standard
-                        </Button>
-                        {options.map((image) => (
-                          <Button key={image.id} aria-label={`${title}: ${image.name}`} aria-pressed={selected?.id === image.id}
-                            disabled={images.saving} w={128} h="auto" p={Spacing.one}
-                            borderColor={selected?.id === image.id ? "accent" : "backgroundSelected"} borderWidth={2}
-                            onPress={() => void images.select(kind, image.id)}>
-                            <YStack w="100%" gap={Spacing.one}>
-                              <Image source={{ uri: image.source }} resizeMode="cover" style={thumbnail} />
-                              <Text color="text" numberOfLines={1}>{image.name}</Text>
-                            </YStack>
-                          </Button>
-                        ))}
-                      </XStack>
-                    </ScrollView>
-                  </YStack>
-                );
-              })}
-              <AppearanceTestChat avatarImage={images.avatar?.source} chatImage={images.background?.source}
-                initials={getUserInitials()} />
+          {backgroundsOpen && backgrounds.current && (
+            <YStack w="100%" gap={Spacing.two}>
+              <ScrollView horizontal showsHorizontalScrollIndicator aria-label="Hintergrundbilder">
+                <XStack gap={Spacing.two} p={Spacing.one}>
+                  <Button aria-label="Hintergrundbild: Standard" aria-pressed={!backgrounds.background}
+                    disabled={backgrounds.saving} w={128} h="auto"
+                    onPress={() => void backgrounds.select("background")}>Standard</Button>
+                  {backgrounds.current.images.filter((image) => image.kind === "background").map((image) => (
+                    <Button key={image.id} aria-label={`Hintergrundbild: ${image.name}`}
+                      aria-pressed={backgrounds.background?.id === image.id} disabled={backgrounds.saving}
+                      w={128} h="auto" p={Spacing.one} borderWidth={2}
+                      borderColor={backgrounds.background?.id === image.id ? "accent" : "backgroundSelected"}
+                      onPress={() => void backgrounds.select("background", image.id)}>
+                      <YStack w="100%" gap={Spacing.one}>
+                        <Image source={{ uri: image.source }} resizeMode="cover" style={thumbnail} />
+                        <Text color="text" numberOfLines={1}>{image.name}</Text>
+                      </YStack>
+                    </Button>
+                  ))}
+                </XStack>
+              </ScrollView>
+              {backgrounds.error && <Text role="alert" color="error">{backgrounds.error}</Text>}
             </YStack>
           )}
-          {imagesOpen && images.error && <Text role="alert" color="error">{images.error}</Text>}
 
-          <Button fontSize={font(16)} onPress={() => router.push("/appearance")}>
-            Theming-Baukasten
-          </Button>
+          <YStack w="100%" gap={Spacing.two} mt={Spacing.three}>
+            <Text role="heading" color="text" fontSize={font(18)} fontWeight="700">
+              Darstellung
+            </Text>
+            <Text color="text" fontSize={font(16)}>Farbmodus</Text>
+            <XStack flexWrap="wrap" gap={Spacing.two}>
+              {APPEARANCE_MODES.map((mode) => (
+                <Button key={mode} aria-pressed={settings.mode === mode}
+                  fontSize={font(16)}
+                  backgroundColor={settings.mode === mode ? "accent" : "backgroundElement"}
+                  color={settings.mode === mode ? "accentContrast" : "text"}
+                  onPress={() => applyLocalPreferences({ mode })}>
+                  {modeLabels[mode]}
+                </Button>
+              ))}
+            </XStack>
+            <Text color="text" fontSize={font(16)}>Schriftgröße</Text>
+            <XStack flexWrap="wrap" gap={Spacing.two}>
+              {TEXT_SCALES.map((textScale) => (
+                <Button key={textScale} aria-pressed={settings.textScale === textScale}
+                  fontSize={font(16)}
+                  backgroundColor={settings.textScale === textScale ? "accent" : "backgroundElement"}
+                  color={settings.textScale === textScale ? "accentContrast" : "text"}
+                  onPress={() => applyLocalPreferences({ textScale })}>
+                  {Math.round(textScale * 100)} %
+                </Button>
+              ))}
+            </XStack>
+            {appearanceFailed && (
+              <Text role="alert" color="error">
+                Darstellungseinstellungen konnten nicht geladen oder gespeichert werden.
+              </Text>
+            )}
+          </YStack>
 
           {adminState.isAdmin && (
             <Button fontSize={font(16)} onPress={() => router.push("/admin")}>

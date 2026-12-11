@@ -1,4 +1,5 @@
 import type { AccountStorage } from "../storage/ports";
+import type { OutgoingAttachments } from "./messageAttachments";
 import type {
   ChatSnapshot,
   ProfileRow,
@@ -17,7 +18,7 @@ export interface SyncApi {
   getChats(): Promise<ChatSnapshot[]>;
   getProfiles(): Promise<ProfileInput[]>;
   getMessages(chatId: number, fromId: number): Promise<RawMessageInput[]>;
-  postMessage(chatId: number, text: string, important: boolean, photo?: string): Promise<void>;
+  postMessage(chatId: number, text: string, important: boolean, attachments?: OutgoingAttachments | string): Promise<void>;
   getPhoto(photoId: string): Promise<BinaryResultLike>;
 }
 

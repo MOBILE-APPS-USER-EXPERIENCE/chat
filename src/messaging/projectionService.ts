@@ -12,12 +12,13 @@ import type {
 } from "../storage/types";
 import { unreadMessageCount } from "../utils/read-marker";
 import { lastVisibleMessage, toProjectionInput } from "./strictChat";
+import { messageSummary } from "./messageAttachments";
 
 /**
  * Bumped whenever the projection output changes shape. A stored state row with a different
  * version is treated as stale, so the chat is rebuilt with the new code.
  */
-export const PROJECTION_VERSION = 4;
+export const PROJECTION_VERSION = 5;
 
 /** Maximum length of the stored preview text, in UTF-16 units. */
 const MAX_LAST_TEXT = 200;
@@ -204,7 +205,7 @@ export class ProjectionService {
       membersKey: membersKeyOf(members),
       displayName: projection.displayName,
       lastVisibleId: last?.serverId ?? null,
-      lastText: last === null ? null : clipText(last.text ?? ""),
+      lastText: last === null ? null : clipText(messageSummary(last)),
       lastAuthor: last?.author ?? null,
       lastTime: lastRow === undefined ? null : lastRow.sentAt ?? lastRow.receivedAt,
       updatedAt: now,

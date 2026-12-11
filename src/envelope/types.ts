@@ -16,6 +16,7 @@ export type Reference = string; //NOSONAR it is just for type clarity, not a rea
 export interface MessagePayload {
   text: string;
   replyTo?: { eventId: Reference; quote: string };
+  attachments?: { photo?: string; file?: string };
 }
 
 export interface EditPayload {
@@ -91,6 +92,18 @@ export interface PreferenceSetPayload {
   value: unknown;
 }
 
+export interface GalleryAddPayload {
+  name: string;
+}
+
+export interface GalleryRemovePayload {
+  image: string;
+}
+
+export interface ProfileImagePayload {
+  image: string | null;
+}
+
 export interface RolePayload {
   userid: string;
 }
@@ -109,7 +122,7 @@ export interface AvatarPayload {
   remove?: boolean;
 }
 
-export type PayloadlessEventType = "joined" | "left";
+export type PayloadlessEventType = "joined" | "left" | "chat.image";
 export type KnownEventType =
   | "message"
   | "edit"
@@ -122,7 +135,11 @@ export type KnownEventType =
   | "reminder"
   | "joined"
   | "left"
+  | "gallery.add"
+  | "gallery.remove"
+  | "profile.image"
   | "chat.rename"
+  | "chat.image"
   | "preference.set"
   | "role.grant"
   | "role.revoke"
@@ -142,6 +159,9 @@ export type KnownEventPayload =
   | ReminderPayload
   | Record<string, never>
   | ChatRenamePayload
+  | GalleryAddPayload
+  | GalleryRemovePayload
+  | ProfileImagePayload
   | PreferenceSetPayload
   | RolePayload
   | RegistrySetPayload
@@ -165,12 +185,19 @@ export type KnownEnvelopeEvent =
   | EnvelopeEvent<"vote", VotePayload>
   | EnvelopeEvent<"reminder", ReminderPayload>
   | EnvelopeEvent<"joined" | "left", Record<string, never>>
+  | MainChatMediaEvent
   | EnvelopeEvent<"chat.rename", ChatRenamePayload>
+  | EnvelopeEvent<"chat.image", Record<string, never>>
   | EnvelopeEvent<"preference.set", PreferenceSetPayload>
   | EnvelopeEvent<"role.grant" | "role.revoke", RolePayload>
   | EnvelopeEvent<"registry.set", RegistrySetPayload>
   | EnvelopeEvent<"profile.set", ProfileSetPayload>
   | EnvelopeEvent<"avatar", AvatarPayload>;
+
+export type MainChatMediaEvent =
+  | EnvelopeEvent<"gallery.add", GalleryAddPayload>
+  | EnvelopeEvent<"gallery.remove", GalleryRemovePayload>
+  | EnvelopeEvent<"profile.image", ProfileImagePayload>;
 
 /**
  * `Omit` that distributes over a union, so each member keeps its own payload type instead of
@@ -217,6 +244,7 @@ export interface ProjectionRow {
   author: string;
   text: string | null;
   photoId?: string | null;
+  fileId?: string | null;
 }
 
 export interface ProjectionChat {
@@ -249,6 +277,7 @@ export interface TimelineItem {
   eventId: string | null;
   participation: Participation;
   text?: string;
+  attachments?: MessageAttachment[];
   edited?: boolean;
   deleted?: boolean;
   replyTo?: Reference | null;
@@ -256,6 +285,14 @@ export interface TimelineItem {
   renamedTo?: string;
   outsiderGroup?: OutsiderGroup;
 }
+
+export type AttachmentKind = "photo" | "file";
+
+export type MessageAttachment = {
+  kind: AttachmentKind;
+  name: string;
+  serverId?: string;
+};
 
 export interface ProjectChatResult {
   /** `null` when the chat name is no valid header: the projection is then empty. */

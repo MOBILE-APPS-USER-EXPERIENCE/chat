@@ -118,6 +118,12 @@ valid("registry setting", { id: id(12), type: "registry.set", payload: { key: "s
 valid("profile status", { id: id(13), type: "profile.set", payload: { key: "status", value: "Available" } });
 valid("avatar removal", { id: id(14), type: "avatar", payload: { remove: true } });
 valid("joined without payload", { id: id(6), type: "joined" });
+valid("catalog image", { id: id(9), type: "gallery.add", payload: { name: "Library photo" } });
+valid("profile image selection", { id: id(10), type: "profile.image", payload: { image: `hash:${id(9)}` } });
+valid("reset profile image", { id: id(11), type: "profile.image", payload: { image: null } });
+valid("group image without payload", { id: id(12), type: "chat.image" });
+valid("attachment-only message", { id: id(13), type: "message",
+    payload: { text: "", attachments: { photo: "Foto.png", file: "Notizen.pdf" } } });
 valid("unknown fields are kept in the payload, the envelope ignores extras", { id: id(7), type: "future.type", payload: { anything: [1, 2, { deep: true }] } });
 
 const bad = (name, text, reason) => cases.invalid.push({ name, text, expect: { ok: false, reason } });

@@ -158,6 +158,23 @@ describe("OutboxService", () => {
     expect(freshApi.postMessageCalls).toHaveLength(1);
   });
 
+  it("retries an attachment-only message with the same event id and bytes after reopening", async () => {
+    api.failWith("postMessage", new FakeNetworkError());
+    const attachments = { photo: "data:image/png;base64,cGhvdG8=", file: "data:application/octet-stream;base64,ZmlsZQ==" };
+    const first = createService();
+    const id = await first.enqueueEvent(1, {
+      type: "message", payload: { text: "", attachments: { photo: "Foto.png", file: "Datei.pdf" } },
+    }, attachments);
+    await first.drain();
+    const [queued] = await storage.outbox.listByChat(1);
+    expect(queued).toMatchObject({ clientMessageId: id, photoUri: attachments.photo, fileUri: attachments.file });
+    now = queued.nextRetryAt ?? now;
+    const reopened = new FakeSyncApi();
+    await createService(reopened).drain();
+    expect(reopened.postMessageCalls).toEqual([{ chatId: 1, text: queued.text, important: false, attachments }]);
+    expect(await storage.outbox.listByChat(1)).toEqual([]);
+  });
+
   it("shows a retried failed row as sending while postMessage is held", async () => {
     const service = createService();
     await enqueue(1, "hello");

@@ -62,6 +62,8 @@ export default function StrictTimeline({
   times,
   selfUserid,
   profiles,
+  profileAvatarImages,
+  isDirectChat,
   loading,
   error,
   highlightedId,
@@ -87,6 +89,8 @@ export default function StrictTimeline({
   times: Readonly<Record<number, number>>;
   selfUserid: string;
   profiles: readonly ProfileRow[];
+  profileAvatarImages: Readonly<Record<string, string>>;
+  isDirectChat: boolean;
   loading: boolean;
   error: boolean;
   highlightedId: number | null;
@@ -209,6 +213,8 @@ export default function StrictTimeline({
               projection={projection}
               selfUserid={selfUserid}
               profiles={profiles}
+              profileAvatarImages={profileAvatarImages}
+              isGroupChat={!isDirectChat}
               isOwn={false}
               isGroupStart
               isNewest={false}
@@ -259,6 +265,8 @@ export default function StrictTimeline({
         projection={projection}
         selfUserid={selfUserid}
         profiles={profiles}
+        profileAvatarImages={profileAvatarImages}
+        isGroupChat={!isDirectChat}
         isOwn={timelineItem.author.toLowerCase() === selfUserid.toLowerCase()}
         isGroupStart={isGroupStart}
         isNewest={isNewest}

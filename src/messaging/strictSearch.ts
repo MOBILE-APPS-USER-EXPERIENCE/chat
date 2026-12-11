@@ -17,6 +17,7 @@ import type { ChatRow, MessageTagRow, RawMessage } from "../storage/types";
  * `term` must already be normalised with `normalizeSearchText`.
  */
 import { normalizeSearchText } from "../utils/search-text";
+import { messageSummary } from "./messageAttachments";
 
 export type MessageSearchHit = {
   chat: ChatRow;
@@ -49,7 +50,7 @@ export function searchStrictChat(args: {
     if (item.participation === "outsider") continue;
     const message = rowsById.get(item.serverId);
     if (message === undefined) continue;
-    const body = item.text ?? "";
+    const body = [item.text, ...(item.attachments?.map(({ name }) => name) ?? [])].filter(Boolean).join(" ");
     if (!normalizeSearchText(body).includes(term)) continue;
     hits.set(message.id, { chat, message, tags: [], body });
   }
@@ -76,7 +77,7 @@ export function searchStrictChat(args: {
       continue;
     }
     if (!displays.some((display) => normalizeSearchText(display).includes(term))) continue;
-    hits.set(messageId, { chat, message, tags: displays, body: item.text ?? "" });
+    hits.set(messageId, { chat, message, tags: displays, body: messageSummary(item) });
   }
 
   return [...hits.values()].sort((a, b) =>

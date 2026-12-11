@@ -9,6 +9,7 @@ import {
   postMessage as apiPostMessage,
   getMessages,
   getPhoto,
+  getFile,
 } from "../api/messageService";
 import { getProfiles } from "../api/userService";
 import {
@@ -25,14 +26,32 @@ import {
 } from "./mappers";
 import type { ChatActionsApi, SyncApi } from "./ports";
 import type { ServerTimeZone } from "./serverTime";
+import { MAIN_CHAT_ID, type SharedImageApi } from "./sharedImages";
+import type { AttachmentKind } from "../envelope";
+import { MAX_FILE_BYTES, MAX_PHOTO_BYTES } from "./messageAttachments";
 
 /** The only file in `src/messaging` that imports `src/api`. */
 
 export type SyncApiOptions = {
   timeZone?: ServerTimeZone;
+  isCurrent?: () => boolean;
   /** Called with the number of invalid profile entries that were dropped from one response. */
   onProfilesDropped?: (count: number) => void;
 };
+
+export async function fetchMessageAttachment(
+  gate: RequestGate, isCurrent: () => boolean, kind: AttachmentKind, id: string,
+): Promise<{ blob: Blob; contentType: string | null }> {
+  const { blob, contentType } = await gate.run(() => {
+    if (!isCurrent()) throw new Error("Die aktive Anmeldung hat sich geändert.");
+    return translated(false, () => kind === "photo" ? getPhoto(id) : getFile(id));
+  });
+  if (!isCurrent()) throw new Error("Die aktive Anmeldung hat sich geändert.");
+  if (blob.size > (kind === "photo" ? MAX_PHOTO_BYTES : MAX_FILE_BYTES)) {
+    throw new Error("Der Anhang ist zu groß.");
+  }
+  return { blob, contentType };
+}
 
 /** For `SyncDeps.isNetworkError`. */
 export function isNetworkError(error: unknown): boolean {
@@ -62,6 +81,45 @@ function throughGate<T>(
   operation: () => Promise<T>,
 ): Promise<T> {
   return gate === undefined ? operation() : gate.run(operation);
+}
+
+export function createSharedImageApi(gate: RequestGate, isCurrent: () => boolean): SharedImageApi {
+  function run<T>(chatScoped: boolean, operation: () => Promise<T>): Promise<T> {
+    return gate.run(() => {
+      if (!isCurrent()) throw new Error("Die aktive Anmeldung hat sich geändert.");
+      return translated(chatScoped, operation);
+    });
+  }
+
+  return {
+    async read(fromId) {
+      const rows = await run(true, () =>
+        getMessages({ chatid: MAIN_CHAT_ID, fromid: fromId, useAdminKey: false }),
+      );
+      return toRawMessageInputs(rows, "UTC");
+    },
+    publish(text, photo, chatId = MAIN_CHAT_ID) {
+      return run(true, () => apiPostMessage({ chatid: chatId, text, photo }));
+    },
+    async download(photoId) {
+      const { blob, contentType } = await run(false, () => getPhoto(photoId));
+      if (contentType?.split(";")[0]?.trim().toLowerCase() !== "image/png" || blob.size > 1024 * 1024) {
+        throw new Error("Das Bild konnte nicht gelesen werden.");
+      }
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Das Bild konnte nicht gelesen werden."));
+        reader.onload = () => {
+          if (typeof reader.result === "string" && reader.result.startsWith("data:image/png;base64,")) {
+            resolve(reader.result);
+          } else {
+            reject(new Error("Das Bild konnte nicht gelesen werden."));
+          }
+        };
+        reader.readAsDataURL(blob);
+      });
+    },
+  };
 }
 
 export function createSyncApi(
@@ -99,14 +157,15 @@ export function createSyncApi(
         translated(true, () => getPhoto(photoId)),
       );
     },
-    async postMessage(chatId, text, important, photo) {
+    async postMessage(chatId, text, important, attachments) {
       // `postmessage` is chat-scoped: an invalid/non-member chatid answers 458 (docs/openapi.yaml).
       await throughGate(gate, () =>
-        translated(true, () =>
-          apiPostMessage(photo
-            ? { chatid: chatId, text, important, photo }
-            : { chatid: chatId, text, important }),
-        ),
+        translated(true, () => {
+          if (options.isCurrent && !options.isCurrent()) throw new Error("Die aktive Anmeldung hat sich geändert.");
+          return apiPostMessage(typeof attachments === "string"
+            ? { chatid: chatId, text, important, photo: attachments }
+            : { chatid: chatId, text, important, ...attachments });
+        }),
       );
     },
   };

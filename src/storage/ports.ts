@@ -136,6 +136,8 @@ export interface MessageRepository {
    * list for an unknown chat. Strict chats need the whole log for the projection (ADR-007).
    */
   listAll(chatId: number): Promise<RawMessage[]>;
+  /** Lists an author's photo messages in one chat, in ascending server-id order. */
+  listPhotoMessages(chatId: number, userid: string): Promise<RawMessage[]>;
   /** Lists messages newest first by server id, optionally before an exclusive id. */
   listPage(
     chatId: number,

@@ -122,10 +122,7 @@ export function chatDisplayName(args: {
 }): string {
   const fallback = chatTitle(args.chat);
   if (!args.chat.directchat) return fallback;
-  const self = args.selfUserid.toLowerCase();
-  const other = args.members.find(
-    (member) => member.userid.toLowerCase() !== self,
-  );
+  const other = directChatPeer(args.members, args.selfUserid);
   if (!other) return fallback;
   const profile = args.profiles.find(
     (row) => row.userid.toLowerCase() === other.userid.toLowerCase(),
@@ -135,6 +132,27 @@ export function chatDisplayName(args: {
     profile?.fullname?.trim() ||
     other.userid
   );
+}
+
+function directChatPeer(members: readonly { userid: string }[], selfUserid: string) {
+  const self = selfUserid.toLowerCase();
+  return members.find((member) => member.userid.toLowerCase() !== self);
+}
+
+export function directChatPeerHash(
+  chat: Pick<ChatRow, "directchat"> | null,
+  members: readonly { userid: string }[],
+  profiles: readonly ProfileRow[],
+  selfUserid: string,
+): string | undefined {
+  if (!chat?.directchat) return undefined;
+  const peer = directChatPeer(members, selfUserid);
+  return peer === undefined ? undefined : profileHash(profiles, peer.userid);
+}
+
+export function profileHash(profiles: readonly ProfileRow[], userid: string): string | undefined {
+  const key = userid.toLowerCase();
+  return profiles.find((row) => row.userid.toLowerCase() === key)?.hash;
 }
 
 export function describeChatActionError(

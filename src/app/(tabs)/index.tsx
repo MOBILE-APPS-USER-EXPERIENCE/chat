@@ -28,15 +28,17 @@ import {
   type ChatMembership,
 } from "@/hooks/use-chat-membership";
 import { useChatPreviews } from "@/hooks/use-chat-previews";
+import { useGroupChatImage } from "@/hooks/use-group-chat-image";
 import { useChats } from "@/hooks/use-chats";
 import { useNotice } from "@/hooks/use-notice";
 import { useNow } from "@/hooks/use-now";
+import { useProfileAvatarImages } from "@/hooks/use-profile-avatar-images";
 import { useProfiles } from "@/hooks/use-profiles";
 import { useSyncStatus } from "@/hooks/use-sync-status";
 import { useSession } from "@/session";
 import type { ChatRow, ProfileRow } from "@/storage/types";
 import { chatAccess } from "@/utils/chat-access";
-import { chatDisplayName } from "@/utils/chat-actions";
+import { chatDisplayName, directChatPeerHash } from "@/utils/chat-actions";
 import {
   chatActivityTime,
   chatListName,
@@ -45,7 +47,7 @@ import {
   strictPreview,
   type StrictChatPreview,
 } from "@/utils/chat-list-view";
-import { showInChatList } from "@/utils/chat-permissions";
+import { initialsOf, showInChatList } from "@/utils/chat-permissions";
 
 function ChatListItem({
   chat,
@@ -67,7 +69,13 @@ function ChatListItem({
   membership: ChatMembership;
 }>) {
   const { members } = useChatMembers(chat.id, chat.directchat);
+  const groupImage = useGroupChatImage(chat);
   const { font } = useAppearance();
+  const peerUserid = chat.directchat
+    ? members.find((member) => member.userid.toLowerCase() !== selfUserid.toLowerCase())?.userid
+    : undefined;
+  const peerUserids = useMemo(() => peerUserid ? [peerUserid] : [], [peerUserid]);
+  const { images: profileAvatarImages } = useProfileAvatarImages(peerUserids);
   const displayName = chatListName(
     chat.directchat,
     preview,
@@ -130,7 +138,12 @@ function ChatListItem({
         >
           <Avatar
             label={`Avatar für ${displayName}`}
-            placeholder={displayName[0]?.toUpperCase() ?? "A"}
+            placeholder={initialsOf(displayName)}
+            identity={displayName}
+            image={chat.directchat && peerUserid
+              ? profileAvatarImages[peerUserid.toLowerCase()]
+              : groupImage}
+            userHash={directChatPeerHash(chat, members, profiles, selfUserid)}
             mr={Spacing.two}
           />
           <YStack items="flex-start" gap={Spacing.two} flex={1} w="100%">

@@ -42,6 +42,20 @@ export function messageRepositoryContract(name: string, make: () => Promise<Acco
             expect((await storage.chats.get(3))?.lastPolledAt).toBe(3000);
         });
 
+        it('lists only photo rows by the requested author and in the requested chat', async () => {
+            await storage.chats.applySnapshot([{ id: 4, name: 'Other', visibility: 'private', directchat: false,
+                role: 'member', joined: true, ownerUserid: 'abcdit01', members: [] }], 1000);
+            await storage.messages.appendBatch(3, [
+                { ...msg(5), photoId: 'newer' }, { ...msg(2), userid: 'other', photoId: 'other author' },
+                msg(3), { ...msg(1), photoId: 'older' },
+            ], 2000);
+            await storage.messages.appendBatch(4, [{ ...msg(6), photoId: 'other chat' }], 2000);
+            expect((await storage.messages.listPhotoMessages(3, 'abcdit01')).map(({ photoId }) => photoId))
+                .toEqual(['older', 'newer']);
+            await storage.messages.resetChat(3);
+            expect(await storage.messages.listPhotoMessages(3, 'abcdit01')).toEqual([]);
+        });
+
         it('updates only the polling time for an empty batch', async () => {
             await storage.messages.appendBatch(3, [msg(5)], 2000);
             expect(await storage.messages.appendBatch(3, [], 3000)).toEqual({ inserted: 0, polledUpTo: 5 });

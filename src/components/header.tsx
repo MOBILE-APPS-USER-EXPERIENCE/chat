@@ -81,7 +81,8 @@ export default function Header({
       )}
 
       {avatar && (
-        <Avatar label={avatar.label} placeholder={avatar.placeholder} image={avatar.image} mr={Spacing.two} />
+        <Avatar label={avatar.label} placeholder={avatar.placeholder} image={avatar.image}
+          userHash={avatar.userHash} mr={Spacing.two} />
       )}
 
       {onTitlePress ? (

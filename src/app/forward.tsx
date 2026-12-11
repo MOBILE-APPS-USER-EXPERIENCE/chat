@@ -23,7 +23,7 @@ import { chatWriter } from "@/messaging/runtime";
 import { useSession } from "@/session";
 import type { ChatRow, ProfileRow } from "@/storage/types";
 import { chatAccess } from "@/utils/chat-access";
-import { chatDisplayName } from "@/utils/chat-actions";
+import { chatDisplayName, directChatPeerHash } from "@/utils/chat-actions";
 import { forwardDisplayText, parseForwardText } from "@/utils/forward-text";
 
 /** Minimum touch target of 44 × 44 (accessibility guideline), built from the spacing scale. */
@@ -48,7 +48,8 @@ function ChatChoice({ chat, profiles, selfUserid, selected, onToggle, onName }: 
       // Same row style as the chat list; only a selected row gets a background.
       {...(selected ? { backgroundColor: "backgroundSelected" as const } : {})}>
       <XStack flex={1} w="100%" items="center" justify="flex-start" gap={Spacing.two}>
-        <Avatar label={`Avatar für ${name}`} placeholder={name[0]?.toUpperCase() ?? "A"} mr={Spacing.two} />
+        <Avatar label={`Avatar für ${name}`} placeholder={name[0]?.toUpperCase() ?? "A"}
+          userHash={directChatPeerHash(chat, members, profiles, selfUserid)} mr={Spacing.two} />
         <Text flex={1} fontWeight="600" color="text" fontSize={16} numberOfLines={1}>{name}</Text>
         {selected && <Check color="accent" size={20} aria-hidden />}
       </XStack>

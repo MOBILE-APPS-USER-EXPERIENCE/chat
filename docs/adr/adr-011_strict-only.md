@@ -4,6 +4,7 @@
 - Supersedes: ADR-007 sections 2 (foreign chats), 3 (upgrade, name header format) and 5 (foreign messages);
   ADR-006 rules 9 and 10
 - Related: ADR-007, ADR-009, `docs/envelope-v1.md`
+- Exception: ADR-013 adds a separate Main Chat poll for profile pictures.
 
 ## Context
 

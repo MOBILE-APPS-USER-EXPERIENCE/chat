@@ -8,8 +8,26 @@ export const APPEARANCE_PRESETS = {
 } as const;
 
 export type AppearanceMode = typeof APPEARANCE_MODES[number];
+export type PaletteMode = Exclude<AppearanceMode, "system">;
 export type TextScale = typeof TEXT_SCALES[number];
 export type AppearancePreset = keyof typeof APPEARANCE_PRESETS | "custom";
+export const APPEARANCE_COLOR_LABELS = {
+  text: "Text",
+  textSecondary: "Sekundärer Text",
+  background: "App-Hintergrund",
+  backgroundElement: "Flächen und Eingabefelder",
+  backgroundSelected: "Ausgewählte Flächen",
+  backgroundSecondary: "Sekundärer Hintergrund",
+  forwardedBubble: "Weitergeleitete Nachrichten",
+  forwardedBubbleOwn: "Eigene weitergeleitete Nachrichten",
+  error: "Fehlerfarbe",
+  errorBackground: "Fehlerhintergrund",
+  errorText: "Fehlertext",
+} as const;
+export type AppearanceColorKey = keyof typeof APPEARANCE_COLOR_LABELS;
+export type AppearanceColorOverrides = Partial<Record<AppearanceColorKey, string>>;
+export type AppearanceColorSettings = Record<PaletteMode, AppearanceColorOverrides>;
+
 export const BUTTON_SHAPES = {
   standard: "Standard", square: "Eckig", rounded: "Abgerundet", pill: "Kapselform", custom: "Eigene Form",
 } as const;
@@ -37,12 +55,13 @@ export const DEFAULT_SURFACES: SurfaceCorners = {
 };
 
 export type Appearance = {
-  version: 2;
+  version: 3;
   mode: AppearanceMode;
   textScale: TextScale;
   preset: AppearancePreset;
   accent: string;
   tint: string;
+  colorOverrides: AppearanceColorSettings;
   buttonShape: ButtonShape;
   buttonStyle: ButtonStyle;
   buttonWidth: ButtonWidth;
@@ -50,13 +69,16 @@ export type Appearance = {
   surfaces: SurfaceCorners;
 };
 
+export type SharedAppearance = Omit<Appearance, "mode" | "textScale">;
+
 export const DEFAULT_APPEARANCE: Appearance = {
-  version: 2,
+  version: 3,
   mode: "system",
   textScale: 1,
   preset: "campus",
   accent: APPEARANCE_PRESETS.campus.accent,
   tint: APPEARANCE_PRESETS.campus.tint,
+  colorOverrides: { light: {}, dark: {} },
   buttonShape: "standard",
   buttonStyle: "standard",
   buttonWidth: "standard",
@@ -108,6 +130,24 @@ function readRadii<T extends string>(defaults: Record<T, number>, value: unknown
   return result;
 }
 
+function readColorOverrides(value: unknown): AppearanceColorSettings | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const palettes = value as Record<string, unknown>;
+  const result: AppearanceColorSettings = { light: {}, dark: {} };
+  for (const mode of ["light", "dark"] as const) {
+    const palette = palettes[mode];
+    if (typeof palette !== "object" || palette === null || Array.isArray(palette)) return undefined;
+    const fields = palette as Record<string, unknown>;
+    for (const key of Object.keys(APPEARANCE_COLOR_LABELS) as AppearanceColorKey[]) {
+      if (fields[key] === undefined) continue;
+      const color = readHex(fields[key]);
+      if (!color) return undefined;
+      result[mode][key] = color;
+    }
+  }
+  return result;
+}
+
 export function readAppearance(value: unknown): Appearance | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   const fields = value as Record<string, unknown>;
@@ -120,14 +160,59 @@ export function readAppearance(value: unknown): Appearance | undefined {
   const settings = { ...DEFAULT_APPEARANCE, mode, textScale, preset, accent, tint };
   // Version 1 themes carry colors and text scale. They inherit the original shapes.
   if (fields.version === 1) return settings;
-  if (fields.version !== 2) return undefined;
+  if (fields.version !== 2 && fields.version !== 3) return undefined;
   const buttonShape = readOption(BUTTON_SHAPES, fields.buttonShape);
   const buttonStyle = readOption(BUTTON_STYLES, fields.buttonStyle);
   const buttonWidth = readOption(BUTTON_WIDTHS, fields.buttonWidth);
   const buttonCorners = readRadii(DEFAULT_APPEARANCE.buttonCorners, fields.buttonCorners);
   const surfaces = readRadii(DEFAULT_SURFACES, fields.surfaces);
   if (!buttonShape || !buttonStyle || !buttonWidth || !buttonCorners || !surfaces) return undefined;
-  return { ...settings, buttonShape, buttonStyle, buttonWidth, buttonCorners, surfaces };
+  const colorOverrides = fields.version === 3
+    ? readColorOverrides(fields.colorOverrides)
+    : DEFAULT_APPEARANCE.colorOverrides;
+  if (!colorOverrides) return undefined;
+  return { ...settings, buttonShape, buttonStyle, buttonWidth, buttonCorners, surfaces, colorOverrides };
+}
+
+export function toSharedAppearance(settings: Appearance): SharedAppearance {
+  return {
+    version: settings.version,
+    preset: settings.preset,
+    accent: settings.accent,
+    tint: settings.tint,
+    colorOverrides: {
+      light: { ...settings.colorOverrides.light },
+      dark: { ...settings.colorOverrides.dark },
+    },
+    buttonShape: settings.buttonShape,
+    buttonStyle: settings.buttonStyle,
+    buttonWidth: settings.buttonWidth,
+    buttonCorners: settings.buttonCorners,
+    surfaces: settings.surfaces,
+  };
+}
+
+export function mergeSharedAppearance(
+  local: Appearance,
+  shared?: SharedAppearance,
+): Appearance {
+  return {
+    ...local,
+    ...shared,
+    mode: local.mode,
+    textScale: local.textScale,
+  };
+}
+
+export function readSharedAppearance(value: unknown): SharedAppearance | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const fields = value as Record<string, unknown>;
+  const appearance = readAppearance({
+    ...fields,
+    mode: DEFAULT_APPEARANCE.mode,
+    textScale: DEFAULT_APPEARANCE.textScale,
+  });
+  return appearance ? toSharedAppearance(appearance) : undefined;
 }
 
 export function readRadius(value: string) {
@@ -155,6 +240,19 @@ export function readAppearanceCode(code: string) {
   }
 }
 
+export function readSharedAppearanceCode(code: string) {
+  if (code.length > 1024) return undefined;
+  try {
+    const value: unknown = JSON.parse(code);
+    const shared = readSharedAppearance(value);
+    if (shared) return shared;
+    const appearance = readAppearance(value);
+    return appearance ? toSharedAppearance(appearance) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function channels(hex: string) {
   return [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16));
 }
@@ -173,20 +271,76 @@ function luminance(color: string) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-export function contrastTextColor(background: string) {
+export function contrastTextColor(background: string): "#000000" | "#ffffff" {
   return luminance(background) > 0.179 ? "#000000" : "#ffffff";
+}
+
+const RAINBOW_CHROMA = 0.16;
+const RAINBOW_LIGHTNESS = { light: 0.42, dark: 0.9 } as const;
+
+function oklchLinearRgb(lightness: number, chroma: number, hue: number) {
+  const radians = (hue * Math.PI) / 180;
+  const a = chroma * Math.cos(radians);
+  const b = chroma * Math.sin(radians);
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+}
+
+function oklchToHex(lightness: number, hue: number): `#${string}` {
+  let minChroma = 0;
+  let maxChroma = RAINBOW_CHROMA;
+  // Preserve OKLCH lightness and hue while reducing chroma to fit the sRGB gamut.
+  for (let iteration = 0; iteration < 16; iteration += 1) {
+    const chroma = (minChroma + maxChroma) / 2;
+    const channels = oklchLinearRgb(lightness, chroma, hue);
+    if (channels.every((channel) => channel >= 0 && channel <= 1)) {
+      minChroma = chroma;
+    } else {
+      maxChroma = chroma;
+    }
+  }
+
+  const channels = oklchLinearRgb(lightness, minChroma, hue);
+  return `#${channels.map((channel) => {
+    const srgb = channel <= 0.0031308
+      ? channel * 12.92
+      : 1.055 * channel ** (1 / 2.4) - 0.055;
+    return Math.round(srgb * 255).toString(16).padStart(2, "0");
+  }).join("")}`;
+}
+
+export function rainbowIdentityColor(identity: string, mode: "light" | "dark") {
+  let hash = 2166136261;
+  for (let index = 0; index < identity.length; index += 1) {
+    hash = Math.imul(hash ^ identity.charCodeAt(index), 16777619);
+  }
+  const hue = (hash >>> 0) % 360;
+  return oklchToHex(RAINBOW_LIGHTNESS[mode], hue);
 }
 
 export function appearanceColors(appearance: Appearance, mode: "light" | "dark") {
   const base = brandColors[mode];
-  if (appearance.preset === "campus") return base;
-  const { accent, tint } = appearance.preset === "custom" ? appearance : APPEARANCE_PRESETS[appearance.preset];
-  return {
+  const preset = appearance.preset === "custom" ? appearance : APPEARANCE_PRESETS[appearance.preset];
+  const accent = appearance.preset === "campus" ? base.accent : preset.accent;
+  const tint = appearance.preset === "campus" ? base.backgroundSelected : preset.tint;
+  const generated = appearance.preset === "campus" ? base : {
     ...base,
     accent,
     accentContrast: contrastTextColor(accent),
     backgroundElement: mix(base.background, tint, mode === "dark" ? 0.16 : 0.12),
     backgroundSecondary: mix(base.background, tint, 0.08),
     backgroundSelected: mix(base.background, tint, 0.25),
+  };
+  return {
+    ...generated,
+    ...appearance.colorOverrides[mode],
+    accent,
+    accentContrast: contrastTextColor(accent),
   };
 }

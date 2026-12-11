@@ -8,6 +8,7 @@ import {
   InvalidTokenError,
 } from "./errors";
 import type { SyncApi } from "./ports";
+import type { OutgoingAttachments } from "./messageAttachments";
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : "Unknown error";
@@ -82,7 +83,7 @@ export class OutboxService {
   async enqueueEvent(
     chatId: number,
     event: NewEnvelopeEvent,
-    photoUri: string | null = null,
+    attachments?: OutgoingAttachments | string,
   ): Promise<string> {
     const id = this.deps.newId();
     const text = buildEventText(id, event);
@@ -91,8 +92,8 @@ export class OutboxService {
         chatId,
         text,
         important: false,
-        photoUri,
-        fileUri: null,
+        photoUri: typeof attachments === "string" ? attachments : attachments?.photo ?? null,
+        fileUri: typeof attachments === "string" ? null : attachments?.file ?? null,
         position: null,
       },
       id,
@@ -190,12 +191,20 @@ export class OutboxService {
     if (!transitioned) return { stop: false, failedInDrain: false };
     if (!this.alive()) return { stop: false, failedInDrain: false };
     try {
-      await this.deps.api.postMessage(
-        row.chatId,
-        row.text ?? "",
-        row.important,
-        row.photoUri ?? undefined,
-      );
+      const decoded = decodeText(row.text ?? "");
+      const validated = decoded.ok ? validateEvent(decoded.event) : null;
+      const isAvatar = validated?.ok && validated.known && validated.event.type === "avatar";
+      if (isAvatar && row.photoUri) {
+        await this.deps.api.postMessage(row.chatId, row.text ?? "", row.important, row.photoUri);
+      } else
+      if (row.photoUri || row.fileUri) {
+        await this.deps.api.postMessage(row.chatId, row.text ?? "", row.important, {
+          photo: row.photoUri ?? undefined,
+          file: row.fileUri ?? undefined,
+        });
+      } else {
+        await this.deps.api.postMessage(row.chatId, row.text ?? "", row.important);
+      }
     } catch (error) {
       if (error instanceof InvalidTokenError) {
         if (this.alive()) this.deps.onInvalidToken?.();
