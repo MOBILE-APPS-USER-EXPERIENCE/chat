@@ -1,4 +1,4 @@
-# ADR-014: Group chat images
+# ADR-017: Group chat images
 
 - Status: Accepted
 - Related: ADR-006, ADR-007, ADR-011, [issue #6](https://github.com/MOBILE-APPS-USER-EXPERIENCE/chat/issues/6)

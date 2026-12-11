@@ -1,4 +1,4 @@
-# ADR-015: Attachments in regular messages
+# ADR-018: Attachments in regular messages
 
 - Status: Accepted
 - Related: ADR-006, ADR-007, ADR-011, [issue #55](https://github.com/MOBILE-APPS-USER-EXPERIENCE/chat/issues/55)

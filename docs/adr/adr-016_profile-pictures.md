@@ -1,4 +1,4 @@
-# ADR-013: Profile pictures through the Main Chat
+# ADR-016: Profile pictures through the Main Chat
 
 - Status: Accepted
 - Related: ADR-006, ADR-007, ADR-011, [issue #5](https://github.com/MOBILE-APPS-USER-EXPERIENCE/chat/issues/5)
