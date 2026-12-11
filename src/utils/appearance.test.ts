@@ -1,6 +1,6 @@
 import {
-  appearanceColors, brandColors, buttonGeometry, DEFAULT_APPEARANCE, rainbowIdentityColor, readAppearanceCode, readHex,
-  readRadius,
+  appearanceColors, brandColors, buttonGeometry, DEFAULT_APPEARANCE, rainbowIdentityColor, readAppearanceCode,
+  mergeSharedAppearance, readHex, readRadius, readSharedAppearance, readSharedAppearanceCode, toSharedAppearance,
 } from "./appearance";
 
 describe("appearance codes", () => {
@@ -46,6 +46,34 @@ describe("appearance codes", () => {
     expect(readAppearanceCode(JSON.stringify({
       version: 1, mode: "light", preset: "custom", textScale: 1.15, accent: "#ffcc44", tint: "#334455",
     }))).toEqual({ ...DEFAULT_APPEARANCE, mode: "light", preset: "custom", textScale: 1.15, accent: "#ffcc44", tint: "#334455" });
+  });
+
+  it("keeps local mode and text scale out of shared appearance settings and codes", () => {
+    const local = { ...DEFAULT_APPEARANCE, mode: "dark" as const, textScale: 1.3 as const };
+    const shared = toSharedAppearance(local);
+    expect(shared).not.toHaveProperty("mode");
+    expect(shared).not.toHaveProperty("textScale");
+    expect(readSharedAppearance({
+      ...shared,
+      mode: "light",
+      textScale: 0.9,
+    })).toEqual(shared);
+    expect(readSharedAppearanceCode(JSON.stringify(local))).toEqual(shared);
+    expect(readSharedAppearanceCode(JSON.stringify(shared))).toEqual(shared);
+    expect(mergeSharedAppearance(local, { ...shared, preset: "forest" })).toEqual({
+      ...local,
+      ...shared,
+      preset: "forest",
+      mode: "dark",
+      textScale: 1.3,
+    });
+  });
+
+  it("rejects invalid shared appearance values", () => {
+    expect(readSharedAppearance({ ...toSharedAppearance(DEFAULT_APPEARANCE), buttonWidth: "unknown" }))
+      .toBeUndefined();
+    expect(readSharedAppearanceCode("not JSON")).toBeUndefined();
+    expect(readSharedAppearanceCode("x".repeat(1025))).toBeUndefined();
   });
 
   it("maps presets and individual corners to theme values", () => {

@@ -1,3 +1,5 @@
+import { readSharedAppearance } from "../utils/appearance";
+
 /**
  * Typed registry of the settings keys (ADR-006 rule 4). Every scalar per-user value is declared
  * here exactly once, together with its client-data class:
@@ -32,8 +34,10 @@ export type SystemSettingRegistryEntry = {
   validate: (value: unknown) => boolean;
 };
 
-/** Shared settings registered by app code. Empty until a setting is added with validation. */
-export const SYSTEM_SETTINGS: Readonly<Record<string, SystemSettingRegistryEntry>> = {};
+/** Shared settings registered by app code with their accepted values. */
+export const SYSTEM_SETTINGS: Readonly<Record<string, SystemSettingRegistryEntry>> = {
+  appearance: { validate: (value) => readSharedAppearance(value) !== undefined },
+};
 
 export type SystemSettingKey = keyof typeof SYSTEM_SETTINGS | (string & {});
 

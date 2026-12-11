@@ -50,6 +50,8 @@ export type Appearance = {
   surfaces: SurfaceCorners;
 };
 
+export type SharedAppearance = Omit<Appearance, "mode" | "textScale">;
+
 export const DEFAULT_APPEARANCE: Appearance = {
   version: 2,
   mode: "system",
@@ -130,6 +132,43 @@ export function readAppearance(value: unknown): Appearance | undefined {
   return { ...settings, buttonShape, buttonStyle, buttonWidth, buttonCorners, surfaces };
 }
 
+export function toSharedAppearance(settings: Appearance): SharedAppearance {
+  return {
+    version: settings.version,
+    preset: settings.preset,
+    accent: settings.accent,
+    tint: settings.tint,
+    buttonShape: settings.buttonShape,
+    buttonStyle: settings.buttonStyle,
+    buttonWidth: settings.buttonWidth,
+    buttonCorners: settings.buttonCorners,
+    surfaces: settings.surfaces,
+  };
+}
+
+export function mergeSharedAppearance(
+  local: Appearance,
+  shared?: SharedAppearance,
+): Appearance {
+  return {
+    ...local,
+    ...shared,
+    mode: local.mode,
+    textScale: local.textScale,
+  };
+}
+
+export function readSharedAppearance(value: unknown): SharedAppearance | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const fields = value as Record<string, unknown>;
+  const appearance = readAppearance({
+    ...fields,
+    mode: DEFAULT_APPEARANCE.mode,
+    textScale: DEFAULT_APPEARANCE.textScale,
+  });
+  return appearance ? toSharedAppearance(appearance) : undefined;
+}
+
 export function readRadius(value: string) {
   const radius = /^\d{1,2}$/.test(value) ? Number(value) : undefined;
   return isRadius(radius) ? radius : undefined;
@@ -152,6 +191,19 @@ export function readAppearanceCode(code: string) {
     return readAppearance(JSON.parse(code) as unknown);
   } catch {
     return undefined; // Invalid input is explained beside the import field.
+  }
+}
+
+export function readSharedAppearanceCode(code: string) {
+  if (code.length > 1024) return undefined;
+  try {
+    const value: unknown = JSON.parse(code);
+    const shared = readSharedAppearance(value);
+    if (shared) return shared;
+    const appearance = readAppearance(value);
+    return appearance ? toSharedAppearance(appearance) : undefined;
+  } catch {
+    return undefined;
   }
 }
 

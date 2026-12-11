@@ -21,8 +21,18 @@ import { useOwnProfile } from "@/hooks/use-profile-system";
 import { useAvatarImageId, useSharedImages } from "@/hooks/use-shared-images";
 import { profileService } from "@/messaging/runtime";
 import { triggerPrimaryButtonHaptic } from "@/utils/primary-button-haptic";
+import {
+  APPEARANCE_MODES,
+  TEXT_SCALES,
+  type AppearanceMode,
+} from "@/utils/appearance";
 
 const thumbnail: ImageStyle = { width: "100%", height: 72 };
+const modeLabels: Record<AppearanceMode, string> = {
+  system: "System",
+  light: "Hell",
+  dark: "Dunkel",
+};
 
 export default function ProfileScreen() {
   const [dialogVisible, setDialogVisible] = useState(false);
@@ -42,7 +52,7 @@ export default function ProfileScreen() {
   const profileAvatarImages = useProfileAvatarImages(profileUserids);
   const ownAvatar = selfUserid ? profileAvatarImages.images[selfUserid.toLowerCase()] : undefined;
   const [avatarOverride, setAvatarOverride] = useState<{ source?: string; image?: string }>();
-  const { font } = useAppearance();
+  const { settings, applyLocalPreferences, failed: appearanceFailed, font } = useAppearance();
   const [statusDraft, setStatusDraft] = useState<{ source: string; value: string }>();
   const [bioDraft, setBioDraft] = useState<{ source: string; value: string }>();
   const [profileBusy, setProfileBusy] = useState(false);
@@ -252,6 +262,41 @@ export default function ProfileScreen() {
               {backgrounds.error && <Text role="alert" color="error">{backgrounds.error}</Text>}
             </YStack>
           )}
+
+          <YStack w="100%" gap={Spacing.two} mt={Spacing.three}>
+            <Text role="heading" color="text" fontSize={font(18)} fontWeight="700">
+              Darstellung
+            </Text>
+            <Text color="text" fontSize={font(16)}>Farbmodus</Text>
+            <XStack flexWrap="wrap" gap={Spacing.two}>
+              {APPEARANCE_MODES.map((mode) => (
+                <Button key={mode} aria-pressed={settings.mode === mode}
+                  fontSize={font(16)}
+                  backgroundColor={settings.mode === mode ? "accent" : "backgroundElement"}
+                  color={settings.mode === mode ? "accentContrast" : "text"}
+                  onPress={() => applyLocalPreferences({ mode })}>
+                  {modeLabels[mode]}
+                </Button>
+              ))}
+            </XStack>
+            <Text color="text" fontSize={font(16)}>Schriftgröße</Text>
+            <XStack flexWrap="wrap" gap={Spacing.two}>
+              {TEXT_SCALES.map((textScale) => (
+                <Button key={textScale} aria-pressed={settings.textScale === textScale}
+                  fontSize={font(16)}
+                  backgroundColor={settings.textScale === textScale ? "accent" : "backgroundElement"}
+                  color={settings.textScale === textScale ? "accentContrast" : "text"}
+                  onPress={() => applyLocalPreferences({ textScale })}>
+                  {Math.round(textScale * 100)} %
+                </Button>
+              ))}
+            </XStack>
+            {appearanceFailed && (
+              <Text role="alert" color="error">
+                Darstellungseinstellungen konnten nicht geladen oder gespeichert werden.
+              </Text>
+            )}
+          </YStack>
 
           {adminState.isAdmin && (
             <Button fontSize={font(16)} onPress={() => router.push("/admin")}>

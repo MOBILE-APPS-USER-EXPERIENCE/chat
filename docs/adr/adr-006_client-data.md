@@ -18,7 +18,7 @@ queryable or syncable.
 |---|---|---|
 | A: log-derived | State computed from envelope events in a chat (reactions, shared tags, edits, deletes, renames, membership) | Typed projection tables in the account DB, rebuildable from `raw_messages` |
 | B: personal | Per-user state with no shared chat (preferences, learning status, mute, read markers) | `account_settings` / `chat_settings`, synced later through the personal chat |
-| C: device-only | Drafts, caches, local reactions and tags in foreign chats, attachment index | Account DB tables or settings flagged device-only |
+| C: device-only | Drafts, caches, local reactions and tags in foreign chats, attachment index, appearance mode and text scale | Account DB tables or settings flagged device-only |
 | D: secrets and registry | Tokens, access tokens, servers, accounts | `SecretStore`, registry |
 
 ### Rules

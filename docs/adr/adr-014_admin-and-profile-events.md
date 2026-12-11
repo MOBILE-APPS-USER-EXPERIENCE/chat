@@ -21,6 +21,7 @@ the event author's server userid and the projected state immediately before that
 | `role.grant` | `admin` | Grants administrator status to the target userid. The author must already be an administrator. |
 | `role.revoke` | `admin` | Revokes administrator status from the target userid. The author must already be an administrator; the owner's administrator status cannot be revoked. |
 | `registry.set` | `admin` | Sets a value for an existing registered setting. The author must be an administrator, and the value must pass that entry's type and validation rules. |
+| `registry.set` with key `appearance` | `admin` | Publishes the shared color palette, button styles and corner radii. Clients apply the latest value during sync. |
 | `profile.set` | `profiles` | Sets the author's own status and/or bio. Another user's profile cannot be changed through this event. |
 | `avatar` | `profiles` | Sets the author's own avatar using the image attached to the event row. |
 
@@ -43,6 +44,10 @@ value type and validation rules. Adding a supported setting means extending that
 `registry.set` can set registered values but cannot define arbitrary keys or types at runtime.
 One possible registered key is support_url, whose value would be a URL; this is illustrative, not
 a required built-in setting.
+
+The built-in `appearance` setting contains the shared colors, button styles and corner radii.
+Light/dark/system mode and text scale remain device-only preferences and are not included in the
+published setting.
 
 ## Honest limits
 
