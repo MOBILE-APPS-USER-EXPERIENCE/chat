@@ -17,8 +17,8 @@ import { useAdminState } from "@/hooks/use-admin";
 import { useAppearance } from "@/hooks/use-appearance";
 import { useProfileAvatarImages } from "@/hooks/use-profile-avatar-images";
 import { useProfileImages } from "@/hooks/use-profile-images";
-import { useAvatarImageId, useSharedImages } from "@/hooks/use-shared-images";
 import { useOwnProfile } from "@/hooks/use-profile-system";
+import { useAvatarImageId, useSharedImages } from "@/hooks/use-shared-images";
 import { profileService } from "@/messaging/runtime";
 import { triggerPrimaryButtonHaptic } from "@/utils/primary-button-haptic";
 
@@ -252,10 +252,6 @@ export default function ProfileScreen() {
               {backgrounds.error && <Text role="alert" color="error">{backgrounds.error}</Text>}
             </YStack>
           )}
-
-          <Button fontSize={font(16)} onPress={() => router.push("/appearance")}>
-            Theming-Baukasten
-          </Button>
 
           {adminState.isAdmin && (
             <Button fontSize={font(16)} onPress={() => router.push("/admin")}>

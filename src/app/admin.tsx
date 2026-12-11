@@ -1,6 +1,6 @@
+import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { ScrollView, Spinner, Text, XStack, YStack } from "tamagui";
-import { router } from "expo-router";
 
 import Avatar from "@/components/avatar";
 import ConfirmDialog from "@/components/confirm-dialog";
@@ -8,6 +8,7 @@ import { Button } from "@/components/controls";
 import Header from "@/components/header";
 import { Spacing } from "@/config/layout";
 import { useAdminState } from "@/hooks/use-admin";
+import { useAppearance } from "@/hooks/use-appearance";
 import { useProfileAvatarImages } from "@/hooks/use-profile-avatar-images";
 import { useProfiles } from "@/hooks/use-profiles";
 import { adminService } from "@/messaging/runtime";
@@ -36,6 +37,7 @@ export default function AdminScreen() {
   const [demotion, setDemotion] = useState<AdminToDemote>();
   const adminUserids = new Set(admins.map((admin) => admin.userid.toLowerCase()));
   const candidates = profiles.filter((profile) => !adminUserids.has(profile.userid.toLowerCase()));
+  const { font } = useAppearance();
 
   useEffect(() => {
     if (loading || !isAdmin) return;
@@ -104,6 +106,9 @@ export default function AdminScreen() {
       <Header title="Administration" />
       <ScrollView>
         <YStack w="100%" maxW={680} self="center" gap={Spacing.four} px={Spacing.four} py={Spacing.four}>
+          <Button fontSize={font(16)} onPress={() => router.push("/appearance")}>
+            Theming-Baukasten
+          </Button>
           <YStack gap={Spacing.one}>
             <Text role="heading" color="text" fontWeight="700">Admins</Text>
             <Text color="textSecondary">
