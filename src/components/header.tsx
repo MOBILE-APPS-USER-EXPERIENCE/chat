@@ -1,6 +1,7 @@
 import { Button } from "@/components/controls";
 import { FontSize, Spacing } from "@/config/layout";
 import { useAppearance } from "@/hooks/use-appearance";
+import { useNetworkState } from "expo-network";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,6 +34,8 @@ export default function Header({
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { font } = useAppearance();
+  const networkState = useNetworkState();
+  const offline = networkState.isConnected === false;
 
   const verticalPadding = Spacing.three;
   const paddingTop = insets.top + verticalPadding;
@@ -47,7 +50,7 @@ export default function Header({
     </YStack>
   );
 
-  return (
+  return (<>
     <XStack
       w="100%"
       h={paddingTop + Spacing.seven + verticalPadding}
@@ -90,5 +93,22 @@ export default function Header({
       ) : titleBlock}
       {action}
     </XStack>
+    {offline && (
+      <YStack
+        items="center"
+        px={Spacing.three}
+        py={Spacing.two}
+        backgroundColor="errorBackground"
+        textAlignLast={"center"}
+      >
+        <Text color="error">
+          Du bist gerade offline.
+        </Text>
+        <Text color="error">
+          Einige Funktionen sind möglicherweise nicht verfügbar.
+        </Text>
+      </YStack>
+    )}
+  </>
   );
 }

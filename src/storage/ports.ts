@@ -1,5 +1,6 @@
 import type { AccountSettingKey, ChatSettingKey } from "./settingsRegistry";
 import type {
+  AttachmentRow,
   AccountEntry,
   ChatProjectionRow,
   ChatRow,
@@ -13,10 +14,16 @@ import type {
   ProfileRow,
   ProjectedReactionInput,
   ProjectedTagInput,
+  ProjectedSystemAdminInput,
+  ProjectedSystemSettingInput,
+  ProjectedUserMetadataInput,
   RawMessage,
   RawMessageInput,
   ServerEntry,
   SettingRow,
+  SystemAdminRow,
+  SystemSettingRow,
+  UserMetadataRow,
 } from "./types";
 
 export interface SecretStore {
@@ -242,8 +249,46 @@ export interface ChatProjectionRepository {
    * nothing. The caller writes this row last, so a crash leaves a stale row and forces a rebuild.
    */
   upsert(row: ChatProjectionRow): Promise<void>;
+  /** Replaces every projected chat table atomically; writes the state row last. */
+  replaceAll(chatId: number, data: import("./types").ProjectedChatDataInput, now: number): Promise<void>;
   /** Lists the projection state of every chat, ordered by chat id. */
   listAll(): Promise<ChatProjectionRow[]>;
+}
+
+export interface SystemAdminRepository {
+  listByChat(chatId: number): Promise<SystemAdminRow[]>;
+  listAll(): Promise<SystemAdminRow[]>;
+  replaceProjected(
+    chatId: number,
+    rows: readonly ProjectedSystemAdminInput[],
+    now: number,
+  ): Promise<void>;
+}
+
+export interface SystemSettingRepository {
+  listByChat(chatId: number): Promise<SystemSettingRow[]>;
+  listAll(): Promise<SystemSettingRow[]>;
+  replaceProjected(
+    chatId: number,
+    rows: readonly ProjectedSystemSettingInput[],
+    now: number,
+  ): Promise<void>;
+}
+
+export interface UserMetadataRepository {
+  listByChat(chatId: number): Promise<UserMetadataRow[]>;
+  listAll(): Promise<UserMetadataRow[]>;
+  replaceProjected(
+    chatId: number,
+    rows: readonly ProjectedUserMetadataInput[],
+    now: number,
+  ): Promise<void>;
+}
+
+export interface AttachmentRepository {
+  get(photoId: string): Promise<AttachmentRow | null>;
+  upsert(row: AttachmentRow): Promise<void>;
+  remove(photoId: string): Promise<void>;
 }
 
 export interface AccountStorage {
@@ -265,6 +310,14 @@ export interface AccountStorage {
   messageReactions: MessageReactionRepository;
   /** Provides the per-chat projection state repository for this account. */
   chatProjections: ChatProjectionRepository;
+  /** Provides projected administrator roles for system `admin` chats. */
+  systemAdmins: SystemAdminRepository;
+  /** Provides projected settings for system `admin` chats. */
+  systemSettings: SystemSettingRepository;
+  /** Provides projected profile fields for system `profiles` chats. */
+  userMetadata: UserMetadataRepository;
+  /** Provides cached downloaded avatar attachments for this account. */
+  attachments: AttachmentRepository;
   /** Closes the account storage. */
   close(): Promise<void>;
 }

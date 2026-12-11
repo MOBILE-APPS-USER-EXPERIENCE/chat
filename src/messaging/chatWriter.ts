@@ -1,7 +1,8 @@
-import type { NewEnvelopeEvent } from "../envelope";
+import type { NewEnvelopeEvent, ReminderPayload } from "../envelope";
 import { chatHeaderOf, isReference, normalizeTag, tagKey } from "../envelope";
 import type { AccountStorage } from "../storage/ports";
 import type { DraftAttachments, OutgoingAttachments } from "./messageAttachments";
+import { validateSystemSetting } from "../storage/settingsRegistry";
 
 /** Maximum length of one quote, in UTF-16 units (envelope spec section 4). */
 const MAX_QUOTE_LENGTH = 200;
@@ -16,7 +17,7 @@ export type ChatWriterDeps = {
   /** The storage of the active account, or null while none is open. */
   getStorage: () => AccountStorage | null;
   /** Enqueues one envelope event into a chat. */
-  sendEvent: (chatId: number, event: NewEnvelopeEvent, attachments?: OutgoingAttachments) => Promise<void>;
+  sendEvent: (chatId: number, event: NewEnvelopeEvent, attachments?: OutgoingAttachments | string) => Promise<void>;
   /** Rewrites the stored message event of one unsent outbox row in place. */
   updatePending: (
     chatId: number,
@@ -109,6 +110,66 @@ function assertText(text: string): string {
 export class ChatWriter {
   constructor(private readonly deps: ChatWriterDeps) { }
 
+  async promoteAdmin(chatId: number, userid: string): Promise<void> {
+    await this.requireSystemPurpose(chatId, "admin");
+    await this.deps.sendEvent(chatId, {
+      type: "role.grant",
+      payload: { userid },
+    });
+  }
+
+  async demoteAdmin(chatId: number, userid: string): Promise<void> {
+    await this.requireSystemPurpose(chatId, "admin");
+    await this.deps.sendEvent(chatId, {
+      type: "role.revoke",
+      payload: { userid },
+    });
+  }
+
+  async setSystemSetting(
+    chatId: number,
+    key: string,
+    value: unknown,
+  ): Promise<void> {
+    await this.requireSystemPurpose(chatId, "admin");
+    if (!validateSystemSetting(key, value)) {
+      throw new Error(`Invalid or unregistered setting: ${key}`);
+    }
+    await this.deps.sendEvent(chatId, {
+      type: "registry.set",
+      payload: { key, value },
+    });
+  }
+
+  async setProfileMetadata(
+    chatId: number,
+    key: "status" | "bio",
+    value: string,
+  ): Promise<void> {
+    await this.requireSystemPurpose(chatId, "profiles");
+    await this.deps.sendEvent(chatId, {
+      type: "profile.set",
+      payload: { key, value },
+    });
+  }
+
+  async setOwnAvatar(chatId: number, photoBase64: string): Promise<void> {
+    await this.requireSystemPurpose(chatId, "profiles");
+    await this.deps.sendEvent(
+      chatId,
+      { type: "avatar", payload: {} },
+      photoBase64,
+    );
+  }
+
+  async removeOwnAvatar(chatId: number): Promise<void> {
+    await this.requireSystemPurpose(chatId, "profiles");
+    await this.deps.sendEvent(chatId, {
+      type: "avatar",
+      payload: { remove: true },
+    });
+  }
+
   /**
    * Sends a trimmed `message` event, optionally a reply whose quote is clipped to one line of at
    * most 200 units.
@@ -182,6 +243,21 @@ export class ChatWriter {
   async setVote(chatId: number, target: string, active: boolean): Promise<void> {
     await this.requireWritable(chatId);
     await this.deps.sendEvent(chatId, { type: "vote", payload: { target, active } });
+  }
+
+  /** ADR-013: creates or changes a reminder; `state: "deleted"` removes it for everybody. */
+  async setReminder(chatId: number, reminder: ReminderPayload): Promise<void> {
+    await this.requireWritable(chatId);
+    const title = reminder.title.trim();
+    const note = reminder.note?.trim() ?? "";
+    if (title.length === 0 || title.length > 80) throw new Error("Invalid reminder title.");
+    if (note.length > 300) throw new Error("Invalid reminder note.");
+    await this.deps.sendEvent(chatId, {
+      type: "reminder",
+      payload: note.length > 0
+        ? { rid: reminder.rid, title, due: reminder.due, note, state: reminder.state }
+        : { rid: reminder.rid, title, due: reminder.due, state: reminder.state },
+    });
   }
 
   /**
@@ -271,6 +347,18 @@ export class ChatWriter {
     }
     if (!chat.joined || chat.missingSince !== null || chat.goneAt !== null) {
       throw new Error("Chat is read-only");
+    }
+    return storage;
+  }
+
+  private async requireSystemPurpose(
+    chatId: number,
+    purpose: "admin" | "profiles",
+  ): Promise<AccountStorage> {
+    const storage = await this.requireWritable(chatId);
+    const chat = await storage.chats.get(chatId);
+    if (chat === null || chatHeaderOf(chat)?.purpose !== purpose) {
+      throw new Error(`Chat is not the ${purpose} system chat`);
     }
     return storage;
   }

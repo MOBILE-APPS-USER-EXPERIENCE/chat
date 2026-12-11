@@ -1,5 +1,6 @@
 // src_envelope_types.ts
 export type ChatKind = "group" | "direct" | "personal" | "system" | "study-room";
+export type SystemPurpose = "admin" | "profiles";
 
 /** The decoded chat header (envelope spec section 3). The server chat name is `cc1.<base64url JSON>`. */
 export interface ChatHeader {
@@ -7,6 +8,7 @@ export interface ChatHeader {
   moderation: boolean;
   /** Display name, 2 to 100 UTF-16 units. */
   name: string;
+  purpose?: SystemPurpose;
 }
 
 export type Reference = string; //NOSONAR it is just for type clarity, not a real type
@@ -54,6 +56,32 @@ export interface VotePayload {
   active: boolean;
 }
 
+/** ADR-013: a deadline in a chat (lab chats in the UI). The last event per `rid` wins. */
+export interface ReminderPayload {
+  /** Stable id of the reminder; every change repeats it. */
+  rid: Reference;
+  /** 1 to 80 UTF-16 units. */
+  title: string;
+  /** Due time in Unix milliseconds. */
+  due: number;
+  /** Optional note, at most 300 UTF-16 units. */
+  note?: string;
+  state: "open" | "done" | "deleted";
+}
+
+/** ADR-013: the current state of one reminder after all its events. */
+export interface ReminderState {
+  rid: string;
+  title: string;
+  due: number;
+  note: string | null;
+  done: boolean;
+  /** Author of the first event, i.e. who created the reminder. */
+  createdBy: string;
+  /** Author of the last event. */
+  changedBy: string;
+}
+
 export interface ChatRenamePayload {
   name: string;
 }
@@ -76,6 +104,24 @@ export interface ProfileImagePayload {
   image: string | null;
 }
 
+export interface RolePayload {
+  userid: string;
+}
+
+export interface RegistrySetPayload {
+  key: string;
+  value: unknown;
+}
+
+export interface ProfileSetPayload {
+  key: "status" | "bio";
+  value: string;
+}
+
+export interface AvatarPayload {
+  remove?: boolean;
+}
+
 export type PayloadlessEventType = "joined" | "left" | "chat.image";
 export type KnownEventType =
   | "message"
@@ -86,6 +132,7 @@ export type KnownEventType =
   | "tag"
   | "question"
   | "vote"
+  | "reminder"
   | "joined"
   | "left"
   | "gallery.add"
@@ -93,7 +140,12 @@ export type KnownEventType =
   | "profile.image"
   | "chat.rename"
   | "chat.image"
-  | "preference.set";
+  | "preference.set"
+  | "role.grant"
+  | "role.revoke"
+  | "registry.set"
+  | "profile.set"
+  | "avatar";
 
 export type KnownEventPayload =
   | MessagePayload
@@ -104,12 +156,17 @@ export type KnownEventPayload =
   | TagPayload
   | QuestionPayload
   | VotePayload
+  | ReminderPayload
   | Record<string, never>
   | ChatRenamePayload
   | GalleryAddPayload
   | GalleryRemovePayload
   | ProfileImagePayload
-  | PreferenceSetPayload;
+  | PreferenceSetPayload
+  | RolePayload
+  | RegistrySetPayload
+  | ProfileSetPayload
+  | AvatarPayload;
 
 export interface EnvelopeEvent<T extends string = string, P = Record<string, unknown>> {
   id: string;
@@ -126,11 +183,16 @@ export type KnownEnvelopeEvent =
   | EnvelopeEvent<"tag", TagPayload>
   | EnvelopeEvent<"question", QuestionPayload>
   | EnvelopeEvent<"vote", VotePayload>
+  | EnvelopeEvent<"reminder", ReminderPayload>
   | EnvelopeEvent<"joined" | "left", Record<string, never>>
   | MainChatMediaEvent
   | EnvelopeEvent<"chat.rename", ChatRenamePayload>
   | EnvelopeEvent<"chat.image", Record<string, never>>
-  | EnvelopeEvent<"preference.set", PreferenceSetPayload>;
+  | EnvelopeEvent<"preference.set", PreferenceSetPayload>
+  | EnvelopeEvent<"role.grant" | "role.revoke", RolePayload>
+  | EnvelopeEvent<"registry.set", RegistrySetPayload>
+  | EnvelopeEvent<"profile.set", ProfileSetPayload>
+  | EnvelopeEvent<"avatar", AvatarPayload>;
 
 export type MainChatMediaEvent =
   | EnvelopeEvent<"gallery.add", GalleryAddPayload>
@@ -181,8 +243,8 @@ export interface ProjectionRow {
   serverId: number;
   author: string;
   text: string | null;
-  photoId?: string;
-  fileId?: string;
+  photoId?: string | null;
+  fileId?: string | null;
 }
 
 export interface ProjectionChat {
@@ -198,6 +260,7 @@ export interface ProjectChatInput {
   rows: ProjectionRow[];
   participants: string[];
   selfUserid: string | null;
+  registeredSettings?: Readonly<Record<string, (value: unknown) => boolean>>;
 }
 
 export type TimelineKind = "message" | "system" | "unreadable" | "newer-version";
@@ -244,7 +307,12 @@ export interface ProjectChatResult {
   questions: string[];
   /** ADR-009: authors with an active vote, per target. */
   votes: Record<string, string[]>;
+  /** ADR-013: reminders that are not deleted, by due time. */
+  reminders: ReminderState[];
   preferences: Record<string, Record<string, unknown>>;
+  admins: string[];
+  settings: Record<string, unknown>;
+  userMetadata: Record<string, { status?: string; bio?: string; avatarPhotoId?: string | null }>;
   counters: {
     undecodable: number;
     newerVersion: number;

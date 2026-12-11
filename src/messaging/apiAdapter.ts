@@ -152,12 +152,19 @@ export function createSyncApi(
       );
       return toRawMessageInputs(messages, timeZone);
     },
+    async getPhoto(photoId) {
+      return throughGate(gate, () =>
+        translated(true, () => getPhoto(photoId)),
+      );
+    },
     async postMessage(chatId, text, important, attachments) {
       // `postmessage` is chat-scoped: an invalid/non-member chatid answers 458 (docs/openapi.yaml).
       await throughGate(gate, () =>
         translated(true, () => {
           if (options.isCurrent && !options.isCurrent()) throw new Error("Die aktive Anmeldung hat sich geändert.");
-          return apiPostMessage({ chatid: chatId, text, important, ...attachments });
+          return apiPostMessage(typeof attachments === "string"
+            ? { chatid: chatId, text, important, photo: attachments }
+            : { chatid: chatId, text, important, ...attachments });
         }),
       );
     },

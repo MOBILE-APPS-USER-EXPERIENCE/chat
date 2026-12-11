@@ -16,6 +16,7 @@ import MessageReactionPicker from "@/components/message-reaction-picker";
 import { ChatSearchNavigation, MessageSearchInput } from "@/components/message-search";
 import { MessageTagEditor, MessageTagFilter } from "@/components/message-tag-controls";
 import QuestionPin from "@/components/question-pin";
+import ReminderPin from "@/components/reminder-pin";
 import StrictTimeline from "@/components/strict-timeline";
 import { Spacing } from "@/config/layout";
 import type { AttachmentKind, TimelineItem } from "@/envelope";
@@ -27,6 +28,7 @@ import { useChatTimeline } from "@/hooks/use-chat-timeline";
 import { useMessageDelete } from "@/hooks/use-message-delete";
 import { useMessageEdit } from "@/hooks/use-message-edit";
 import { useMessageSearch } from "@/hooks/use-message-search";
+import { useNow } from "@/hooks/use-now";
 import { useOutbox } from "@/hooks/use-outbox";
 import { useProfileImages } from "@/hooks/use-profile-images";
 import { useGroupChatImage } from "@/hooks/use-group-chat-image";
@@ -165,6 +167,9 @@ function ChatContent({
   // ADR-011: the main lab chat of a module links to its lab groups.
   const labCourse = chat !== null ? parseCourseChatName(chatTitle(chat)) : null;
   const isLabMainChat = labCourse?.kind === "labor" && labCourse.group === null;
+  // ADR-013: lab chats (main chat and lab groups) pin their next deadline.
+  const isLabChat = labCourse?.kind === "labor";
+  const nowMs = useNow(60_000);
   const [editText, setEditText] = useState("");
   const {
     draft,
@@ -686,6 +691,13 @@ function ChatContent({
         }
       />
       <YStack px={Spacing.three} flex={1}>
+        {isLabChat && (
+          <ReminderPin
+            reminders={timeline.projection?.reminders ?? []}
+            nowMs={nowMs}
+            onOpen={() => router.push({ pathname: "/reminders/[chatId]", params: { chatId: String(chatId) } })}
+          />
+        )}
         <MessageSearchInput
           value={searchQuery}
           onChange={(value) => {

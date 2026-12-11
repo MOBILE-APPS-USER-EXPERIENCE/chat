@@ -7,6 +7,7 @@ import { toProjectionInput } from "@/messaging/strictChat";
 import { searchStrictChat, type MessageSearchHit } from "@/messaging/strictSearch";
 import type { ChatRow, MessageTagRow, ProfileRow } from "@/storage/types";
 import { chatDisplayName } from "@/utils/chat-actions";
+import { selectUserVisibleChats } from "@/utils/chat-lists";
 import { normalizeSearchText } from "@/utils/search-text";
 
 export type ChatSearchHit = { chat: ChatRow; name: string };
@@ -39,9 +40,10 @@ export function useMessageSearch(accountId: string | undefined, query: string, o
           return;
         }
         awaitingStorage = false;
-        const chats = chatId === undefined
+        const storedChats = chatId === undefined
           ? await storage.chats.list({ joined: true })
           : [await storage.chats.get(chatId)].filter((chat) => chat !== null);
+        const chats = selectUserVisibleChats(storedChats);
         const chatHits: ChatSearchHit[] = [];
         if (chatId === undefined) {
           for (const chat of chats) {

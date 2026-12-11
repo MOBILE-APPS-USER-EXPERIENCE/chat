@@ -9,6 +9,7 @@ const MAX_DEPTH = 8;
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 const TYPE = /^[a-z][a-z0-9.]{0,31}$/;
 const KINDS = new Set(["group", "direct", "personal", "system", "study-room"]);
+const PURPOSES = new Set(["admin", "profiles"]);
 const HEADER = /^cc1\.([A-Za-z0-9_-]+)$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -78,7 +79,17 @@ export function parseHeader(text) {
     if (!body.ok) return null;
     const header = body.value;
     if (typeof header !== "object" || header === null || Array.isArray(header)) return null;
-    if (!KINDS.has(header.kind) || !validName(header.name)) return null;
+    if (!KINDS.has(header.kind)) return null;
+    if (header.kind === "system") {
+      if (!PURPOSES.has(header.purpose) || Object.hasOwn(header, "name")) return null;
+      return {
+        kind: header.kind,
+        moderation: header.moderation === true,
+        name: header.purpose,
+        purpose: header.purpose,
+      };
+    }
+    if (!validName(header.name)) return null;
     return { kind: header.kind, moderation: header.moderation === true, name: header.name };
 }
 
@@ -101,6 +112,11 @@ valid("message reply", { id: id(3), type: "message", payload: { text: "ok", repl
 valid("reaction", { id: id(4), type: "reaction", payload: { target: id(1), emoji: "👍", active: true } });
 valid("read marker", { id: id(8), type: "read", payload: { target: id(1) } });
 valid("tag", { id: id(5), type: "tag", payload: { target: id(1), tag: "Projekt A", active: true } });
+valid("role grant", { id: id(10), type: "role.grant", payload: { userid: "abcdit01" } });
+valid("role revoke", { id: id(11), type: "role.revoke", payload: { userid: "abcdit01" } });
+valid("registry setting", { id: id(12), type: "registry.set", payload: { key: "support_url", value: "https://example.test" } });
+valid("profile status", { id: id(13), type: "profile.set", payload: { key: "status", value: "Available" } });
+valid("avatar removal", { id: id(14), type: "avatar", payload: { remove: true } });
 valid("joined without payload", { id: id(6), type: "joined" });
 valid("catalog image", { id: id(9), type: "gallery.add", payload: { name: "Library photo" } });
 valid("profile image selection", { id: id(10), type: "profile.image", payload: { image: `hash:${id(9)}` } });
@@ -152,19 +168,26 @@ const parsed = (kind, moderation, name) => ({ kind, moderation, name });
 hdr("group header", header({ kind: "group", moderation: true, name: "Lerngruppe" }), parsed("group", true, "Lerngruppe"));
 hdr("moderation defaults to false", header({ kind: "direct", name: "A – B" }), parsed("direct", false, "A – B"));
 hdr("personal header", header({ kind: "personal", name: "Cloud-Sync" }), parsed("personal", false, "Cloud-Sync"));
-hdr("system header", header({ kind: "system", name: "Hinweise" }), parsed("system", false, "Hinweise"));
+hdr("admin system header", header({ kind: "system", purpose: "admin" }),
+    { kind: "system", moderation: false, name: "admin", purpose: "admin" });
+hdr("profiles system header", header({ kind: "system", purpose: "profiles" }),
+    { kind: "system", moderation: false, name: "profiles", purpose: "profiles" });
 hdr("study room header", header({ kind: "study-room", name: "Musterprüfung 3 · AlgoDat · Blatt 6" }),
     parsed("study-room", false, "Musterprüfung 3 · AlgoDat · Blatt 6"));
 hdr("name may contain angle brackets, quotes and emoji", header({ kind: "group", name: "a<b> \"c\" 🎉" }),
     parsed("group", false, "a<b> \"c\" 🎉"));
 hdr("name of 100 characters", header({ kind: "group", name: "a".repeat(100) }), parsed("group", false, "a".repeat(100)));
 hdr("unknown fields are ignored", header({ kind: "group", name: "Name", future: [1] }), parsed("group", false, "Name"));
+hdr("purpose is ignored on non-system headers", header({ kind: "group", name: "Name", purpose: "other" }), parsed("group", false, "Name"));
 hdr("moderation is true only for the boolean true", header({ kind: "group", moderation: "yes", name: "Lerngruppe" }),
     parsed("group", false, "Lerngruppe"));
 hdr("no header", "Mathe", null);
 hdr("old bracket style is not a header", `[${header({ kind: "group", name: "Name" })}] Name`, null);
 hdr("text after the header", `${header({ kind: "group", name: "Name" })} Name`, null);
 hdr("unknown kind", header({ kind: "forum", name: "Name" }), null);
+hdr("system header without purpose", header({ kind: "system" }), null);
+hdr("system header with name", header({ kind: "system", purpose: "admin", name: "Admin" }), null);
+hdr("system header with invalid purpose", header({ kind: "system", purpose: "other" }), null);
 hdr("newer header version", `cc2.${Buffer.from('{"kind":"group","name":"Name"}').toString("base64url")}`, null);
 hdr("missing name", header({ kind: "group" }), null);
 hdr("name is not a string", header({ kind: "group", name: 5 }), null);

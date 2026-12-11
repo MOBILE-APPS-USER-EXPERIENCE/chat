@@ -14,6 +14,7 @@ const maximumTextLength = 48_000;
 const maximumPayloadDepth = 8;
 const idPattern = /^[A-Za-z0-9-]{8,64}$/;
 const typePattern = /^[a-z][a-z0-9.]{0,31}$/;
+const useridPattern = /^[a-z]{4}it[0-9]{2}$/;
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -33,6 +34,10 @@ function validReference(value: unknown): value is string {
   return validId(value);
 }
 
+export function isValidUserid(value: unknown): value is string {
+  return typeof value === "string" && useridPattern.test(value);
+}
+
 function validText(value: unknown, allowBlank: boolean): value is string {
   return typeof value === "string" &&
     value.length >= 1 &&
@@ -44,7 +49,10 @@ function isKnownType(type: string): type is KnownEventType {
   return type === "message" || type === "edit" || type === "delete" || type === "reaction" ||
     type === "read" || type === "tag" || type === "question" || type === "vote" || type === "joined" ||
     type === "left" || type === "chat.rename" || type === "chat.image" || type === "preference.set" ||
-    type === "gallery.add" || type === "gallery.remove" || type === "profile.image";
+    type === "gallery.add" || type === "gallery.remove" || type === "profile.image" ||
+    type === "reminder" || type === "joined" ||
+    type === "left" || type === "chat.rename" || type === "preference.set" || type === "role.grant" ||
+    type === "role.revoke" || type === "registry.set" || type === "profile.set" || type === "avatar";
 }
 
 function validMessagePayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
@@ -117,6 +125,25 @@ function validTogglePayload(type: "question" | "vote", payload: Record<string, u
     : null;
 }
 
+/** ADR-013: a reminder; title and note are kept as sent, the due time is whole Unix milliseconds. */
+function validReminderPayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  const { rid, title, due, note, state } = payload;
+  if (
+    !validId(rid) ||
+    typeof title !== "string" || title.trim().length === 0 || title.length > 80 ||
+    typeof due !== "number" || !Number.isSafeInteger(due) || due < 0 ||
+    (note !== undefined && (typeof note !== "string" || note.length > 300)) ||
+    (state !== "open" && state !== "done" && state !== "deleted")
+  ) {
+    return null;
+  }
+  return {
+    id: "",
+    type: "reminder",
+    payload: note === undefined ? { rid, title, due, state } : { rid, title, due, note, state },
+  };
+}
+
 function validTagPayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
   if (!validReference(payload.target) || typeof payload.tag !== "string" || typeof payload.active !== "boolean") {
     return null;
@@ -160,6 +187,44 @@ function validPreferencePayload(payload: Record<string, unknown>): KnownEnvelope
   };
 }
 
+function validRolePayload(
+  type: "role.grant" | "role.revoke",
+  payload: Record<string, unknown>,
+): KnownEnvelopeEvent | null {
+  return isValidUserid(payload.userid)
+    ? { id: "", type, payload: { userid: payload.userid } }
+    : null;
+}
+
+function validRegistryPayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  const key = payload.key;
+  if (typeof key !== "string" || key.length === 0 || !Object.hasOwn(payload, "value")) return null;
+  let serialized: string | undefined;
+  try {
+    serialized = JSON.stringify(payload.value);
+  } catch {
+    return null;
+  }
+  return serialized !== undefined && serialized.length <= 2000
+    ? { id: "", type: "registry.set", payload: { key, value: payload.value } }
+    : null;
+}
+
+function validProfilePayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  const key = payload.key;
+  if ((key !== "status" && key !== "bio") || typeof payload.value !== "string") return null;
+  const maximumLength = key === "status" ? 80 : 500;
+  return payload.value.length <= maximumLength
+    ? { id: "", type: "profile.set", payload: { key, value: payload.value } }
+    : null;
+}
+
+function validAvatarPayload(payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  return payload.remove === undefined || typeof payload.remove === "boolean"
+    ? { id: "", type: "avatar", payload: payload.remove === undefined ? {} : { remove: payload.remove } }
+    : null;
+}
+
 function validPayload(type: KnownEventType, payload: Record<string, unknown>): KnownEnvelopeEvent | null {
   switch (type) {
     case "message": return validMessagePayload(payload);
@@ -169,6 +234,7 @@ function validPayload(type: KnownEventType, payload: Record<string, unknown>): K
     case "read": return validReadPayload(payload);
     case "question":
     case "vote": return validTogglePayload(type, payload);
+    case "reminder": return validReminderPayload(payload);
     case "tag": return validTagPayload(payload);
     case "joined":
     case "chat.image":
@@ -184,6 +250,11 @@ function validPayload(type: KnownEventType, payload: Record<string, unknown>): K
       ? { id: "", type, payload: { image: payload.image } } : null;
     case "chat.rename": return validRenamePayload(payload);
     case "preference.set": return validPreferencePayload(payload);
+    case "role.grant":
+    case "role.revoke": return validRolePayload(type, payload);
+    case "registry.set": return validRegistryPayload(payload);
+    case "profile.set": return validProfilePayload(payload);
+    case "avatar": return validAvatarPayload(payload);
     default: return null;
   }
 }

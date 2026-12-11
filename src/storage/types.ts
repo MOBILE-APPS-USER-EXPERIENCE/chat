@@ -79,6 +79,14 @@ export type OutboxRow = OutboxInput & {
   createdAt: number;
 };
 
+/** Cached downloaded avatar image, stored per account. */
+export type AttachmentRow = {
+  photoId: string;
+  contentType: string | null;
+  base64: string;
+  updatedAt: number;
+};
+
 /** A stored settings value. `value` is a JSON string; `updatedAt` is epoch ms. */
 export type SettingRow = {
   value: string;
@@ -139,6 +147,56 @@ export type ChatProjectionRow = {
 /** Input for `replaceProjected`: the chat id is the argument, not part of the row. */
 export type ProjectedTagInput = Omit<MessageTagRow, "chatId" | "updatedAt">;
 export type ProjectedReactionInput = Omit<MessageReactionRow, "chatId" | "updatedAt">;
+
+/** One projected administrator of a system `admin` chat. */
+export type SystemAdminRow = {
+  chatId: number;
+  userid: string;
+  isOwner: boolean;
+  updatedAt: number;
+};
+
+export type ProjectedSystemAdminInput = Omit<
+  SystemAdminRow,
+  "chatId" | "updatedAt"
+>;
+
+/** Complete one-chat projection replacement, including the state row written last. */
+export type ProjectedChatDataInput = {
+  tags: readonly ProjectedTagInput[];
+  reactions: readonly ProjectedReactionInput[];
+  admins: readonly ProjectedSystemAdminInput[];
+  settings: readonly ProjectedSystemSettingInput[];
+  metadata: readonly ProjectedUserMetadataInput[];
+  state: ChatProjectionRow;
+};
+
+/** One projected setting of a system `admin` chat. `value` is a JSON string. */
+export type SystemSettingRow = {
+  chatId: number;
+  key: string;
+  value: string;
+  updatedAt: number;
+};
+
+export type ProjectedSystemSettingInput = Omit<
+  SystemSettingRow,
+  "chatId" | "updatedAt"
+>;
+
+/** One projected profile field of a system `profiles` chat. */
+export type UserMetadataRow = {
+  chatId: number;
+  userid: string;
+  key: string;
+  value: string;
+  updatedAt: number;
+};
+
+export type ProjectedUserMetadataInput = Omit<
+  UserMetadataRow,
+  "chatId" | "updatedAt"
+>;
 
 export type ServerEntry = { id: string; name: string; url: string };
 

@@ -80,7 +80,11 @@ export class OutboxService {
    * outbox `clientMessageId`, so a retry posts the same text and the projection dedups it. An
    * invalid event throws before anything is stored. Returns the event id.
    */
-  async enqueueEvent(chatId: number, event: NewEnvelopeEvent, attachments?: OutgoingAttachments): Promise<string> {
+  async enqueueEvent(
+    chatId: number,
+    event: NewEnvelopeEvent,
+    attachments?: OutgoingAttachments | string,
+  ): Promise<string> {
     const id = this.deps.newId();
     const text = buildEventText(id, event);
     await this.deps.storage.outbox.enqueue(
@@ -88,8 +92,8 @@ export class OutboxService {
         chatId,
         text,
         important: false,
-        photoUri: attachments?.photo ?? null,
-        fileUri: attachments?.file ?? null,
+        photoUri: typeof attachments === "string" ? attachments : attachments?.photo ?? null,
+        fileUri: typeof attachments === "string" ? null : attachments?.file ?? null,
         position: null,
       },
       id,
@@ -187,6 +191,12 @@ export class OutboxService {
     if (!transitioned) return { stop: false, failedInDrain: false };
     if (!this.alive()) return { stop: false, failedInDrain: false };
     try {
+      const decoded = decodeText(row.text ?? "");
+      const validated = decoded.ok ? validateEvent(decoded.event) : null;
+      const isAvatar = validated?.ok && validated.known && validated.event.type === "avatar";
+      if (isAvatar && row.photoUri) {
+        await this.deps.api.postMessage(row.chatId, row.text ?? "", row.important, row.photoUri);
+      } else
       if (row.photoUri || row.fileUri) {
         await this.deps.api.postMessage(row.chatId, row.text ?? "", row.important, {
           photo: row.photoUri ?? undefined,

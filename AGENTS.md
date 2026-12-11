@@ -63,6 +63,7 @@ This file is for AI agents **and** humans. Humans own every line that lands in t
 - `src/config/layout.ts` – `Spacing` scale
 - `src/config/features.ts` – feature flags (e.g. `STRICT_CHATS_ENABLED`)
 - `src/messaging/` – polling, outbox, sync runtime and foreground scheduling
+- System chats: two global chats (`admin`, `profiles`) are identified only by strict-header `purpose` and are excluded from user-visible chat pickers.
 - `src/envelope/` – pure codec, header, projector; imports nothing outside itself
 - `src/hooks/`, `src/utils/` – hooks and helpers
 - `src/components/auth/` – authentication UI components
@@ -144,6 +145,8 @@ sub-groups, write-protected (broadcast) chats, or push. Backlog items for these 
 - The **envelope format** (structured events inside `text`) is defined in `docs/envelope-v1.md`
   and ADR-007 (golden vectors in `docs/envelope/vectors.json`). Do not change the wire format
   without an ADR. Events are conventions, never enforced.
+- Global system chats `admin` and `profiles` use the strict-header `purpose` field (ADR-013/014);
+  they are client projections and are never shown in user-visible chat lists or pickers.
 - Reference the issue number in your summary and commit message.
 - Real push notifications are not possible with this API. Do not add push libraries.
 - If a new feature needs additional metadate it should always be added through extension

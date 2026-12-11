@@ -10,6 +10,7 @@ import type {
   ProjectChatInput,
   ProjectChatResult,
   ProjectionRow,
+  ReminderState,
   TimelineItem,
 } from "./types";
 
@@ -48,10 +49,10 @@ function messageAttachments(
 ): MessageAttachment[] {
   const attachments: MessageAttachment[] = [];
   if (row.photoId || names?.photo) {
-    attachments.push({ kind: "photo", name: names?.photo ?? "Bild.png", serverId: row.photoId });
+    attachments.push({ kind: "photo", name: names?.photo ?? "Bild.png", serverId: row.photoId ?? undefined });
   }
   if (row.fileId || names?.file) {
-    attachments.push({ kind: "file", name: names?.file ?? "Datei", serverId: row.fileId });
+    attachments.push({ kind: "file", name: names?.file ?? "Datei", serverId: row.fileId ?? undefined });
   }
   return attachments;
 }
@@ -69,7 +70,11 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       tags: {},
       questions: [],
       votes: {},
+      reminders: [],
       preferences: {},
+      admins: [],
+      settings: {},
+      userMetadata: {},
       counters,
     };
   }
@@ -77,6 +82,8 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
   const rows = [...input.rows].sort((left, right) => left.serverId - right.serverId);
   const owner = input.chat.ownerUserid?.toLowerCase() ?? null;
   const participants = new Set(input.participants.map((participant) => participant.toLowerCase()));
+  const admins = new Set<string>();
+  if (header.kind === "system" && header.purpose === "admin" && owner !== null) admins.add(owner);
 
   // Pass 1: classify every row. Plain rows are hidden and counted (ADR-011).
   const prepared: PreparedRow[] = [];
@@ -191,7 +198,10 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
   const tagsState = new Map<string, Map<string, { display: string; active: boolean }>>();
   const questionsState = new Map<string, { active: boolean; message: MessageState; serverId: number }>();
   const votesState = new Map<string, Map<string, boolean>>();
+  const remindersState = new Map<string, ReminderState & { deleted: boolean }>();
   const preferences: Record<string, Record<string, unknown>> = {};
+  const settingsState = new Map<string, unknown>();
+  const userMetadataState = new Map<string, { status?: string; bio?: string; avatarPhotoId?: string | null }>();
   let latestOwnerName: string | null = null;
 
   // Pass 2: apply events in ascending order.
@@ -210,6 +220,49 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
 
     if (header.kind === "personal" && event.type !== "preference.set") {
       counters.rejected += 1;
+      continue;
+    }
+    if (event.type === "role.grant" || event.type === "role.revoke") {
+      if (header.kind !== "system" || header.purpose !== "admin" || !admins.has(author) ||
+        (event.type === "role.revoke" && event.payload.userid === owner)) {
+        counters.rejected += 1;
+        continue;
+      }
+      if (event.type === "role.grant") admins.add(event.payload.userid);
+      else admins.delete(event.payload.userid);
+      continue;
+    }
+    if (event.type === "registry.set") {
+      const validator = input.registeredSettings?.[event.payload.key];
+      if (header.kind !== "system" || header.purpose !== "admin" || !admins.has(author) ||
+        validator === undefined || !validator(event.payload.value)) {
+        counters.rejected += 1;
+        continue;
+      }
+      settingsState.set(event.payload.key, event.payload.value);
+      continue;
+    }
+    if (event.type === "profile.set") {
+      if (header.kind !== "system" || header.purpose !== "profiles") {
+        counters.rejected += 1;
+        continue;
+      }
+      const metadata = userMetadataState.get(author) ?? {};
+      metadata[event.payload.key] = event.payload.value;
+      userMetadataState.set(author, metadata);
+      continue;
+    }
+    if (event.type === "avatar") {
+      const removing = event.payload.remove === true;
+      if (header.kind !== "system" || header.purpose !== "profiles" ||
+        (!removing && (typeof row.photoId !== "string" || row.photoId.length === 0))) {
+        counters.rejected += 1;
+        continue;
+      }
+      const metadata = userMetadataState.get(author) ?? {};
+      if (removing) metadata.avatarPhotoId = null;
+      else if (typeof row.photoId === "string") metadata.avatarPhotoId = row.photoId;
+      userMetadataState.set(author, metadata);
       continue;
     }
     if (event.type === "preference.set") {
@@ -322,6 +375,21 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       continue;
     }
 
+    if (event.type === "reminder") {
+      // ADR-013: every participant may create, change, finish or delete; the last event wins.
+      if (participation === "outsider") {
+        counters.rejected += 1;
+        continue;
+      }
+      const { rid, title, due, note, state } = event.payload;
+      remindersState.set(rid, {
+        rid, title, due, note: note ?? null, done: state === "done", deleted: state === "deleted",
+        createdBy: remindersState.get(rid)?.createdBy ?? author,
+        changedBy: author,
+      });
+      continue;
+    }
+
     if (event.type === "chat.rename") {
       if (author !== owner) {
         counters.rejected += 1;
@@ -378,6 +446,11 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
     if (authors.length > 0) votes[target] = authors;
   }
 
+  const reminders: ReminderState[] = [...remindersState.values()]
+    .filter((reminder) => !reminder.deleted)
+    .map(({ deleted: _deleted, ...reminder }) => reminder)
+    .sort((left, right) => left.due - right.due || (left.rid < right.rid ? -1 : 1));
+
   // Collapse runs of outsider messages into one group.
   for (let index = 0; index < timeline.length;) {
     const item = timeline[index];
@@ -408,7 +481,11 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
     tags,
     questions,
     votes,
+    reminders,
     preferences,
+    admins: [...admins].sort(),
+    settings: Object.fromEntries(settingsState),
+    userMetadata: Object.fromEntries(userMetadataState),
     counters,
   };
 }

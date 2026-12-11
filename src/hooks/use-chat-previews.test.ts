@@ -158,6 +158,22 @@ describe("useChatPreviews", () => {
     view.unmount();
   });
 
+  test("does not produce previews for system chats", async () => {
+    await storage.chats.applySnapshot(
+      [snapshot(1, buildChatName({
+        kind: "system",
+        moderation: false,
+        purpose: "profiles",
+        name: "profiles",
+      }))],
+      0,
+    );
+    await storage.chatProjections.upsert(stateRow(1));
+    const view = await render();
+    expect(view.latest()?.previewByChat).toEqual({});
+    view.unmount();
+  });
+
   test("falls back to null when the state row has an older version", async () => {
     await storage.chats.applySnapshot(
       [snapshot(1, buildChatName({ kind: "group", moderation: false, name: "Strict" }))],

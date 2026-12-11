@@ -1,12 +1,12 @@
 /** @jest-environment node */
 
-import { buildChatName } from '@/envelope';
+import { buildChatName, chatHeaderOf } from '@/envelope';
 import { openTestDatabase } from '../../storage/__tests__/sqliteTestDb';
 import { createSqliteAccountStorage } from '../../storage/db/sqliteAccountStorage';
 import { MemoryAccountStorageFactory } from '../../storage/memory';
 import type { AccountStorage } from '../../storage/ports';
 import { AccessDeniedError, InvalidTokenError } from '../errors';
-import type { CycleDetails, CycleResult, SyncConfig } from '../ports';
+import type { ChatActionsApi, CycleDetails, CycleResult, SyncConfig } from '../ports';
 import { DEFAULT_SYNC_CONFIG } from '../ports';
 import { SyncService } from '../syncService';
 import { FakeNetworkError, FakeSyncApi, flush, isFakeNetworkError, msg, profile, snap } from './fakes';
@@ -35,7 +35,14 @@ const backends: [string, MakeStorage][] = [
 
 const CONFIG: SyncConfig = { profilesIntervalMs: 600_000, missingCheckIntervalMs: 600_000, otherChatsIntervalMs: 30_000 };
 
-async function harness(makeStorage: MakeStorage, config: Partial<SyncConfig> = {}) {
+async function harness(
+    makeStorage: MakeStorage,
+    config: Partial<SyncConfig> = {},
+    system?: {
+        chatActions: ChatActionsApi;
+        enqueueJoined: (chatId: number) => Promise<void>;
+    },
+) {
     const storage = await makeStorage();
     const api = new FakeSyncApi();
     const state = { time: 1_000, current: true };
@@ -47,6 +54,8 @@ async function harness(makeStorage: MakeStorage, config: Partial<SyncConfig> = {
         isNetworkError: isFakeNetworkError,
         onInvalidToken,
         config: { ...CONFIG, ...config },
+        chatActions: system?.chatActions,
+        enqueueJoined: system?.enqueueJoined,
     });
     return { storage, api, state, service, onInvalidToken };
 }
@@ -631,6 +640,116 @@ describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
         h.api.chats = [snap(1)];
         await h.service.runCycle();
         expect(await h.service.refreshChats()).toBe('unchanged');
+    });
+
+    it('creates and joins missing system chats after a full sync', async () => {
+        const createCalls: { name: string; isPublic: boolean; directChat: boolean }[] = [];
+        const joinCalls: number[] = [];
+        const deleteCalls: number[] = [];
+        const enqueueCalls: number[] = [];
+        let nextId = 50;
+        const h = await harness(makeStorage, {}, {
+            chatActions: {
+                async createChat(name: string, isPublic: boolean, directChat: boolean) {
+                    createCalls.push({ name, isPublic, directChat });
+                    const id = nextId++;
+                    h.api.chats = [
+                        ...h.api.chats,
+                        snap(id, { name, visibility: 'public', joined: false, directchat: false }),
+                    ];
+                    h.api.messages.set(id, []);
+                    return id;
+                },
+                async joinChat(chatId: number) {
+                    joinCalls.push(chatId);
+                    h.api.chats = h.api.chats.map(chat => chat.id === chatId
+                        ? { ...chat, joined: true }
+                        : chat);
+                },
+                async deleteChat(chatId: number) {
+                    deleteCalls.push(chatId);
+                    h.api.chats = h.api.chats.filter(chat => chat.id !== chatId);
+                },
+                async invite() { throw new Error('not used'); },
+                async rejectInvite() { throw new Error('not used'); },
+                async leaveChat() { throw new Error('not used'); },
+                async postText() { throw new Error('not used'); },
+            },
+            enqueueJoined: async (chatId: number) => { enqueueCalls.push(chatId); },
+        });
+
+        await h.service.runCycle();
+
+        expect(createCalls).toHaveLength(2);
+        expect(createCalls.map(call => call.isPublic)).toEqual([true, true]);
+        expect(createCalls.map(call => call.directChat)).toEqual([false, false]);
+        expect(joinCalls).toEqual([50, 51]);
+        expect(enqueueCalls).toEqual([50, 51]);
+        expect(deleteCalls).toEqual([]);
+        expect((await h.storage.chats.list()).map(chat => chat.id)).toEqual([50, 51]);
+    });
+
+    it('keeps the lowest-ID system chat when two SyncService clients race', async () => {
+        const shared: ReturnType<typeof snap>[] = [];
+        const h1 = await harness(makeStorage);
+        const h2 = await harness(makeStorage);
+        h1.api.chats = shared;
+        h2.api.chats = shared;
+        const deleted: number[] = [];
+        const action = (ids: { next: number }) => ({
+            async createChat(name: string, isPublic: boolean, directChat: boolean) {
+                const id = ids.next++;
+                shared.push(snap(id, {
+                    name,
+                    visibility: 'public',
+                    joined: false,
+                    directchat: false,
+                }));
+                h1.api.messages.set(id, []);
+                h2.api.messages.set(id, []);
+                return id;
+            },
+            async joinChat(chatId: number) {
+                for (let index = 0; index < shared.length; index += 1) {
+                    if (shared[index].id === chatId) shared[index] = { ...shared[index], joined: true };
+                }
+            },
+            async deleteChat(chatId: number) {
+                deleted.push(chatId);
+                const index = shared.findIndex(chat => chat.id === chatId);
+                if (index >= 0) shared.splice(index, 1);
+            },
+            async invite() { throw new Error('not used'); },
+            async rejectInvite() { throw new Error('not used'); },
+            async leaveChat() { throw new Error('not used'); },
+            async postText() { throw new Error('not used'); },
+        });
+        h1.service = new SyncService({
+            api: h1.api,
+            storage: h1.storage,
+            now: () => h1.state.time,
+            isCurrent: () => h1.state.current,
+            isNetworkError: isFakeNetworkError,
+            chatActions: action({ next: 100 }),
+            enqueueJoined: async () => undefined,
+        });
+        h2.service = new SyncService({
+            api: h2.api,
+            storage: h2.storage,
+            now: () => h2.state.time,
+            isCurrent: () => h2.state.current,
+            isNetworkError: isFakeNetworkError,
+            chatActions: action({ next: 200 }),
+            enqueueJoined: async () => undefined,
+        });
+
+        await Promise.all([h1.service.runCycle(), h2.service.runCycle()]);
+
+        for (const purpose of ['admin', 'profiles'] as const) {
+            const candidates = shared.filter(chat => chatHeaderOf(chat)?.purpose === purpose);
+            expect(candidates).toHaveLength(1);
+        }
+        expect(deleted.length).toBeGreaterThan(0);
     });
 
     it('is idempotent: a second cycle against an unchanged server leaves syncedAt unchanged', async () => {

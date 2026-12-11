@@ -17,4 +17,18 @@ describe("chat header helpers", () => {
         expect(chatTitle(chat)).toBe("Fremd");
         expect(chatKind(chat)).toBeNull();
     });
+
+    it("ignores purpose fields on non-system headers", () => {
+        const chat = {
+            id: 3,
+            name: buildChatName({
+                kind: "group",
+                moderation: false,
+                name: "Ordinary",
+                purpose: "admin",
+            }),
+            directchat: false,
+        };
+        expect(chatHeader(chat)?.purpose).toBeUndefined();
+    });
 });

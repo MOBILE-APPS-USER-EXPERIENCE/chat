@@ -6,7 +6,7 @@ import { buildChatName } from "@/envelope";
 import type { ChatSnapshot, RawMessageInput } from "../../storage/types";
 import { ChatNotFoundError } from "../errors";
 import type { OutgoingAttachments } from "../messageAttachments";
-import type { ProfileInput, SyncApi } from "../ports";
+import type { BinaryResultLike, ProfileInput, SyncApi } from "../ports";
 
 export class FakeNetworkError extends Error {
   constructor() {
@@ -42,7 +42,7 @@ export class FakeSyncApi implements SyncApi {
     chatId: number;
     text: string;
     important: boolean;
-    attachments?: OutgoingAttachments;
+    attachments?: OutgoingAttachments | string;
   }[] = [];
   /** Called synchronously when a request starts. */
   onCall: ((call: ApiCall) => void) | null = null;
@@ -135,12 +135,20 @@ export class FakeSyncApi implements SyncApi {
     chatId: number,
     text: string,
     important: boolean,
-    attachments?: OutgoingAttachments,
+    attachments?: OutgoingAttachments | string,
   ): Promise<void> {
     await this.enter({ method: "postMessage", chatId });
     const gate = this.postGate;
     if (gate !== null) await gate;
     this.postMessageCalls.push({ chatId, text, important, ...(attachments ? { attachments } : {}) });
+  }
+
+  async getPhoto(photoId: string): Promise<BinaryResultLike> {
+    return {
+      blob: new Blob([photoId], { type: "image/png" }),
+      contentType: "image/png",
+      contentDisposition: null,
+    };
   }
 
   private async enter(call: ApiCall): Promise<void> {

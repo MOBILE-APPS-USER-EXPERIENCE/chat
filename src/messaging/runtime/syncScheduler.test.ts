@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { buildChatName, decodeText, encodeEvent } from "../../envelope";
+import { buildChatName, decodeText, encodeEvent, parseChatHeader } from "../../envelope";
 import { MemoryAccountStorageFactory } from "../../storage/memory";
 import type { AccountStorage } from "../../storage/ports";
 import { FakeNetworkError, FakeSyncApi, isFakeNetworkError, msg, snap } from "../__tests__/fakes";
@@ -143,6 +143,10 @@ function setup(intervalMs = 5000) {
     createSyncApi: (_server: { url: string }) => api,
     createChatActionsApi: () => ({
       createChat: async (name: string) => {
+        const header = parseChatHeader(name);
+        if (header?.kind === "system") {
+          throw new Error("System chat creation is not configured in this fake");
+        }
         api.chats = [...api.chats, snap(42, { name })];
         return 42;
       },
@@ -161,6 +165,7 @@ function setup(intervalMs = 5000) {
       },
     }),
     intervalMs,
+    enableSystemChats: false,
   });
 
   return {

@@ -17,6 +17,8 @@ import { canSetGroupImage } from "../groupChatImage";
 import { LocalDataService } from "../localData";
 import { SharedImages } from "../sharedImages";
 import { RequestGate } from "../requestGate";
+import { AdminService } from "../adminService";
+import { ProfileService } from "../profileService";
 import { createForegroundSignal } from "./foregroundSignal";
 import { StorageEvents } from "./storageEvents";
 import { SyncScheduler } from "./syncScheduler";
@@ -135,4 +137,24 @@ export const chatWriter = new ChatWriter({
   sendEvent: (chatId, event, attachments) => syncRuntime.enqueueEvent(chatId, event, attachments),
   updatePending: (chatId, clientMessageId, text) =>
     syncRuntime.updatePendingMessage(chatId, clientMessageId, text),
+});
+
+export const adminService = new AdminService({
+  getStorage: () => syncRuntime.getAccountStorage(),
+  getSelfUserid: () => {
+    const state = session.getState();
+    return state.status === "signed_in" ? state.account.userid : null;
+  },
+  chatWriter,
+});
+
+export const profileService = new ProfileService({
+  getStorage: () => syncRuntime.getAccountStorage(),
+  getSelfUserid: () => {
+    const state = session.getState();
+    return state.status === "signed_in" ? state.account.userid : null;
+  },
+  chatWriter,
+  fetchPhoto: (photoId) => syncRuntime.getPhoto(photoId),
+  now: Date.now,
 });

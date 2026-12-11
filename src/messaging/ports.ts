@@ -8,11 +8,18 @@ import type {
 
 export type ProfileInput = Omit<ProfileRow, "fetchedAt" | "missingSince">;
 
+export type BinaryResultLike = {
+  blob: Blob;
+  contentType: string | null;
+  contentDisposition: string | null;
+};
+
 export interface SyncApi {
   getChats(): Promise<ChatSnapshot[]>;
   getProfiles(): Promise<ProfileInput[]>;
   getMessages(chatId: number, fromId: number): Promise<RawMessageInput[]>;
-  postMessage(chatId: number, text: string, important: boolean, attachments?: OutgoingAttachments): Promise<void>;
+  postMessage(chatId: number, text: string, important: boolean, attachments?: OutgoingAttachments | string): Promise<void>;
+  getPhoto(photoId: string): Promise<BinaryResultLike>;
 }
 
 export type SyncConfig = {
@@ -40,6 +47,10 @@ export type SyncDeps = {
   isNetworkError: (error: unknown) => boolean;
   onInvalidToken?: () => void;
   config?: Partial<SyncConfig>;
+  /** Existing chat actions API for system-chat join/create/delete reconciliation. */
+  chatActions?: ChatActionsApi;
+  /** Enqueues the joined event through the account outbox. */
+  enqueueJoined?: (chatId: number) => Promise<void>;
 };
 
 export type PollResult =

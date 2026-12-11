@@ -27,3 +27,16 @@ export const CHAT_SETTINGS = {
 
 export type AccountSettingKey = keyof typeof ACCOUNT_SETTINGS;
 export type ChatSettingKey = keyof typeof CHAT_SETTINGS;
+
+export type SystemSettingRegistryEntry = {
+  validate: (value: unknown) => boolean;
+};
+
+/** Shared settings registered by app code. Empty until a setting is added with validation. */
+export const SYSTEM_SETTINGS: Readonly<Record<string, SystemSettingRegistryEntry>> = {};
+
+export type SystemSettingKey = keyof typeof SYSTEM_SETTINGS | (string & {});
+
+export function validateSystemSetting(key: string, value: unknown): boolean {
+  return SYSTEM_SETTINGS[key]?.validate(value) ?? false;
+}
