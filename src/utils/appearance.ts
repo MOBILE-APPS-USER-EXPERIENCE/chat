@@ -173,8 +173,57 @@ function luminance(color: string) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-export function contrastTextColor(background: string) {
+export function contrastTextColor(background: string): "#000000" | "#ffffff" {
   return luminance(background) > 0.179 ? "#000000" : "#ffffff";
+}
+
+const RAINBOW_CHROMA = 0.16;
+const RAINBOW_LIGHTNESS = { light: 0.42, dark: 0.9 } as const;
+
+function oklchLinearRgb(lightness: number, chroma: number, hue: number) {
+  const radians = (hue * Math.PI) / 180;
+  const a = chroma * Math.cos(radians);
+  const b = chroma * Math.sin(radians);
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+}
+
+function oklchToHex(lightness: number, hue: number): `#${string}` {
+  let minChroma = 0;
+  let maxChroma = RAINBOW_CHROMA;
+  // Preserve OKLCH lightness and hue while reducing chroma to fit the sRGB gamut.
+  for (let iteration = 0; iteration < 16; iteration += 1) {
+    const chroma = (minChroma + maxChroma) / 2;
+    const channels = oklchLinearRgb(lightness, chroma, hue);
+    if (channels.every((channel) => channel >= 0 && channel <= 1)) {
+      minChroma = chroma;
+    } else {
+      maxChroma = chroma;
+    }
+  }
+
+  const channels = oklchLinearRgb(lightness, minChroma, hue);
+  return `#${channels.map((channel) => {
+    const srgb = channel <= 0.0031308
+      ? channel * 12.92
+      : 1.055 * channel ** (1 / 2.4) - 0.055;
+    return Math.round(srgb * 255).toString(16).padStart(2, "0");
+  }).join("")}`;
+}
+
+export function rainbowIdentityColor(identity: string, mode: "light" | "dark") {
+  let hash = 2166136261;
+  for (let index = 0; index < identity.length; index += 1) {
+    hash = Math.imul(hash ^ identity.charCodeAt(index), 16777619);
+  }
+  const hue = (hash >>> 0) % 360;
+  return oklchToHex(RAINBOW_LIGHTNESS[mode], hue);
 }
 
 export function appearanceColors(appearance: Appearance, mode: "light" | "dark") {

@@ -1,11 +1,12 @@
+import { FontSize, Spacing } from "@/config/layout";
+import { useAppearance } from "@/hooks/use-appearance";
+import { useAvatarImageId, useSharedImage } from "@/hooks/use-shared-images";
+import { rainbowIdentityColor } from "@/utils/appearance";
 import {
   Image,
   type ImageSourcePropType,
   type ImageStyle,
 } from "react-native";
-import { FontSize, Spacing } from "@/config/layout";
-import { useAppearance } from "@/hooks/use-appearance";
-import { useAvatarImageId, useSharedImage } from "@/hooks/use-shared-images";
 import { GetProps, Text, View } from "tamagui";
 
 const avatarImageStyle: ImageStyle = { width: Spacing.seven, height: Spacing.seven };
@@ -19,21 +20,22 @@ export type AvatarProps = Readonly<
   }>;
 
 export default function Avatar({ label, placeholder, image, userHash, ...viewProps }: AvatarProps) {
-  const { settings, font } = useAppearance();
+  const { settings, font, mode } = useAppearance();
   const imageId = useAvatarImageId(userHash);
   const profilePicture = useSharedImage(imageId);
   const source = image ?? profilePicture;
+  const identity = userHash || placeholder;
+  const avatarColor = rainbowIdentityColor(identity, mode);
+  const avatarBackground = rainbowIdentityColor(identity, mode === "light" ? "dark" : "light");
   return (
     <View
-      minW={Spacing.seven}
+      w={Spacing.seven}
       h={Spacing.seven}
       items="center"
       justify="center"
       rounded={settings.surfaces.avatarRadius}
       overflow={source ? "hidden" : undefined}
-      borderWidth={1}
-      borderColor="backgroundElement"
-      backgroundColor="backgroundSelected"
+      backgroundColor={avatarBackground}
       {...viewProps}
       aria-label={label}
     >
@@ -44,7 +46,13 @@ export default function Avatar({ label, placeholder, image, userHash, ...viewPro
           resizeMode="cover"
         />
       ) : (
-        <Text fontWeight="600" color="text" fontSize={font(FontSize.larger)}>{placeholder}</Text>
+        <Text
+          fontWeight="600"
+          color={avatarColor}
+          fontSize={font(FontSize.larger)}
+        >
+          {placeholder}
+        </Text>
       )}
     </View>
   );

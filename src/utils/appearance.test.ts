@@ -1,5 +1,6 @@
 import {
-  appearanceColors, brandColors, buttonGeometry, DEFAULT_APPEARANCE, readAppearanceCode, readHex, readRadius,
+  appearanceColors, brandColors, buttonGeometry, DEFAULT_APPEARANCE, rainbowIdentityColor, readAppearanceCode, readHex,
+  readRadius,
 } from "./appearance";
 
 describe("appearance codes", () => {
@@ -58,5 +59,16 @@ describe("appearance codes", () => {
   it("preserves the Campus palette for both modes", () => {
     expect(appearanceColors(DEFAULT_APPEARANCE, "light")).toEqual(brandColors.light);
     expect(appearanceColors(DEFAULT_APPEARANCE, "dark")).toEqual(brandColors.dark);
+  });
+
+  it("assigns stable rainbow colors to identities in both modes", () => {
+    const lightColor = rainbowIdentityColor("alice-hash", "light");
+    const darkColor = rainbowIdentityColor("alice-hash", "dark");
+
+    expect(rainbowIdentityColor("alice-hash", "light")).toBe(lightColor);
+    expect(lightColor).toMatch(/^#[0-9a-f]{6}$/);
+    expect(darkColor).toMatch(/^#[0-9a-f]{6}$/);
+    expect(lightColor).not.toBe(darkColor);
+    expect(rainbowIdentityColor("bob-hash", "light")).not.toBe(lightColor);
   });
 });
