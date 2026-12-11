@@ -12,6 +12,7 @@ import { useAdminState } from "@/hooks/use-admin";
 import { useAppearance } from "@/hooks/use-appearance";
 import { adminService } from "@/messaging/runtime";
 import {
+  APPEARANCE_COLOR_LABELS,
   APPEARANCE_PRESETS,
   BUTTON_SHAPES,
   BUTTON_STYLES,
@@ -22,9 +23,12 @@ import {
   readHex,
   readRadius,
   SURFACE_LABELS,
+  appearanceColors,
   toSharedAppearance,
   type Appearance,
+  type AppearanceColorKey,
   type ButtonCorners,
+  type PaletteMode,
   type SurfaceCorners,
 } from "@/utils/appearance";
 import { router } from "expo-router";
@@ -32,6 +36,7 @@ import { router } from "expo-router";
 const presets = Object.keys(APPEARANCE_PRESETS) as (keyof typeof APPEARANCE_PRESETS)[];
 const corners = Object.keys(CORNER_LABELS) as (keyof ButtonCorners)[];
 const surfaces = Object.keys(SURFACE_LABELS) as (keyof SurfaceCorners)[];
+const colorKeys = Object.keys(APPEARANCE_COLOR_LABELS) as AppearanceColorKey[];
 
 const steps = [
   { title: "Farben", description: "Wähle eine Farbpalette oder stimme Akzent- und Nachrichtenfarben individuell ab.", Icon: Compass },
@@ -47,6 +52,10 @@ export default function AppearanceScreen() {
   } = useAppearance();
   const [accentDraft, setAccentDraft] = useState<string>();
   const [tintDraft, setTintDraft] = useState<string>();
+  const [colorDrafts, setColorDrafts] = useState<
+    Record<PaletteMode, Partial<Record<AppearanceColorKey, string>>>
+  >({ light: {}, dark: {} });
+  const [paletteMode, setPaletteMode] = useState<PaletteMode>("light");
   const [importCode, setImportCode] = useState("");
   const [importFeedback, setImportFeedback] = useState<"invalid" | "applied">();
   const [publishError, setPublishError] = useState<string>();
@@ -80,8 +89,15 @@ export default function AppearanceScreen() {
   function selectPreset(preset: keyof typeof APPEARANCE_PRESETS | "custom") {
     setAccentDraft(undefined);
     setTintDraft(undefined);
+    setColorDrafts({ light: {}, dark: {} });
     const colors = preset === "custom" ? settings : APPEARANCE_PRESETS[preset];
-    updateSharedAppearance({ ...settings, preset, accent: colors.accent, tint: colors.tint });
+    updateSharedAppearance({
+      ...settings,
+      preset,
+      accent: colors.accent,
+      tint: colors.tint,
+      colorOverrides: preset === "custom" ? settings.colorOverrides : { light: {}, dark: {} },
+    });
   }
 
   function updateColor(field: "accent" | "tint", draft: string) {
@@ -93,6 +109,24 @@ export default function AppearanceScreen() {
     if (color) updateSharedAppearance({ ...settings, [field]: color });
   }
 
+  function updatePaletteColor(key: AppearanceColorKey, draft: string) {
+    setPublishError(undefined);
+    setPublishFeedback(undefined);
+    setColorDrafts((current) => ({
+      ...current,
+      [paletteMode]: { ...current[paletteMode], [key]: draft },
+    }));
+    const color = readHex(draft);
+    if (!color) return;
+    updateSharedAppearance({
+      ...settings,
+      colorOverrides: {
+        ...settings.colorOverrides,
+        [paletteMode]: { ...settings.colorOverrides[paletteMode], [key]: color },
+      },
+    });
+  }
+
   function importAppearance() {
     const imported = readSharedAppearanceCode(importCode);
     if (!imported) {
@@ -101,6 +135,7 @@ export default function AppearanceScreen() {
     }
     setAccentDraft(undefined);
     setTintDraft(undefined);
+    setColorDrafts({ light: {}, dark: {} });
     updateSharedAppearance({ ...settings, ...imported });
     setImportCode("");
     setImportFeedback("applied");
@@ -201,6 +236,32 @@ export default function AppearanceScreen() {
                           fontSize={detailSize} onChange={(value) => updateColor("accent", value)} />
                         <ColorField label="Farbe der Nachrichtenblasen" value={tintDraft ?? settings.tint}
                           fontSize={detailSize} onChange={(value) => updateColor("tint", value)} />
+                        <YStack gap={Spacing.two}>
+                          <Text color="text" fontSize={detailSize} fontWeight="600">Weitere Farben</Text>
+                          <Text color="textSecondary" fontSize={detailSize}>
+                            Passe die Farbwerte getrennt für helle und dunkle Darstellung an.
+                          </Text>
+                          <XStack flexWrap="wrap" gap={Spacing.two}>
+                            {(["light", "dark"] as const).map((mode) => (
+                              <Button key={mode} aria-pressed={paletteMode === mode}
+                                fontSize={detailSize}
+                                backgroundColor={paletteMode === mode ? "accent" : "backgroundElement"}
+                                color={paletteMode === mode ? "accentContrast" : "text"}
+                                onPress={() => setPaletteMode(mode)}>
+                                {mode === "light" ? "Hell" : "Dunkel"}
+                              </Button>
+                            ))}
+                          </XStack>
+                          {colorKeys.map((key) => (
+                            <ColorField key={key} label={APPEARANCE_COLOR_LABELS[key]}
+                              value={colorDrafts[paletteMode][key] ?? appearanceColors(settings, paletteMode)[key]}
+                              fontSize={detailSize}
+                              onChange={(value) => updatePaletteColor(key, value)} />
+                          ))}
+                          <Text color="textSecondary" fontSize={detailSize}>
+                            Die Kontrastfarbe von Akzentflächen wird automatisch berechnet.
+                          </Text>
+                        </YStack>
                       </YStack>
                     )}
                   </YStack>

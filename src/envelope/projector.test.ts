@@ -517,7 +517,13 @@ describe("projectChat system events (ADR-013/014)", () => {
   });
 
   test("admin appearance settings are validated and projected", () => {
-    const appearance = toSharedAppearance(DEFAULT_APPEARANCE);
+    const appearance = {
+      ...toSharedAppearance(DEFAULT_APPEARANCE),
+      colorOverrides: {
+        light: { text: "#112233" },
+        dark: { background: "#001122" },
+      },
+    };
     const result = projectChat(withSystemPurpose([
       row(1, owner, wire(1, "registry.set", { key: "appearance", value: appearance })),
       row(2, owner, wire(2, "registry.set", {

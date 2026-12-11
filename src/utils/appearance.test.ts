@@ -32,7 +32,7 @@ describe("appearance codes", () => {
     expect(readAppearanceCode("not JSON")).toBeUndefined();
     expect(readAppearanceCode(JSON.stringify({ ...DEFAULT_APPEARANCE, mode: "auto" }))).toBeUndefined();
     expect(readAppearanceCode(JSON.stringify({ ...DEFAULT_APPEARANCE, textScale: 1.2 }))).toBeUndefined();
-    expect(readAppearanceCode(JSON.stringify({ ...DEFAULT_APPEARANCE, version: 3 }))).toBeUndefined();
+    expect(readAppearanceCode(JSON.stringify({ ...DEFAULT_APPEARANCE, version: 4 }))).toBeUndefined();
     expect(readAppearanceCode(JSON.stringify({ ...DEFAULT_APPEARANCE, buttonWidth: "unknown" }))).toBeUndefined();
     expect(readAppearanceCode(JSON.stringify({
       ...DEFAULT_APPEARANCE, buttonCorners: { ...DEFAULT_APPEARANCE.buttonCorners, topLeft: -1 },
@@ -40,6 +40,19 @@ describe("appearance codes", () => {
     expect(readRadius("80")).toBe(80);
     expect(readRadius("81")).toBeUndefined();
     expect(readRadius("")).toBeUndefined();
+  });
+
+  it("loads version 2 themes with default per-mode color overrides", () => {
+    const versionTwo = {
+      ...DEFAULT_APPEARANCE,
+      version: 2,
+      colorOverrides: undefined,
+    };
+    expect(readAppearanceCode(JSON.stringify(versionTwo))).toEqual(DEFAULT_APPEARANCE);
+    expect(readSharedAppearance(versionTwo)).toMatchObject({
+      version: 3,
+      colorOverrides: { light: {}, dark: {} },
+    });
   });
 
   it("loads version 1 themes with the default control shapes", () => {
@@ -74,6 +87,10 @@ describe("appearance codes", () => {
       .toBeUndefined();
     expect(readSharedAppearanceCode("not JSON")).toBeUndefined();
     expect(readSharedAppearanceCode("x".repeat(1025))).toBeUndefined();
+    expect(readAppearanceCode(JSON.stringify({
+      ...DEFAULT_APPEARANCE,
+      colorOverrides: { light: { text: "#fff" }, dark: {} },
+    }))).toBeUndefined();
   });
 
   it("maps presets and individual corners to theme values", () => {
@@ -87,6 +104,31 @@ describe("appearance codes", () => {
   it("preserves the Campus palette for both modes", () => {
     expect(appearanceColors(DEFAULT_APPEARANCE, "light")).toEqual(brandColors.light);
     expect(appearanceColors(DEFAULT_APPEARANCE, "dark")).toEqual(brandColors.dark);
+  });
+
+  it("applies independent light and dark color overrides while deriving accent contrast", () => {
+    const appearance = {
+      ...DEFAULT_APPEARANCE,
+      preset: "custom" as const,
+      accent: "#ffff00",
+      colorOverrides: {
+        light: { text: "#112233", background: "#ffffff", error: "#ff0000" },
+        dark: { text: "#ddeeff", background: "#001122", error: "#ffaaaa" },
+      },
+    };
+
+    expect(appearanceColors(appearance, "light")).toMatchObject({
+      text: "#112233",
+      background: "#ffffff",
+      error: "#ff0000",
+      accentContrast: "#000000",
+    });
+    expect(appearanceColors(appearance, "dark")).toMatchObject({
+      text: "#ddeeff",
+      background: "#001122",
+      error: "#ffaaaa",
+      accentContrast: "#000000",
+    });
   });
 
   it("assigns stable rainbow colors to identities in both modes", () => {
