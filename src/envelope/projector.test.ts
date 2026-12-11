@@ -4,8 +4,6 @@ import { encodeEvent } from "./codec";
 import { buildChatName } from "./header";
 import { projectChat } from "./projector";
 import type { ChatHeader, EnvelopeEvent, ProjectChatInput, ProjectionRow } from "./types";
-import { SYSTEM_SETTINGS } from "../storage/settingsRegistry";
-import { DEFAULT_APPEARANCE, toSharedAppearance } from "../utils/appearance";
 
 const owner = "owner";
 const member = "member";
@@ -492,8 +490,7 @@ describe("projectChat system events (ADR-013/014)", () => {
     return input(rows, {
       chat: { ...input(rows).chat, name: systemHeaderName(purpose) },
       registeredSettings: {
-        support_url: () => true,
-        appearance: SYSTEM_SETTINGS.appearance.validate,
+        support_url: (value) => typeof value === "string",
       },
     });
   }
@@ -516,23 +513,13 @@ describe("projectChat system events (ADR-013/014)", () => {
     expect(result.counters.rejected).toBe(3);
   });
 
-  test("admin appearance settings are validated and projected", () => {
-    const appearance = {
-      ...toSharedAppearance(DEFAULT_APPEARANCE),
-      colorOverrides: {
-        light: { text: "#112233" },
-        dark: { background: "#001122" },
-      },
-    };
+  test("admin registered settings are validated and projected", () => {
     const result = projectChat(withSystemPurpose([
-      row(1, owner, wire(1, "registry.set", { key: "appearance", value: appearance })),
-      row(2, owner, wire(2, "registry.set", {
-        key: "appearance",
-        value: { ...appearance, buttonWidth: "unknown" },
-      })),
+      row(1, owner, wire(1, "registry.set", { key: "support_url", value: "https://example.test" })),
+      row(2, owner, wire(2, "registry.set", { key: "support_url", value: 42 })),
     ], "admin"));
 
-    expect(result.settings).toEqual({ appearance });
+    expect(result.settings).toEqual({ support_url: "https://example.test" });
     expect(result.counters.rejected).toBe(1);
   });
 
