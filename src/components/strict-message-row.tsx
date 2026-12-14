@@ -204,12 +204,12 @@ const StrictMessageRow = memo(function StrictMessageRow({
   // Only a queued message becomes a bubble; a queued reaction, tag, edit or delete is already
   // part of the overlay and is reported by the banner instead.
   const outbox = pending?.eventType === "message" ? pending : undefined;
-  const photo = item.deleted === true ? undefined : item.attachments?.find(
-    (attachment) => attachment.kind === "photo" && !!attachment.serverId,
+  const downloadable = item.deleted === true ? undefined : item.attachments?.filter(
+    (attachment) => !!attachment.serverId,
   );
   const reply = useCallback(() => onReply(item), [item, onReply]);
   const openMenu = useCallback(() => onOpenMenu(item), [item, onOpenMenu]);
-  const gesture = useMessageSwipe(readOnly ? noop : reply, readOnly && !photo ? noop : openMenu);
+  const gesture = useMessageSwipe(readOnly ? noop : reply, readOnly && !downloadable?.length ? noop : openMenu);
   const editTags = useCallback(() => onEditTags(target, tags), [onEditTags, target, tags]);
   const edit = useCallback(() => onEdit(item), [item, onEdit]);
   const remove = useCallback(() => onDelete(item), [item, onDelete]);
@@ -322,10 +322,10 @@ const StrictMessageRow = memo(function StrictMessageRow({
             <QuestionVoteButton votes={question.votes} active={question.votedBySelf}
               onPress={question.isOwn || readOnly || !onToggleVote ? undefined : () => onToggleVote(question)} />
           )}
-          {(!readOnly || photo) && (
+          {(!readOnly || !!downloadable?.length) && (
             <MessageOptionsButton
               messageId={item.serverId}
-              photo={photo}
+              attachments={downloadable}
               readOnly={readOnly}
               onEditTags={editTags}
               reactions={reactions.map(({ emoji }) => emoji)}

@@ -11,7 +11,9 @@ import ConfirmDialog from "@/components/confirm-dialog";
 import EditMessageBanner from "@/components/edit-message-banner";
 import Header from "@/components/header";
 import { SaveMessageAttachment } from "@/components/message-attachment";
-import { Plus, SendHorizontal, UserPlus } from "@/components/icons";
+import { Mic, Plus, SendHorizontal, Square, UserPlus } from "@/components/icons";
+import LocationPicker from "@/components/location-picker";
+import LocationPreview from "@/components/location-preview";
 import MessageReactionPicker from "@/components/message-reaction-picker";
 import { ChatSearchNavigation, MessageSearchInput } from "@/components/message-search";
 import { MessageTagEditor, MessageTagFilter } from "@/components/message-tag-controls";
@@ -30,6 +32,7 @@ import { useMessageEdit } from "@/hooks/use-message-edit";
 import { useMessageSearch } from "@/hooks/use-message-search";
 import { useNow } from "@/hooks/use-now";
 import { useOutbox } from "@/hooks/use-outbox";
+import { useVoiceDraft } from "@/hooks/use-voice-draft";
 import { useProfileAvatarImages } from "@/hooks/use-profile-avatar-images";
 import { useProfileImages } from "@/hooks/use-profile-images";
 import { useGroupChatImage } from "@/hooks/use-group-chat-image";
@@ -49,6 +52,9 @@ import {
   type MessageSelection,
 } from "@/utils/format-message-selection";
 import { canForwardText } from "@/utils/forward-text";
+import { getMessageCoordinates } from "@/utils/message-location";
+import { LOCATION_LINK_LABEL, locationLink, type MapCoordinates } from "@/utils/location-link";
+import { voiceFormat } from "@/utils/message-voice-format";
 import {
   canDeleteStrictItem,
   canEditStrictItem,
@@ -180,8 +186,10 @@ function ChatContent({
   } = useChatDraft(chatId);
   const [sending, setSending] = useState(false);
   const [attachments, setAttachments] = useState<DraftAttachments>({});
+  const [location, setLocation] = useState<MapCoordinates>();
+  const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
-  const [pickingAttachment, setPickingAttachment] = useState<AttachmentKind>();
+  const [pickingAttachment, setPickingAttachment] = useState<AttachmentKind | "location">();
   const sendLock = useRef(false);
   const inputRef = useRef<TamaguiElement>(null);
   const [selection, setSelection] = useState<MessageSelection>();
@@ -515,12 +523,16 @@ function ChatContent({
   }, [failedEvents, discard]);
 
   const editing = editTarget !== null;
-  const menuPhoto = menu?.deleted === true ? undefined : menu?.attachments?.find(
-    (attachment) => attachment.kind === "photo" && !!attachment.serverId,
+  const voice = useVoiceDraft(!isReadOnly && !editing, (file) => {
+    setAttachments((current) => ({ ...current, file }));
+  }, setError);
+  const preparingAttachment = !!pickingAttachment || voice.status !== "idle";
+  const menuAttachments = menu?.deleted === true ? undefined : menu?.attachments?.filter(
+    (attachment) => !!attachment.serverId,
   );
   const canSaveEdit = editTarget !== null && isEditChange(editTarget.text, text) && !editSaving;
-  const canSend = !isReadOnly && !editing && !sending && !pickingAttachment &&
-    (text.trim().length > 0 || !!attachments.photo || !!attachments.file);
+  const canSend = !isReadOnly && !editing && !sending && !preparingAttachment &&
+    (text.trim().length > 0 || !!attachments.photo || !!attachments.file || !!location);
   const selectedText = selection ? text.slice(selection.start, selection.end).trim() : "";
   const displayName =
     chat === null
@@ -530,12 +542,16 @@ function ChatContent({
         : (timeline.projection?.displayName ??
           chatDisplayName({ chat, members, profiles, selfUserid: currentUserId }));
 
-  async function handlePickAttachment(kind: AttachmentKind) {
-    if (pickingAttachment || sending || editing) return;
+  async function handlePickAttachment(kind: AttachmentKind | "location") {
+    if (preparingAttachment || sending || editing || isReadOnly) return;
     setAttachmentsOpen(false);
     setPickingAttachment(kind);
     setError(undefined);
     try {
+      if (kind === "location") {
+        setLocation(await getMessageCoordinates());
+        return;
+      }
       const selection = await (kind === "photo" ? pickMessagePhoto() : pickMessageFile());
       if (selection) setAttachments((current) => ({ ...current, [kind]: selection }));
     } catch (issue) {
@@ -554,11 +570,12 @@ function ChatContent({
     try {
       await chatWriter.sendMessage(
         chatId,
-        text,
+        [text.trim(), location && `[${LOCATION_LINK_LABEL}](${locationLink(location)})`].filter(Boolean).join("\n\n"),
         quote === null ? undefined : { target: quote.target, quote: quote.text },
         attachments,
       );
       setAttachments({});
+      setLocation(undefined);
       setSelectedTag(null);
       setTargetId(null);
       await clearDraft();
@@ -890,8 +907,25 @@ function ChatContent({
                 <YStack gap={Spacing.one}>
                   {pickingAttachment && (
                     <Text role="status" color="textSecondary">
-                      {pickingAttachment === "photo" ? "Bild wird vorbereitet …" : "Datei wird gelesen …"}
+                      {pickingAttachment === "location" ? "Standort wird ermittelt …" :
+                        pickingAttachment === "photo" ? "Bild wird vorbereitet …" : "Datei wird gelesen …"}
                     </Text>
+                  )}
+                  {voice.status === "starting" && <Text role="status" color="textSecondary">Mikrofon wird geöffnet …</Text>}
+                  {voice.status === "finishing" && <Text role="status" color="textSecondary">Aufnahme wird verarbeitet …</Text>}
+                  {voice.status === "recording" && (
+                    <XStack items="center" gap={Spacing.two} flexWrap="wrap">
+                      <YStack w={8} h={8} rounded={4} backgroundColor="error" aria-hidden />
+                      <Text role="status" color="text">Aufnahme läuft · max. 60 Sekunden</Text>
+                      <Button size="sm" variant="quiet" onPress={() => void voice.finish(true)}>Verwerfen</Button>
+                    </XStack>
+                  )}
+                  {location && (
+                    <XStack items="flex-start" gap={Spacing.two} px={Spacing.two}>
+                      <YStack flex={1} minW={0}><LocationPreview coordinates={location} /></YStack>
+                      <Button size="sm" variant="quiet" disabled={sending} aria-label="Standort entfernen"
+                        onPress={() => setLocation(undefined)}>×</Button>
+                    </XStack>
                   )}
                   {(["photo", "file"] as const).map((kind) => {
                     const attachment = attachments[kind];
@@ -901,7 +935,9 @@ function ChatContent({
                         {kind === "photo"
                           ? <Image accessibilityLabel="Bildvorschau" source={{ uri: attachment.uri }}
                               style={draftPhotoPreviewStyle} resizeMode="contain" />
-                          : <Text color="text" flex={1} numberOfLines={1}>{attachment.name}</Text>}
+                          : <Text color="text" flex={1} numberOfLines={1}>
+                            {voiceFormat(attachment.name) ? "Sprachnachricht" : attachment.name}
+                          </Text>}
                         <Button size="sm" variant="quiet" disabled={sending}
                           aria-label={kind === "photo" ? "Bild entfernen" : `${attachment.name} entfernen`}
                           onPress={() => setAttachments((current) => ({ ...current, [kind]: undefined }))}>×</Button>
@@ -917,7 +953,7 @@ function ChatContent({
                   <Popover.Trigger asChild>
                   <Button circular size="lg" mb={2} borderWidth={1} borderColor="backgroundSelected"
                     backgroundColor={attachmentsOpen ? "backgroundSelected" : "backgroundElement"} aria-label="Anhang hinzufügen"
-                    aria-expanded={attachmentsOpen} disabled={!!pickingAttachment || sending}
+                    aria-expanded={attachmentsOpen} disabled={preparingAttachment || sending}
                     onMouseDown={(event) => {
                       const input = inputRef.current;
                       if (input && "matches" in input && input.matches(":focus")) event.preventDefault();
@@ -925,13 +961,18 @@ function ChatContent({
                     <Plus color="text" aria-hidden />
                   </Button>
                   </Popover.Trigger>
-                  <Popover.Content aria-label="Anhang auswählen" flexDirection="row" gap={Spacing.one}
+                  <Popover.Content aria-label="Anhang auswählen" gap={Spacing.one}
                     p={Spacing.one} rounded={Spacing.two} backgroundColor="backgroundElement"
                     borderWidth={1} borderColor="backgroundSelected">
                     <Button size="sm" variant="quiet" aria-label="Bild anhängen"
                       onPress={() => void handlePickAttachment("photo")}>Bild</Button>
                     <Button size="sm" variant="quiet" aria-label="Datei anhängen"
+                      disabled={!!attachments.file && !!voiceFormat(attachments.file.name)}
                       onPress={() => void handlePickAttachment("file")}>Datei</Button>
+                    <Button size="sm" variant="quiet" onPress={() => {
+                      setAttachmentsOpen(false);
+                      setLocationPickerOpen(true);
+                    }}>Standort</Button>
                   </Popover.Content>
                   </Popover>
                 )}
@@ -999,6 +1040,22 @@ function ChatContent({
                 >
                   {sending || editSaving ? <Spinner color="text" /> : <SendHorizontal color="text" />}
                 </Button>
+                {!editing && (
+                  <Button circular size="lg" mb={2}
+                    backgroundColor={voice.status === "recording" ? "error" : "accent"}
+                    aria-label={voice.status === "recording" ? "Aufnahme beenden und übernehmen" : "Sprachnachricht aufnehmen"}
+                    disabled={isReadOnly || sending || !!attachments.file ||
+                      (preparingAttachment && voice.status !== "recording")}
+                    onPress={() => {
+                      setAttachmentsOpen(false);
+                      if (voice.status === "recording") void voice.finish(false);
+                      else void voice.start();
+                    }}>
+                    {voice.status === "recording" ? <Square color="errorText" aria-hidden /> :
+                      voice.status === "starting" || voice.status === "finishing"
+                        ? <Spinner color="accentContrast" /> : <Mic color="accentContrast" aria-hidden />}
+                  </Button>
+                )}
               </XStack>
 
               {!!selectedText && (
@@ -1042,16 +1099,29 @@ function ChatContent({
           </KeyboardAvoidingView>
         )
       )}
+      {locationPickerOpen && !isReadOnly && !editing && (
+        <LocationPicker
+          onCancel={() => setLocationPickerOpen(false)}
+          onUseCurrent={() => {
+            setLocationPickerOpen(false);
+            void handlePickAttachment("location");
+          }}
+          onPick={(coordinates) => {
+            setLocation(coordinates);
+            setLocationPickerOpen(false);
+          }}
+        />
+      )}
       <ConfirmDialog
-        visible={menu !== null && isReadOnly && menuPhoto !== undefined}
+        visible={menu !== null && isReadOnly && !!menuAttachments?.length}
         title="Nachrichtenoptionen"
-        message="Bildanhang"
+        message="Anhänge"
         confirmLabel="Schließen"
         destructive={false}
         onConfirm={() => setMenu(null)}
         onCancel={() => setMenu(null)}
       >
-        {menuPhoto && <SaveMessageAttachment attachment={menuPhoto} />}
+        {menuAttachments?.map((attachment) => <SaveMessageAttachment key={attachment.kind} attachment={attachment} />)}
       </ConfirmDialog>
       <ConfirmDialog
         visible={menu !== null && !isReadOnly}
@@ -1073,7 +1143,7 @@ function ChatContent({
         }}
         onCancel={() => setMenu(null)}
       >
-        {menuPhoto && <SaveMessageAttachment attachment={menuPhoto} />}
+        {menuAttachments?.map((attachment) => <SaveMessageAttachment key={attachment.kind} attachment={attachment} />)}
         <MessageReactionPicker
           selected={menuReactions}
           onSelect={(emoji) => {

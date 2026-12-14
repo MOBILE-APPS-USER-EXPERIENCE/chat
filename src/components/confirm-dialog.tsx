@@ -12,6 +12,7 @@ function ConfirmDialog({
     title,
     message,
     confirmLabel = 'Löschen',
+    confirmDisabled = false,
     cancelLabel = 'Abbrechen',
     destructive = true,
     onConfirm,
@@ -22,6 +23,7 @@ function ConfirmDialog({
     title: string;
     message: string;
     confirmLabel?: string;
+    confirmDisabled?: boolean;
     cancelLabel?: string;
     destructive?: boolean;
     onConfirm: () => void;
@@ -51,6 +53,7 @@ function ConfirmDialog({
                         title={title}
                         message={message}
                         confirmLabel={confirmLabel}
+                        confirmDisabled={confirmDisabled}
                         cancelLabel={cancelLabel}
                         destructive={destructive}
                         onConfirm={onConfirm}
@@ -77,6 +80,7 @@ function DialogContent({
     title,
     message,
     confirmLabel,
+    confirmDisabled,
     cancelLabel,
     destructive,
     onConfirm,
@@ -86,6 +90,7 @@ function DialogContent({
     title: string;
     message: string;
     confirmLabel: string;
+    confirmDisabled: boolean;
     cancelLabel: string;
     destructive: boolean;
     onConfirm: () => void;
@@ -111,6 +116,7 @@ function DialogContent({
                 {destructive ? (
                     <Dialog.Close asChild displayWhenAdapted aria-label={confirmLabel}>
                         <Button
+                            disabled={confirmDisabled}
                             backgroundColor="error"
                             color="errorText"
                             onPress={() => {
@@ -122,7 +128,7 @@ function DialogContent({
                     </Dialog.Close>
                 ) : (
                     <Dialog.Close asChild displayWhenAdapted aria-label={confirmLabel}>
-                        <Button onPress={onConfirm}>{confirmLabel}</Button>
+                        <Button disabled={confirmDisabled} onPress={onConfirm}>{confirmLabel}</Button>
                     </Dialog.Close>
                 )}
             </XStack>

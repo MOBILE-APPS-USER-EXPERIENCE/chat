@@ -36,8 +36,22 @@
         "expo-image-picker",
         {
           "photosPermission": "Chat verwendet deine Galerie, damit du Profilbilder im Theming-Baukasten bereitstellen kannst.",
-          "cameraPermission": false,
-          "microphonePermission": false
+          "cameraPermission": false
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Chat verwendet dein Mikrofon, wenn du eine Sprachnachricht aufnimmst.",
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Chat ermittelt deinen Standort, wenn du ihn in einer Nachricht teilen möchtest.",
+          "locationAlwaysPermission": false,
+          "locationAlwaysAndWhenInUsePermission": false
         }
       ]
     ],
