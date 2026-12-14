@@ -4,12 +4,15 @@ import { Text, YStack } from "tamagui";
 
 import { Button } from "@/components/controls";
 import MessageVoicePlayer from "@/components/message-voice-player";
+import PermissionDialog from "@/components/permission-dialog";
 import { Spacing } from "@/config/layout";
 import { safeAttachmentName, type MessageAttachment as Attachment } from "@/envelope";
+import { usePermissionGate } from "@/hooks/use-app-permissions";
 import { useSharedPhoto } from "@/hooks/use-shared-images";
 import { AccessDeniedError } from "@/messaging/errors";
 import { downloadMessageAttachment } from "@/messaging/runtime";
 import { session, useSession } from "@/session";
+import { deniedMessage } from "@/utils/app-permissions";
 import { ACCESS_DENIED_MESSAGE, describeAuthError } from "@/utils/auth-error";
 import { saveMessageFile } from "@/utils/message-file";
 import { voiceFormat } from "@/utils/message-voice-format";
@@ -66,9 +69,15 @@ export function SaveMessageAttachment({ attachment }: Readonly<{ attachment: Att
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string>();
+  const permissionGate = usePermissionGate();
 
   async function download() {
     if (!id || saving || active.status !== "signed_in") return;
+    // Saving to the device counts as "Dateien" (Profil → Berechtigungen).
+    setError(undefined);
+    const permission = await permissionGate.request("files");
+    if (permission === "denied") setError(deniedMessage("files"));
+    if (permission !== "allowed") return;
     const accountId = active.account.id;
     const isCurrent = () => {
       const current = session.getState();
@@ -99,6 +108,7 @@ export function SaveMessageAttachment({ attachment }: Readonly<{ attachment: Att
       )}
       {error && <Text role="alert" color="error">{error}</Text>}
       {saved && <Text role="status" color="textSecondary">Datei zum Speichern übergeben.</Text>}
+      <PermissionDialog {...permissionGate.dialog} />
     </YStack>
   );
 }

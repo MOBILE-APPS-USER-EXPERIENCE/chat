@@ -15,6 +15,8 @@ export const ACCOUNT_SETTINGS = {
   /** Chosen Studiengang + Modul per kind, `{ vorlesung?, labor? }` (ADR-011). */
   course_selection: { class: "B" },
   learning_status: { class: "B" },
+  /** In-app permissions, only `denied` / `always` per area (`src/utils/app-permissions.ts`). */
+  permissions: { class: "C" },
 } as const;
 
 export const CHAT_SETTINGS = {

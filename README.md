@@ -121,6 +121,14 @@ vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
   zu dem Chat, in dem er angelegt wurde. Es ist das Envelope-Event `reminder`
   ([ADR-015](docs/adr/adr-015_lab-reminders.md)): **keine Benachrichtigung** zur Uhrzeit (die API
   hat kein Push), und jedes Mitglied kann jeden Termin ändern.
+- Berechtigungen (Profil → Berechtigungen) für Galerie/Fotos, Standort, Mikrofon und Dateien:
+  „Nicht erlaubt“, „Nur einmal“, beim Standort zusätzlich „Während der Nutzung der App“, und
+  „Immer“. Ist nichts festgelegt, fragt die App vor dem Bild, der Datei, dem Standort, der
+  Sprachaufnahme oder dem Speichern eines Anhangs. „Nur einmal“ gilt für genau diese Aktion,
+  „Während der Nutzung“ bis zum nächsten App-Start, „Immer“ bis man es ändert. Gespeichert wird nur
+  „Nicht erlaubt“ und „Immer“ (Kontoeinstellung `permissions`, nur dieses Gerät, ADR-006 Klasse C).
+  Das ist eine App-Ebene vor der Berechtigung von Gerät bzw. Browser: Die fragen beim ersten Mal
+  zusätzlich, und dort abgelehnte Zugriffe ändert man in den Geräte- oder Browsereinstellungen.
 - Nachrichten weiterleiten (Menü → „Weiterleiten“): an einen oder mehrere eigene Chats,
   als neue Nachricht über die Outbox. Weitergeleitet wird der aktuelle Text; gelöschte
   Nachrichten nicht. Diese App zeigt „↪ Weitergeleitet von <Name>“ über einer etwas
