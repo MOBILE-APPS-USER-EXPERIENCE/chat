@@ -298,6 +298,10 @@ export default function ProfileScreen() {
             )}
           </YStack>
 
+          <Button fontSize={font(16)} onPress={() => router.push("/permissions")}>
+            Berechtigungen
+          </Button>
+
           {adminState.isAdmin && (
             <Button fontSize={font(16)} onPress={() => router.push("/admin")}>
               Administration

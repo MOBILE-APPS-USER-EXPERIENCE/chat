@@ -13,6 +13,7 @@ import Header from "@/components/header";
 import { SaveMessageAttachment } from "@/components/message-attachment";
 import { Mic, Plus, SendHorizontal, Square, UserPlus } from "@/components/icons";
 import LocationPicker from "@/components/location-picker";
+import PermissionDialog from "@/components/permission-dialog";
 import LocationPreview from "@/components/location-preview";
 import MessageReactionPicker from "@/components/message-reaction-picker";
 import { ChatSearchNavigation, MessageSearchInput } from "@/components/message-search";
@@ -33,6 +34,8 @@ import { useMessageSearch } from "@/hooks/use-message-search";
 import { useNow } from "@/hooks/use-now";
 import { useOutbox } from "@/hooks/use-outbox";
 import { useVoiceDraft } from "@/hooks/use-voice-draft";
+import { usePermissionGate } from "@/hooks/use-app-permissions";
+import { deniedMessage, type PermissionArea } from "@/utils/app-permissions";
 import { useProfileAvatarImages } from "@/hooks/use-profile-avatar-images";
 import { useProfileImages } from "@/hooks/use-profile-images";
 import { useGroupChatImage } from "@/hooks/use-group-chat-image";
@@ -527,6 +530,19 @@ function ChatContent({
     setAttachments((current) => ({ ...current, file }));
   }, setError);
   const preparingAttachment = !!pickingAttachment || voice.status !== "idle";
+  const permissionGate = usePermissionGate();
+
+  /** In-app permission first (Profil → Berechtigungen); false when refused or cancelled. */
+  async function allowed(area: PermissionArea): Promise<boolean> {
+    const result = await permissionGate.request(area);
+    if (result === "denied") setError(deniedMessage(area));
+    return result === "allowed";
+  }
+
+  async function startVoice() {
+    setError(undefined);
+    if (await allowed("microphone")) await voice.start();
+  }
   const menuAttachments = menu?.deleted === true ? undefined : menu?.attachments?.filter(
     (attachment) => !!attachment.serverId,
   );
@@ -545,8 +561,9 @@ function ChatContent({
   async function handlePickAttachment(kind: AttachmentKind | "location") {
     if (preparingAttachment || sending || editing || isReadOnly) return;
     setAttachmentsOpen(false);
-    setPickingAttachment(kind);
     setError(undefined);
+    if (!(await allowed(kind === "photo" ? "photos" : kind === "file" ? "files" : "location"))) return;
+    setPickingAttachment(kind);
     try {
       if (kind === "location") {
         setLocation(await getMessageCoordinates());
@@ -1049,7 +1066,7 @@ function ChatContent({
                     onPress={() => {
                       setAttachmentsOpen(false);
                       if (voice.status === "recording") void voice.finish(false);
-                      else void voice.start();
+                      else void startVoice();
                     }}>
                     {voice.status === "recording" ? <Square color="errorText" aria-hidden /> :
                       voice.status === "starting" || voice.status === "finishing"
@@ -1099,6 +1116,7 @@ function ChatContent({
           </KeyboardAvoidingView>
         )
       )}
+      <PermissionDialog {...permissionGate.dialog} />
       {locationPickerOpen && !isReadOnly && !editing && (
         <LocationPicker
           onCancel={() => setLocationPickerOpen(false)}
