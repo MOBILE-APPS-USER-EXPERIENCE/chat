@@ -3,13 +3,22 @@ import type { MarkedToken, Token } from "marked";
 import { memo, type ReactNode } from "react";
 import { Text, XStack, YStack } from "tamagui";
 
+import LocationPreview from "@/components/location-preview";
 import { Spacing } from "@/config/layout";
 import { useAppearance } from "@/hooks/use-appearance";
+import { LOCATION_LINK_LABEL, parseLocationInput } from "@/utils/location-link";
 import { messageLinkUrl, parseMessageMarkdown } from "@/utils/message-markdown";
 
 function renderInline(tokens: Token[]): ReactNode[] {
   // No Marked extensions are registered, so only its built-in tokens are emitted.
   return (tokens as MarkedToken[]).map((token, index) => {
+    if (token.type === "paragraph" && token.tokens.length === 1) {
+      const link = token.tokens[0];
+      if (link.type === "link" && link.text === LOCATION_LINK_LABEL) {
+        const coordinates = parseLocationInput(link.href);
+        if (coordinates) return <LocationPreview key={index} coordinates={coordinates} />;
+      }
+    }
     switch (token.type) {
       case "text":
         return token.tokens ? renderInline(token.tokens) : token.text;

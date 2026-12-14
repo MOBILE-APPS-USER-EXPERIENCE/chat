@@ -3,7 +3,7 @@ import type { MessageAttachment } from "@/envelope";
 
 export type MessageOptionsButtonProps = {
   messageId: number;
-  photo?: MessageAttachment;
+  attachments?: readonly MessageAttachment[];
   readOnly?: boolean;
   onEditTags: () => void;
   onReply: () => void;

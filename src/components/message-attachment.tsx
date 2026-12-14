@@ -3,6 +3,7 @@ import { Image, type ImageStyle } from "react-native";
 import { Text, YStack } from "tamagui";
 
 import { Button } from "@/components/controls";
+import MessageVoicePlayer from "@/components/message-voice-player";
 import { Spacing } from "@/config/layout";
 import { safeAttachmentName, type MessageAttachment as Attachment } from "@/envelope";
 import { useSharedPhoto } from "@/hooks/use-shared-images";
@@ -11,6 +12,7 @@ import { downloadMessageAttachment } from "@/messaging/runtime";
 import { session, useSession } from "@/session";
 import { ACCESS_DENIED_MESSAGE, describeAuthError } from "@/utils/auth-error";
 import { saveMessageFile } from "@/utils/message-file";
+import { voiceFormat } from "@/utils/message-voice-format";
 
 const MAX_PHOTO_HEIGHT = 480;
 const photoStyle: ImageStyle = { width: "100%", height: "100%" };
@@ -45,12 +47,13 @@ export default function MessageAttachment({ attachment, pending }: Readonly<{
 }>) {
   const id = attachment.serverId;
   const isPhoto = attachment.kind === "photo";
+  const voice = !isPhoto ? voiceFormat(attachment.name) : undefined;
   const image = useSharedPhoto(isPhoto ? id : undefined);
   return (
     <YStack gap={Spacing.one} py={Spacing.one} minW={0} items="flex-start">
       {image && <MessagePhoto key={image} uri={image} />}
-      {!isPhoto && <Text color="text" numberOfLines={2}>{attachment.name}</Text>}
-      {id && !isPhoto && <SaveMessageAttachment attachment={attachment} />}
+      {!isPhoto && (!voice || !id) && <Text color="text" numberOfLines={2}>{voice ? "Sprachnachricht" : attachment.name}</Text>}
+      {id && voice && <MessageVoicePlayer key={id} id={id} format={voice} />}
       {!id && !pending && <Text color="textSecondary">Anhang nicht verfügbar</Text>}
     </YStack>
   );
