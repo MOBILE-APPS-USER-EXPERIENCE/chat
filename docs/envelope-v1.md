@@ -115,6 +115,7 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 | `registry.set` | registered `key`, `value` | system chat with purpose `admin`; value passes the registered entry's validation | author is an administrator immediately before the event | Sets the registered setting. |
 | `profile.set` | optional `status` and/or `bio` | system chat with purpose `profiles`; fields meet the limits in ADR-014 | author updates their own profile | Sets the supplied profile fields. |
 | `avatar` | image attached to the event row | system chat with purpose `profiles`; typical image input cropped to a square and converted to PNG, input at most 5 MB | author updates their own avatar | Sets the author's avatar (ADR-014). |
+| `lobby.join` | `chat` (positive integer), `proof` (64 lowercase hex characters) | headerless lobby only | row carries a server-assigned `userhash` and proof matches the owner's nonce | QR lobby handshake request (ADR-019). The lobby is a convention, not an enforced secure group. |
 
 Reserved and treated as unknown: `pin`, `broadcast`, `thread.*`, `chat.upgrade`. Unknown types
 are valid envelopes. They are hidden and counted. The system-only events `role.grant`,
@@ -163,6 +164,18 @@ silently and is not counted as `rejected`. Drafts are never events.
 
 Implementation: pending events are appended to the projection input as virtual rows of the sender
 (server id above all real ids); the `(author, id)` dedup hides them once the real row arrives.
+
+## Lobby events
+
+`lobby.join` is a QR-invite handshake event for a public, headerless lobby chat. The payload is
+`{chat: positiveInteger, proof: 64LowercaseHexCharacters}`. The owner verifies the proof using
+the in-memory nonce, lobby id, target chat id and the `userhash` from the server message row.
+The row hash is authority; the payload never supplies a user identity.
+
+The lobby event is hidden and counted as unknown in every header chat. It is not projected or
+stored as a member-state event. The lobby and QR code are client conventions; anyone who sees or
+copies the code can use it while the owner is presenting it. The lobby is public and readable by
+any client, and the owner app must remain open and in the foreground.
 
 ## 6. Projection
 

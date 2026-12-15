@@ -122,6 +122,11 @@ export interface AvatarPayload {
   remove?: boolean;
 }
 
+export interface LobbyJoinPayload {
+  chat: number;
+  proof: string;
+}
+
 export type PayloadlessEventType = "joined" | "left" | "chat.image";
 export type KnownEventType =
   | "message"
@@ -145,7 +150,8 @@ export type KnownEventType =
   | "role.revoke"
   | "registry.set"
   | "profile.set"
-  | "avatar";
+  | "avatar"
+  | "lobby.join";
 
 export type KnownEventPayload =
   | MessagePayload
@@ -166,7 +172,8 @@ export type KnownEventPayload =
   | RolePayload
   | RegistrySetPayload
   | ProfileSetPayload
-  | AvatarPayload;
+  | AvatarPayload
+  | LobbyJoinPayload;
 
 export interface EnvelopeEvent<T extends string = string, P = Record<string, unknown>> {
   id: string;
@@ -192,7 +199,8 @@ export type KnownEnvelopeEvent =
   | EnvelopeEvent<"role.grant" | "role.revoke", RolePayload>
   | EnvelopeEvent<"registry.set", RegistrySetPayload>
   | EnvelopeEvent<"profile.set", ProfileSetPayload>
-  | EnvelopeEvent<"avatar", AvatarPayload>;
+  | EnvelopeEvent<"avatar", AvatarPayload>
+  | EnvelopeEvent<"lobby.join", LobbyJoinPayload>;
 
 export type MainChatMediaEvent =
   | EnvelopeEvent<"gallery.add", GalleryAddPayload>

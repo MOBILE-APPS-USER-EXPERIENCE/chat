@@ -218,6 +218,10 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
     }
     const event = entry.event;
 
+    if (event.type === "lobby.join") {
+      counters.unknownType += 1;
+      continue;
+    }
     if (header.kind === "personal" && event.type !== "preference.set") {
       counters.rejected += 1;
       continue;

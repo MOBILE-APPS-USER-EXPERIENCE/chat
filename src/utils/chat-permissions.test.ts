@@ -5,6 +5,7 @@ import type { ChatRow, ProfileRow } from "../storage/types";
 import {
   canDeleteChat,
   canLeaveChat,
+  deleteChatNeedsNetwork,
   chatKindLabel,
   groupChatMembers,
   initialsOf,
@@ -49,10 +50,16 @@ describe("canLeaveChat / canDeleteChat", () => {
     }
   });
 
-  it("lets every chat be deleted from this device", () => {
+  it("allows deleting a chat except the main chat", () => {
     expect(canDeleteChat(chat({ role: "owner" }))).toBe(true);
     expect(canDeleteChat(chat({ role: "member", joined: false }))).toBe(true);
-    expect(canDeleteChat(chat({ id: 0 }))).toBe(true);
+    expect(canDeleteChat(chat({ id: 0 }))).toBe(false);
+  });
+
+  it("requires a server check for owners and joined chats, even when marked missing or gone", () => {
+    expect(deleteChatNeedsNetwork(chat({ missingSince: 5 }))).toBe(true);
+    expect(deleteChatNeedsNetwork(chat({ role: "owner", goneAt: 5 }))).toBe(true);
+    expect(deleteChatNeedsNetwork(chat({ role: "none", joined: false }))).toBe(false);
   });
 });
 

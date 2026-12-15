@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 
-import { PendingOutboxError } from "../messaging/errors";
-import { localData, syncRuntime } from "../messaging/runtime";
+import { ChatDeletionIncompleteError, PendingOutboxError } from "../messaging/errors";
+import { syncRuntime } from "../messaging/runtime";
 import type { ChatRow } from "../storage/types";
 import { describeChatActionError } from "../utils/chat-actions";
 import { showNotice } from "./use-notice";
@@ -14,8 +14,7 @@ export type MembershipRequest = { chat: ChatRow; name: string; action: Membershi
  * Leave and delete for the chat list (swipe and ⋯) and the "Chat-Infos" page, so all of them use
  * the same flow: `ask` opens the confirmation, `confirm` runs the action.
  * - Leave: the existing `syncRuntime.leaveChat` (server; strict chats post `left` first).
- * - Delete: hides the chat on this device only (chat setting `hidden`, ADR-006 class C).
- *   No server call, the other members are not affected. Works offline.
+ * - Delete: deletes an owned chat or leaves a joined chat, then purges its local data.
  * `onDone` runs after success, e.g. to go back to the chat list.
  */
 export function useChatMembership(onDone?: (action: MembershipAction) => void) {
@@ -38,17 +37,17 @@ export function useChatMembership(onDone?: (action: MembershipAction) => void) {
     setFailed(null);
     try {
       if (next.action === "leave") await syncRuntime.leaveChat(next.chat.id);
-      else await localData.hideChat(next.chat.id);
+      else await syncRuntime.deleteChat(next.chat.id);
       showNotice(next.action === "leave" ? "Chat verlassen" : "Chat gelöscht");
       onDone?.(next.action);
     } catch (caughtError) {
       setFailed(next);
       // Same text as the "Verlassen" button in the chat screen (strict chats, ADR-007).
-      setError(next.action === "delete"
-        ? "Der Chat konnte nicht gelöscht werden."
-        : caughtError instanceof PendingOutboxError
-          ? "Es warten noch Nachrichten oder Änderungen. Bitte erst senden oder verwerfen."
-          : describeChatActionError(caughtError, "leave"));
+      setError(caughtError instanceof PendingOutboxError
+        ? "Es warten noch Nachrichten oder Änderungen. Bitte erst senden oder verwerfen."
+        : caughtError instanceof ChatDeletionIncompleteError
+          ? caughtError.message
+          : describeChatActionError(caughtError, next.action === "delete" ? "delete" : "leave"));
     } finally {
       running.current = false;
       setBusy(false);

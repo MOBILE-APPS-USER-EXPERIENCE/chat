@@ -14,7 +14,7 @@ import {
   type ChatRowAction,
 } from "@/hooks/use-chat-row-gestures";
 import type { ChatRow } from "@/storage/types";
-import { canDeleteChat, canLeaveChat } from "@/utils/chat-permissions";
+import { canDeleteChat, canLeaveChat, deleteChatNeedsNetwork } from "@/utils/chat-permissions";
 import { EllipsisVertical } from "./icons";
 
 /** Width of one swipe action button. */
@@ -35,7 +35,7 @@ export function openChatInfo(chatId: number) {
 }
 
 /**
- * A chat list row with leave/delete ("delete" hides the chat on this device only): swipe left (iOS/Android), the ⋯ menu (everywhere, needed on
+ * A chat list row with leave/delete: swipe left (iOS/Android), the ⋯ menu (everywhere, needed on
  * web) and accessibility actions. All of them call the same `membership.ask`.
  */
 export default function ChatRowActions({
@@ -75,16 +75,15 @@ export default function ChatRowActions({
   );
 
   const actions = useMemo<ChatRowAction[]>(
-    // Leaving needs the server; deleting only hides the chat here and also works offline.
     () =>
       allowed
-        .filter((action) => action === "delete" || !membership.offline)
+        .filter((action) => !membership.offline || (action === "delete" && !deleteChatNeedsNetwork(chat)))
         .map((action) => ({
           name: action,
           label: LABELS[action].long,
           onAction: () => request(action),
         })),
-    [allowed, membership.offline, request],
+    [allowed, chat, membership.offline, request],
   );
   const setOpen = useCallback(
     (next: boolean) => onOpenChange(next ? chat.id : null),
@@ -173,7 +172,8 @@ export default function ChatRowActions({
             color="error"
             minH={TOUCH_TARGET}
             disabled={
-              membership.busy || (action === "leave" && membership.offline)
+              membership.busy || (membership.offline &&
+                (action === "leave" || deleteChatNeedsNetwork(chat)))
             }
             onPress={() => {
               setMenuOpen(false);
@@ -183,8 +183,8 @@ export default function ChatRowActions({
             {LABELS[action].long}
           </Button>
         ))}
-        {allowed.includes("leave") && membership.offline && (
-          <Text color="textSecondary">Verlassen ist nur online möglich.</Text>
+        {membership.offline && (allowed.includes("leave") || deleteChatNeedsNetwork(chat)) && (
+          <Text color="textSecondary">Verlassen und das Löschen aktiver Chats sind nur online möglich.</Text>
         )}
       </ConfirmDialog>
     </YStack>

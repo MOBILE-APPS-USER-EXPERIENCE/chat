@@ -141,6 +141,17 @@ export class ChatActions {
     }
   }
 
+  async deleteChat(chatId: number): Promise<{ refreshed: boolean }> {
+    this.validateChatId(chatId);
+    try {
+      if (await this.deps.hasOutboxRows(chatId)) throw new PendingOutboxError();
+      await this.deps.api.deleteChat(chatId);
+      return { refreshed: await this.refreshAfterCreate() };
+    } catch (error) {
+      return this.rethrowAfterInvalidToken(error);
+    }
+  }
+
   /**
    * Leaves a chat. The `left` event is posted first, so the membership interval closes in the
    * log before the server drops the membership (envelope spec section 5). A queued outbox row

@@ -4,6 +4,15 @@ const { getDefaultConfig } = require('expo/metro-config');
 /** @type {import('expo/metro-config').MetroConfig} */
 const config = getDefaultConfig(__dirname);
 
+// Portal providers and consumers must use the same React context, even when npm nests copies.
+const tamaguiPackage = require.resolve('tamagui/package.json');
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+    if (moduleName === '@tamagui/portal') {
+        return context.resolveRequest({ ...context, originModulePath: tamaguiPackage }, moduleName, platform);
+    }
+    return context.resolveRequest(context, moduleName, platform);
+};
+
 // expo-sqlite on web ships a wasm build of SQLite (wa-sqlite) that Metro must treat as an asset.
 config.resolver.assetExts.push('wasm');
 

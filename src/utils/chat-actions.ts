@@ -157,13 +157,14 @@ export function profileHash(profiles: readonly ProfileRow[], userid: string): st
 
 export function describeChatActionError(
   error: unknown,
-  context: "create" | "invite" | "join" | "reject" | "leave" = "invite",
+  context: "create" | "invite" | "join" | "reject" | "leave" | "delete" = "invite",
 ): string {
   if (error instanceof AccessDeniedError)
     return "Zugriff verweigert";
   if (error instanceof StrictHeaderLostError)
     return "Der Server hat den Chatnamen verändert. Der Chat wurde nicht angelegt.";
   if (error instanceof ApiError) {
+    if (context === "delete") return error.message;
     if (error.code === 462)
       return "Der Name ist zu kurz (mindestens 2 Zeichen).";
     if (error.code === 463)

@@ -29,14 +29,10 @@ export default function NewChatScreen() {
         </Button>
         <Button
           justify="flex-start"
-          disabled
           onPress={() => router.push("/new-chat/scan")}
           h={Spacing.inputHeight}>
-          <QrCode color="textSecondary" />
-          <YStack items="flex-start">
-            <Text color="textSecondary" fontWeight="600">QR-Code scannen</Text>
-            <Text color="textSecondary" fontSize={12}>Demnächst verfügbar</Text>
-          </YStack>
+          <QrCode color="text" />
+          <Text color="text" fontWeight="600">QR-Code scannen</Text>
         </Button>
       </YStack>
     </YStack>

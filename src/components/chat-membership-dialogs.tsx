@@ -8,13 +8,20 @@ import type { ChatMembership } from "@/hooks/use-chat-membership";
 export function ChatMembershipConfirm({ membership }: Readonly<{ membership: ChatMembership }>) {
   const { request } = membership;
   const leaving = request?.action !== "delete";
+  const deletingOwnerChat = request?.chat.role === "owner";
+  const leavingBeforeDelete = request !== null && request.chat.role !== "owner" &&
+    request.chat.joined;
   return (
     <ConfirmDialog
       visible={request !== null}
       title={leaving ? `„${request?.name ?? ""}“ verlassen?` : `„${request?.name ?? ""}“ löschen?`}
       message={leaving
         ? "Du bekommst danach keine Nachrichten mehr aus diesem Chat."
-        : "Der Chat verschwindet nur auf diesem Gerät. Die anderen Mitglieder merken nichts, und du bleibst Mitglied. Bei einer neuen Nachricht erscheint er wieder."}
+        : deletingOwnerChat
+          ? "Wenn der Chat noch besteht, werden er und seine Nachrichten auf dem Server für alle gelöscht. Deine lokalen Chatdaten werden ebenfalls entfernt."
+          : leavingBeforeDelete
+            ? "Wenn du noch Mitglied bist, verlässt du den Chat. Deine lokalen Chatdaten einschließlich des Verlaufs werden entfernt."
+            : "Deine lokalen Chatdaten einschließlich des Verlaufs werden entfernt."}
       confirmLabel={leaving ? "Verlassen" : "Löschen"}
       cancelLabel="Abbrechen"
       destructive
@@ -45,7 +52,7 @@ export function ChatMembershipStatus({ membership, showOffline = true }: Readonl
   if (showOffline && membership.offline) {
     return (
       <YStack px={Spacing.three}>
-        <Text color="textSecondary">Verlassen: Nur online möglich.</Text>
+        <Text color="textSecondary">Verlassen und das Löschen aktiver Chats sind nur online möglich.</Text>
       </YStack>
     );
   }

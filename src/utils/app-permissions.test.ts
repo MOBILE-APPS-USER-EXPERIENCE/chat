@@ -31,6 +31,7 @@ describe("choices", () => {
   it("offers 'Während der Nutzung' for the location only", () => {
     expect(choicesFor("location")).toEqual(["denied", "once", "session", "always"]);
     expect(choicesFor("photos")).toEqual(["denied", "once", "always"]);
+    expect(choicesFor("camera")).toEqual(["denied", "once"]);
   });
 
   it("shows the current choice", () => {

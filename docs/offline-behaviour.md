@@ -16,6 +16,7 @@
 | Ungesendeter Entwurf | Ja, pro Chat | Der Composer-Text wird in der gerätegebundenen Einstellung `chat_settings.draft` gespeichert und beim erneuten Öffnen des Chats wiederhergestellt; nach erfolgreichem Senden wird er gelöscht |
 | Chat erstellen | Nein für die Serveraktion | `createGroup`/`createDirectChat` ruft den Server synchron auf; offline gibt es einen Netzwerkfehler und keine lokale Optimierung |
 | Einladen | Nein für die Serveraktion | `invite` ruft den Server synchron auf; offline gibt es einen Netzwerkfehler |
+| Chat löschen | Owner oder lokal als beigetreten markiert: nein; sonst lokal | Owner löschen den Chat auf dem Server, Mitglieder verlassen ihn; danach werden lokale Chatdaten entfernt. Ausstehende Outbox-Zeilen verhindern das Löschen. Der Serverstatus wird bei aktiver lokaler Mitgliedschaft zuerst geprüft. |
 | Einladung annehmen/öffentlichen Chat beitreten | Nein für die Serveraktion | `joinChat` ruft den Server synchron auf; die lokale Chatliste wird nur nach einer erfolgreichen oder serverseitig abgelehnten Serveraktion aktualisiert |
 | Einladung ablehnen | Nein für die Serveraktion | `rejectInvite` ruft den Server synchron auf; die lokale Liste bleibt offline unverändert |
 | Anmeldung | Teilweise: gespeicherte Sitzung wird offline wiederhergestellt | Beim Start werden Account, Server und Token aus dem lokalen Registry-/Secret-Storage wiederhergestellt, ohne Netzwerkprüfung. Eine neue Login-/Registrierungsanfrage benötigt den Server |
@@ -23,6 +24,7 @@
 | Server hinzufügen | Auswahl/Registrierung nur nach Erreichbarkeitstest | Eine eingegebene URL wird geparst und per `ping` geprüft; nur ein erreichbarer Server kann hinzugefügt und ausgewählt werden |
 | Chatübergreifende Suche | Ja | Texttreffer aus der gespeicherten Projektion, Tag-Treffer aus `message_tags`; kein Netzwerk nötig |
 | Tag-Filter im Chat | Ja | Filtert die laufende Projektion des geöffneten Chats; wartende Tag-Änderungen aus der Outbox wirken sofort |
+| QR-Einladung erstellen/scannen | Nein für Serveraktionen | Lobby-Erstellung, Beitritt, Lobby-Nachricht und Einladungsabfrage benötigen eine aktive Serververbindung; kein lokaler Versand |
 
 Quellen: [src/messaging/outboxService.ts](/src/messaging/outboxService.ts), [src/messaging/chatActions.ts](/src/messaging/chatActions.ts), [src/session/sessionService.ts](/src/session/sessionService.ts), [src/hooks/use-messages.ts](/src/hooks/use-messages.ts).
 
@@ -109,6 +111,7 @@ Quellen: [src/messaging/runtime/syncScheduler.ts](/src/messaging/runtime/syncSch
 - Chats, die aus `getchats` verschwinden und mindestens eine gespeicherte Nachricht haben, werden höchstens alle 10 Minuten mit `getmessages(fromid = polledUpTo - 1)` geprüft. Eine leere Antwort markiert den Chat als gelöscht; Nachrichten in der Antwort bedeuten, dass der Chat noch lesbar ist und der Nutzer ihn vermutlich verlassen hat.
 - Chats ohne gespeicherte Nachrichten werden nicht geprüft. Bereits als gelöscht markierte Chats werden nicht erneut geprüft. Ein Chat, der in einem späteren `getchats`-Snapshot wieder auftaucht, wird wieder aktiv.
 - Chats werden nie automatisch gelöscht oder gepurgt. Der lokale Verlauf bleibt bei entfernten und gelöschten Chats lesbar; ein Administrator, der die Cursor-Nachricht entfernt hat, kann ohne neuere Nachricht fälschlich als Löschung erkannt werden, was wegen des erhaltenen Verlaufs unkritisch ist.
+- Beim ausdrücklich bestätigten Löschen entfernt der Owner den Chat auf dem Server; ein Mitglied verlässt ihn. Anschließend werden die lokalen Chatdaten einschließlich des Verlaufs entfernt. Lokale Daten anderer Geräte bleiben erhalten.
 - Identische Chat-Snapshots werden nicht erneut angewendet; der Code führt dafür einen in-Memory-Vergleich des vorherigen JSON-Snapshots. `Identisch` bedeutet dieselbe JSON-Darstellung des gefetchten Snapshots.
 - Ein Netzwerkfehler beendet den laufenden Zyklus; lokale Daten bleiben erhalten und werden weiterhin angezeigt.
 
@@ -195,3 +198,8 @@ Quellen: [src/storage/accountStorageManager.ts](/src/storage/accountStorageManag
 | O-56 | Avatarformate JPEG/WebP/PNG | JPEG, WebP und PNG als Avatar testen | Jede vom Picker unterstützte typische Bilddatei wird quadratisch zugeschnitten, auf 512 × 512 Pixel verkleinert und als PNG in die Outbox gestellt |  |  | not tested (no hardware) |
 | O-57 | Avatar offline | Offline einen gültigen typischen Avatar auswählen | Das quadratisch zugeschnittene PNG samt `avatar`-Ereignis bleibt in der Outbox; nach Wiederverbindung wird es gesendet und die lokale Projektion aktualisiert |  |  | not tested (no hardware) |
 | O-58 | System-Chats überall versteckt | Nach der Auto-Join-Sync Chatliste, Einladungen, Öffentlich/Browsing, Chatname-Suche und Nachrichtensuche prüfen | Weder `admin` noch `profiles` erscheinen in irgendeiner Liste oder Suche; ihre `purpose`-Header werden nicht als Chatname angezeigt |  |  | not tested (no hardware) |
+| O-59 | QR-Einladung offline | Owner-Chat öffnen, Flugmodus einschalten und „Per QR-Code einladen“ prüfen | Der Owner-Bildschirm zeigt, dass der Code offline nicht verfügbar ist; es wird kein Lobby-Chat angelegt |  |  | not tested (no hardware) |
+| O-60 | QR-Code Ablauf | Owner-Code 5 Minuten anzeigen bzw. Code beenden; danach 30 Sekunden beobachten | Nach Ablauf bleibt die Grace-Phase 30 Sekunden pollingfähig, danach wird der Lobby-Chat gelöscht |  |  | not tested (no hardware) |
+| O-61 | QR-Code Hintergrund | Owner-App während aktiven Codes in den Hintergrund legen und länger als 30 Sekunden dort lassen | Beim Rückkehren wird der Lobby-Chat bereinigt; der Code wird nicht weiter aktiv gepollt |  |  | not tested (no hardware) |
+| O-62 | QR-Code Scanner | Kamera erlauben/ablehnen und QR-Code beziehungsweise eingefügten Text prüfen | Gültiger eigener Server-Code öffnet die bestätigte Beitrittsabfrage; falscher Server oder Format zeigt eine klare deutsche Fehlermeldung |  |  | not tested (no hardware) |
+| O-63 | QR-Einladung ohne Antwort | Gültigen Code senden, aber der Owner antwortet nicht innerhalb von 45 Sekunden | Nach Timeout erscheint die deutsche Antwort „Keine Antwort. Der Code ist abgelaufen oder die App des Owners ist nicht geöffnet.“ |  |  | not tested (no hardware) |

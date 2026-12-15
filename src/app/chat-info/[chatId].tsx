@@ -16,12 +16,15 @@ import { useGroupChatImage } from "@/hooks/use-group-chat-image";
 import { AccessDeniedError } from "@/messaging/errors";
 import { canSetGroupImage } from "@/messaging/groupChatImage";
 import { publishGroupChatImage } from "@/messaging/runtime";
+import { useSyncStatus } from "@/hooks/use-sync-status";
+import { canQrInviteChat } from "@/utils/chat-header";
 import { useSession } from "@/session";
 import { chatDisplayName, directChatPeerHash, profileHash } from "@/utils/chat-actions";
 import { ACCESS_DENIED_MESSAGE, describeAuthError } from "@/utils/auth-error";
 import {
   canDeleteChat,
   canLeaveChat,
+  deleteChatNeedsNetwork,
   chatKindLabel,
   groupChatMembers,
   initialsOf,
@@ -68,6 +71,9 @@ export default function ChatInfoScreen() {
   const memberUserids = useMemo(() => members.map((member) => member.userid), [members]);
   const { images: avatarImages, error: avatarError } = useProfileAvatarImages(memberUserids);
   const membership = useChatMembership(() => router.dismissTo("/"));
+  const syncStatus = useSyncStatus();
+  const canQrInvite = chat !== null &&
+    canQrInviteChat(chat, syncStatus.status !== "offline");
 
   const grouped = useMemo(
     () => groupChatMembers(members, profiles, selfUserid),
@@ -122,6 +128,16 @@ export default function ChatInfoScreen() {
             )}
           </YStack>
 
+          {canQrInvite && (
+            <Button
+              backgroundColor="accent"
+              color="accentContrast"
+              onPress={() => router.push(`/qr-invite/${chatId}` as never)}
+            >
+              Per QR-Code einladen
+            </Button>
+          )}
+
           <YStack gap={Spacing.one}>
             <Text color="text" fontWeight="700">Beschreibung</Text>
             {/* The server has no description field (docs/openapi.yaml). */}
@@ -160,7 +176,8 @@ export default function ChatInfoScreen() {
                 </Button>
               )}
               {mayDelete && (
-                <Button minH={TOUCH_TARGET} backgroundColor="error" color="errorText" disabled={membership.busy}
+                <Button minH={TOUCH_TARGET} backgroundColor="error" color="errorText"
+                  disabled={membership.busy || (membership.offline && deleteChatNeedsNetwork(chat))}
                   aria-label="Chat löschen" onPress={() => membership.ask({ chat, name, action: "delete" })}
                   icon={membership.busy ? <Spinner color="errorText" /> : undefined}>
                   Chat löschen

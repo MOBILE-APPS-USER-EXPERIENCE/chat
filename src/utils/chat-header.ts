@@ -21,3 +21,10 @@ export function chatKind(chat: ChatLike): ChatKind | null {
 export function isSystemChat(chat: ChatLike): boolean {
     return chatHeaderOf(chat)?.kind === "system";
 }
+
+export function canQrInviteChat(chat: ChatRow, online: boolean): boolean {
+    if (!online || chat.role !== "owner" || !chat.joined ||
+        chat.goneAt !== null || chat.missingSince !== null) return false;
+    const kind = chatHeaderOf(chat)?.kind;
+    return kind === "group" || kind === "study-room";
+}

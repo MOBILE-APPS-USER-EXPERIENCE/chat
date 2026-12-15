@@ -4,6 +4,7 @@ import type { NewEnvelopeEvent } from "../../envelope";
 import type { AccountStorage } from "../../storage/ports";
 import type { ChatRow } from "../../storage/types";
 import { ChatActions, type ChatActionResult } from "../chatActions";
+import { ChatDeletionIncompleteError, InvalidTokenError, PendingOutboxError } from "../errors";
 import type { OutgoingAttachments } from "../messageAttachments";
 import { OutboxService, type OutboxDeps } from "../outboxService";
 import type {
@@ -51,6 +52,7 @@ export type SchedulerDeps = {
   intervalMs?: number;
   syncConfig?: Partial<SyncConfig>;
   enableSystemChats?: boolean;
+  cleanupQrLobbies?: () => Promise<void>;
 };
 
 /**
@@ -97,6 +99,9 @@ export class SyncScheduler {
    * generation, so a new account (or a restart) heals once more (ADR-007 section 5).
    */
   private healedJoinedChats = new Set<number>();
+  private readonly remotelyDeletedChats = new Set<number>();
+  private readonly deletingChats = new Set<number>();
+  private readonly pendingEnqueues = new Map<number, Set<Promise<string>>>();
 
   private sessionUnsub: (() => void) | null = null;
   private foregroundUnsub: (() => void) | null = null;
@@ -157,6 +162,7 @@ export class SyncScheduler {
     this.storage = null;
     this.currentAccountId = null;
     this.healedJoinedChats = new Set<number>();
+    this.remotelyDeletedChats.clear();
     this.resetStatus();
     projectionMemo.clear();
     if (service !== null) service.dispose();
@@ -270,6 +276,77 @@ export class SyncScheduler {
     return result;
   }
 
+  /** Deletes an owned chat remotely, or leaves a joined chat, then removes local chat data. */
+  async deleteChat(chatId: number): Promise<void> {
+    const storage = this.storage;
+    const actions = this.chatActions;
+    const api = this.syncApi;
+    const accountId = this.currentAccountId;
+    const generation = this.generation;
+    if (storage === null || actions === null || api === null || accountId === null)
+      throw new Error("No active account to delete a chat");
+    if (!Number.isSafeInteger(chatId) || chatId <= 0)
+      throw new Error("Ungültige Chat-ID.");
+    if (this.deletingChats.has(chatId)) throw new Error("Der Chat wird bereits gelöscht.");
+    this.deletingChats.add(chatId);
+    try {
+      await Promise.allSettled([...(this.pendingEnqueues.get(chatId) ?? [])]);
+      const chat = await storage.chats.get(chatId);
+      if (!chat) return;
+      if ((await storage.outbox.listByChat(chatId)).length > 0) throw new PendingOutboxError();
+      if (!this.isCurrentAccount(accountId, generation))
+        throw new Error("Die aktive Anmeldung hat sich geändert.");
+
+      if (!this.remotelyDeletedChats.has(chatId)) {
+        let currentChat: Pick<ChatRow, "role" | "joined"> | undefined = chat;
+        if (chat.role === "owner" || chat.joined) {
+          try {
+            currentChat = (await api.getChats()).find((entry) => entry.id === chatId);
+          } catch (error) {
+            if (error instanceof InvalidTokenError && this.isCurrentAccount(accountId, generation))
+              this.deps.onInvalidToken?.();
+            throw error;
+          }
+          if (!this.isCurrentAccount(accountId, generation))
+            throw new Error("Die aktive Anmeldung hat sich geändert.");
+        }
+        if (currentChat?.role === "owner") {
+          await actions.deleteChat(chatId);
+          if (!this.isCurrentAccount(accountId, generation))
+            throw new Error("Die aktive Anmeldung hat sich geändert.");
+          this.remotelyDeletedChats.add(chatId);
+        } else if (currentChat?.joined) {
+          await actions.leaveChat(chatId);
+          if (!this.isCurrentAccount(accountId, generation))
+            throw new Error("Die aktive Anmeldung hat sich geändert.");
+          this.remotelyDeletedChats.add(chatId);
+        }
+      }
+
+      if (!this.isCurrentAccount(accountId, generation))
+        throw new Error("Die aktive Anmeldung hat sich geändert.");
+      try {
+        if ((await storage.outbox.listByChat(chatId)).length > 0) throw new PendingOutboxError();
+        await storage.chats.purge(chatId);
+      } catch (error) {
+        if (error instanceof PendingOutboxError) throw error;
+        if (this.remotelyDeletedChats.has(chatId)) {
+          console.warn("Local chat deletion failed after the server action.", error);
+          throw new ChatDeletionIncompleteError();
+        }
+        throw error;
+      }
+      this.remotelyDeletedChats.delete(chatId);
+      this.syncService?.invalidateChatSnapshot();
+      this.deps.events.emitChats();
+      this.deps.events.emitMessages(chatId);
+      this.deps.events.emitOutbox(chatId);
+      this.deps.events.emitChatData(chatId);
+    } finally {
+      this.deletingChats.delete(chatId);
+    }
+  }
+
   /**
    * Marks a chat as left on this device (chat setting `left`, ADR-006 class C), so the chat list
    * keeps showing it read-only until the user deletes it. The server answer alone is not enough:
@@ -297,9 +374,29 @@ export class SyncScheduler {
     if (this.outboxService === null) {
       throw new Error("No active account to enqueue an event into");
     }
-    await this.outboxService.enqueueEvent(chatId, event, attachments);
+    await this.enqueueToOutbox(this.outboxService, chatId, event, attachments);
     this.deps.events.emitOutbox(chatId);
     this.flushOutbox(chatId);
+  }
+
+  private async enqueueToOutbox(
+    service: OutboxService,
+    chatId: number,
+    event: NewEnvelopeEvent,
+    attachments?: OutgoingAttachments | string,
+  ): Promise<void> {
+    if (this.deletingChats.has(chatId))
+      throw new Error("Der Chat wird gerade gelöscht.");
+    const pending = this.pendingEnqueues.get(chatId) ?? new Set<Promise<string>>();
+    this.pendingEnqueues.set(chatId, pending);
+    const write = service.enqueueEvent(chatId, event, attachments);
+    pending.add(write);
+    try {
+      await write;
+    } finally {
+      pending.delete(write);
+      if (pending.size === 0) this.pendingEnqueues.delete(chatId);
+    }
   }
 
   async getPhoto(photoId: string): Promise<BinaryResultLike> {
@@ -368,6 +465,7 @@ export class SyncScheduler {
     this.chatActions = null;
     this.storage = null;
     this.healedJoinedChats = new Set<number>();
+    this.remotelyDeletedChats.clear();
     this.currentAccountId = nextAccountId;
     this.resetStatus();
     // The memo is keyed by chat id and self userid, but a new account must never read the
@@ -386,6 +484,13 @@ export class SyncScheduler {
     }
     if (this.stopped || generation !== this.generation) return; // superseded while closing
     if (nextAccountId === null) return;
+
+    if (this.deps.cleanupQrLobbies !== undefined) {
+      void this.deps.cleanupQrLobbies().catch((error) => {
+        // Orphan cleanup is best-effort; normal account startup and sync must continue.
+        console.warn("QR lobby orphan cleanup failed.", error);
+      });
+    }
 
     if (this.deps.foreground.isForeground()) {
       void this.runTickAndReschedule(generation);
@@ -517,8 +622,8 @@ export class SyncScheduler {
           selfUserid,
           input: toProjectionInput({ chat, members, rows, selfUserid }),
         });
-        if (!needsJoinedEvent({ projection, selfUserid, outbox })) continue;
-        await outboxService.enqueueEvent(chat.id, {
+        if (this.deletingChats.has(chat.id) || !needsJoinedEvent({ projection, selfUserid, outbox })) continue;
+        await this.enqueueToOutbox(outboxService, chat.id, {
           type: "joined",
           payload: {},
         });
@@ -646,7 +751,7 @@ export class SyncScheduler {
       };
       const outboxService = new OutboxService(outboxDeps);
       serviceDeps.enqueueJoined = async (chatId) => {
-        await outboxService.enqueueEvent(chatId, { type: "joined", payload: {} });
+        await this.enqueueToOutbox(outboxService, chatId, { type: "joined", payload: {} });
         this.deps.events.emitOutbox(chatId);
         this.flushOutbox(chatId);
       };
@@ -672,7 +777,7 @@ export class SyncScheduler {
           return chat === null ? null : chat.name;
         },
         enqueueJoined: async (chatId) => {
-          await outboxService.enqueueEvent(chatId, { type: "joined", payload: {} });
+          await this.enqueueToOutbox(outboxService, chatId, { type: "joined", payload: {} });
           this.deps.events.emitOutbox(chatId);
           this.flushOutbox(chatId);
         },
