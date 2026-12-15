@@ -1,3 +1,4 @@
+export { ArrowBigDown } from './ArrowBigDown'
 export { ArrowBigUp } from './ArrowBigUp'
 export { BookOpen } from './BookOpen'
 export { Check } from './Check'

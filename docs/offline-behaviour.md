@@ -31,6 +31,7 @@
 | Read a saved forum feed or post | Yes | The feed is projected from locally saved events and chat snapshots; previously joined post chats retain their saved messages. |
 | Join a post and comment | Join: no; comment: yes after joining | Joining requires the server. Comments are `message` events with `replyTo`, queued through the outbox. |
 | Hide a post | Yes, queued | A `delete` event hides the feed row in this app; the original server data remains. |
+| Vote on a post or comment | Yes after joining the post | A `vote` event is queued through the outbox and applied optimistically; failed changes can be discarded. Votes are client conventions, not protected or enforced. |
 
 Quellen: [src/messaging/outboxService.ts](/src/messaging/outboxService.ts), [src/messaging/chatActions.ts](/src/messaging/chatActions.ts), [src/session/sessionService.ts](/src/session/sessionService.ts), [src/hooks/use-messages.ts](/src/hooks/use-messages.ts).
 
@@ -220,3 +221,6 @@ Quellen: [src/storage/accountStorageManager.ts](/src/storage/accountStorageManag
 | O-70 | Forged post | Use curl with one account to send `forum.post` referencing another account's post chat | The event is rejected and no post appears | | | not tested |
 | O-71 | Hide post | As author, or as the owner of a moderated forum, confirm hiding a post | The row disappears in this app; original server data remains readable | | | not tested |
 | O-72 | Two forums | Create posts in two different joined forums | Each feed contains only its own posts; opening and returning to each feed resumes its polling | | | not tested |
+| O-73 | Forum votes | With two accounts, vote up and down on the other account's post and comment; switch direction, then press the active direction again | Scores and highlights converge after sync; switching replaces the vote, pressing again removes it; own messages cannot be voted on | | | not tested |
+| O-74 | Offline forum vote | In a joined post go offline, vote, then reconnect; separately discard a failed vote with “Verwerfen” | The score changes immediately, sends after reconnect and does not duplicate; discarding removes the failed optimistic change | | | not tested |
+| O-76 | Forged votes | Using curl and a test account, post encoded `vote` events as the target author and as a non-participant without a valid membership interval | Both votes are rejected by the client projection and do not change the score; the server itself does not enforce these rules | | | not tested |

@@ -121,8 +121,11 @@ function validReadPayload(payload: Record<string, unknown>): KnownEnvelopeEvent 
 }
 
 function validTogglePayload(type: "question" | "vote", payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  if (type === "vote" && payload.value !== undefined && payload.value !== 1 && payload.value !== -1) return null;
   return validReference(payload.target) && typeof payload.active === "boolean"
-    ? { id: "", type, payload: { target: payload.target, active: payload.active } }
+    ? type === "vote" && (payload.value === 1 || payload.value === -1)
+      ? { id: "", type, payload: { target: payload.target, active: payload.active, value: payload.value } }
+      : { id: "", type, payload: { target: payload.target, active: payload.active } }
     : null;
 }
 

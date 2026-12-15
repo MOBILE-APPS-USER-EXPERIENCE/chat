@@ -134,6 +134,8 @@ valid("forum post domain-invalid title", { id: id(21), type: "forum.post", paylo
 valid("forum post domain-invalid preview", { id: id(22), type: "forum.post", payload: { chat: 1, title: "Title", preview: "x".repeat(301) } });
 valid("vote down", { id: id(18), type: "vote", payload: { target: id(1), active: true, value: -1 } });
 valid("vote up", { id: id(19), type: "vote", payload: { target: id(1), active: true, value: 1 } });
+valid("vote legacy", { id: id(23), type: "vote", payload: { target: id(1), active: true } });
+valid("vote domain-invalid value", { id: id(24), type: "vote", payload: { target: id(1), active: true, value: 0 } });
 
 const bad = (name, text, reason) => cases.invalid.push({ name, text, expect: { ok: false, reason } });
 bad("plain text", "hello", "not_cc1");

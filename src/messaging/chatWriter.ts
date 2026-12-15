@@ -240,9 +240,11 @@ export class ChatWriter {
   }
 
   /** ADR-009: sets or takes back the own vote for a question. */
-  async setVote(chatId: number, target: string, active: boolean): Promise<void> {
+  async setVote(chatId: number, target: string, active: boolean, value?: 1 | -1): Promise<void> {
     await this.requireWritable(chatId);
-    await this.deps.sendEvent(chatId, { type: "vote", payload: { target, active } });
+    await this.deps.sendEvent(chatId, {
+      type: "vote", payload: { target, active, ...(value === undefined ? {} : { value }) },
+    });
   }
 
   /** ADR-013: creates or changes a reminder; `state: "deleted"` removes it for everybody. */

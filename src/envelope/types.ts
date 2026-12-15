@@ -56,10 +56,11 @@ export interface QuestionPayload {
   active: boolean;
 }
 
-/** ADR-009: the vote of one participant for a question. */
+/** ADR-009/020: the vote of one participant for a message. */
 export interface VotePayload {
   target: Reference;
   active: boolean;
+  value?: 1 | -1;
 }
 
 /** ADR-013: a deadline in a chat (lab chats in the UI). The last event per `rid` wins. */
@@ -332,6 +333,8 @@ export interface ProjectChatResult {
   questions: string[];
   /** ADR-009: authors with an active vote, per target. */
   votes: Record<string, string[]>;
+  /** ADR-020: vote totals for forum-post messages. */
+  forumVotes?: Record<string, { up: number; down: number; score: number; ownVote: 1 | -1 | null }>;
   /** ADR-013: reminders that are not deleted, by due time. */
   reminders: ReminderState[];
   preferences: Record<string, Record<string, unknown>>;

@@ -395,6 +395,37 @@
           }
         }
       }
+    },
+    {
+      "name": "vote legacy",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAyMyIsInR5cGUiOiJ2b3RlIiwicGF5bG9hZCI6eyJ0YXJnZXQiOiIwYjZlMWMwZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJhY3RpdmUiOnRydWV9fQ",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000023",
+          "type": "vote",
+          "payload": {
+            "target": "0b6e1c0e-0000-4000-8000-000000000001",
+            "active": true
+          }
+        }
+      }
+    },
+    {
+      "name": "vote domain-invalid value",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAyNCIsInR5cGUiOiJ2b3RlIiwicGF5bG9hZCI6eyJ0YXJnZXQiOiIwYjZlMWMwZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJhY3RpdmUiOnRydWUsInZhbHVlIjowfX0",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000024",
+          "type": "vote",
+          "payload": {
+            "target": "0b6e1c0e-0000-4000-8000-000000000001",
+            "active": true,
+            "value": 0
+          }
+        }
+      }
     }
   ],
   "invalid": [

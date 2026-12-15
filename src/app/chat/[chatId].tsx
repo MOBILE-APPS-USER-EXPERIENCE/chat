@@ -9,6 +9,7 @@ import { isWeb, Popover, ScrollView, Spinner, Text, XStack, YStack } from "tamag
 import { openChatInfo } from "@/components/chat-row-actions";
 import ConfirmDialog from "@/components/confirm-dialog";
 import EditMessageBanner from "@/components/edit-message-banner";
+import ForumVoteButton from "@/components/forum-vote-button";
 import Header from "@/components/header";
 import { SaveMessageAttachment } from "@/components/message-attachment";
 import { Mic, Plus, SendHorizontal, Square, UserPlus } from "@/components/icons";
@@ -55,6 +56,7 @@ import {
   type MessageSelection,
 } from "@/utils/format-message-selection";
 import { canForwardText } from "@/utils/forward-text";
+import { forumPostBody } from "@/utils/forum";
 import { getMessageCoordinates } from "@/utils/message-location";
 import { LOCATION_LINK_LABEL, locationLink, type MapCoordinates } from "@/utils/location-link";
 import { voiceFormat } from "@/utils/message-voice-format";
@@ -177,10 +179,8 @@ function ChatContent({
   const timeline = useChatTimeline(chatId, currentUserId, outbox.pending);
   const { discard } = outbox;
   const postBody = useMemo(() => {
-    if (!isForumPost || !chat?.ownerUserid) return undefined;
-    return timeline.projection?.timeline.find((item) =>
-      item.kind === "message" && item.author.toLowerCase() === chat.ownerUserid?.toLowerCase(),
-    );
+    if (!isForumPost || !timeline.projection) return undefined;
+    return forumPostBody(timeline.projection, chat?.ownerUserid ?? null);
   }, [chat, isForumPost, timeline.projection]);
   const displayedProjection = useMemo(() => {
     if (!isForumPost || !postBody || !timeline.projection) return timeline.projection;
@@ -490,6 +490,12 @@ function ChatContent({
     },
     [chatId],
   );
+  const toggleForumVote = useCallback((target: string, value: 1 | -1, active: boolean) => {
+    setReactionError(undefined);
+    void chatWriter.setVote(chatId, target, active, value).catch((caught: unknown) => {
+      setReactionError(describeSendError(caught));
+    });
+  }, [chatId]);
   const toggleQuestion = useCallback(
     (item: TimelineItem) => {
       setReactionError(undefined);
@@ -789,6 +795,19 @@ function ChatContent({
             <ScrollView maxH={Spacing.maxNewMessageHeight}>
               <Text color="text">{postBody.text}</Text>
             </ScrollView>
+            {postBody.deleted !== true && postBody.eventId !== null && (
+              <ForumVoteButton
+                score={timeline.projection?.forumVotes?.[postBody.eventId]?.score ?? 0}
+                ownVote={timeline.projection?.forumVotes?.[postBody.eventId]?.ownVote ?? null}
+                onVote={isReadOnly || postBody.author.toLowerCase() === currentUserId.toLowerCase() ||
+                  timeline.pending[postBody.serverId] !== undefined ? undefined : (value) => {
+                    if (postBody.eventId !== null) toggleForumVote(
+                      postBody.eventId, value, timeline.projection?.forumVotes?.[postBody.eventId]?.ownVote !== value,
+                    );
+                  }}
+              />
+            )}
+            <Text color="textSecondary">Bewertungen sind nicht geschützt und können unvollständig sein.</Text>
           </YStack>
         )}
         {isForumPost && !postBody && !timeline.loading && !timeline.error && !joiningPost && chat?.joined && (
@@ -881,6 +900,7 @@ function ChatContent({
                 onEdit={startEditItem}
                 onDelete={startDeleteItem}
                 questions={timelineQuestions}
+                onForumVote={isForumPost ? toggleForumVote : undefined}
                 onForward={forwardItem}
               />
             )}

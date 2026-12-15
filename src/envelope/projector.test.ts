@@ -278,6 +278,39 @@ describe("projectChat questions and votes (ADR-009)", () => {
     expect(unmarked.questions).toEqual([]);
   });
 
+  describe("forum post votes", () => {
+    const target = "post-target";
+    const vote = (id: number, author: string, value?: 1 | -1, active = true) =>
+      row(id, author, wire(id, "vote", { target, active, ...(value === undefined ? {} : { value }) }));
+    const project = (rows: ProjectionRow[]) => projectChat({
+      ...withHeader(rows, { kind: "forum-post" }),
+      participants: [owner, member, "third"],
+      selfUserid: owner,
+    });
+
+    test("counts up, down and legacy votes, switching and removing per author", () => {
+      const body = row(1, member, message(target, "Post"));
+      expect(project([body, vote(2, owner), vote(3, "third", -1)]).forumVotes?.[target])
+        .toEqual({ up: 1, down: 1, score: 0, ownVote: 1 });
+      expect(project([body, vote(2, owner), vote(3, "third", -1), vote(4, owner, -1)]).forumVotes?.[target])
+        .toEqual({ up: 0, down: 2, score: -2, ownVote: -1 });
+      expect(project([body, vote(2, owner, -1), vote(3, owner, -1, false)]).forumVotes?.[target])
+        .toEqual({ up: 0, down: 0, score: 0, ownVote: null });
+    });
+
+    test("rejects self votes and outsiders, but accepts membership at the row", () => {
+      const result = project([
+        row(1, member, message(target, "Post")),
+        vote(2, member, 1),
+        vote(3, outsider, -1),
+        row(4, outsider, wire(4, "joined")),
+        vote(5, outsider, -1),
+      ]);
+      expect(result.counters.rejected).toBe(2);
+      expect(result.forumVotes?.[target]).toEqual({ up: 0, down: 1, score: -1, ownVote: null });
+    });
+  });
+
   test("votes are last-event-wins per person, without own votes and outsiders", () => {
     const result = projectChat(input([
       question(member),

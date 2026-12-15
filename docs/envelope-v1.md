@@ -104,7 +104,7 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 | `read` | `target: Reference` | target is a message row with lower id | participant at row | Advances the author's shared read position through the target message. Sending a message or reaction also advances the author's position through that event. |
 | `tag` | `target: Reference`, `tag` (1..40 after normalisation), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, tag key)`. The last event wins. At most 20 active tags per target; an activation that would exceed the limit is rejected and counted as `rejected`. The `moderation` flag never affects tags. |
 | `question` | `target: Reference`, `active: boolean` | target is a message row with lower id | author equals the target's author | Marks or unmarks the target as a question (ADR-009). The last event wins. A deleted target is no question. |
-| `vote` | `target: Reference`, `active: boolean` | target is a message row with lower id | participant at row, not the target's author | Sets the vote of `(target, author)` (ADR-009). The last event wins. |
+| `vote` | `target: Reference`, `active: boolean`, optional `value: 1 \| -1` (missing means `1`) | target is a message row with lower id; `value` is valid when present | participant at row, not the target's author | Sets the vote of `(target, author)` (ADR-009/020). The last event wins; `active: false` removes it. Forum-post score is upvotes minus downvotes. |
 | `reminder` | `rid: Reference`, `title` (1..80, not whitespace-only), `due` (integer Unix ms, ≥ 0), optional `note` (up to 300), `state: "open" \| "done" \| "deleted"` | fields valid | participant at row | Sets the whole state of reminder `rid` in this chat (ADR-013). The last event wins; `deleted` removes it. Never shown in the timeline. |
 | `joined`, `left` | none | | none (see 6.2) | Opens or closes a membership interval of the author. |
 | `chat.rename` | `name` (2..100 after trim) | | author is the owner | Display-name override. The last one wins. |
@@ -120,8 +120,8 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 | `avatar` | image attached to the event row | system chat with purpose `profiles`; typical image input cropped to a square and converted to PNG, input at most 5 MB | author updates their own avatar | Sets the author's avatar (ADR-014). |
 | `lobby.join` | `chat` (positive integer), `proof` (64 lowercase hex characters) | headerless lobby only | row carries a server-assigned `userhash` and proof matches the owner's nonce | QR lobby handshake request (ADR-019). The lobby is a convention, not an enforced secure group. |
 
-`forum.post` and its `delete` target are implemented in #58. The `vote.value` extension and
-forum scores remain planned for #59.
+`forum.post` and its `delete` target are implemented in #58; `vote.value` and forum scores are
+implemented in #59. Study-room votes continue to count active voters as before.
 
 Reserved and treated as unknown: `pin`, `broadcast`, `thread.*`, `chat.upgrade`. Unknown types
 are valid envelopes. They are hidden and counted. The system-only events `role.grant`,

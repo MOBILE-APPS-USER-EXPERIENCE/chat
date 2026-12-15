@@ -82,6 +82,7 @@ export default function StrictTimeline({
   onDelete,
   questions,
   onForward,
+  onForumVote,
 }: Readonly<{
   projection: ProjectChatResult | null;
   /** First unread message captured when this chat screen was opened. */
@@ -123,6 +124,7 @@ export default function StrictTimeline({
   };
   /** ADR-010: forwards an item; the row offers it only for messages with text. */
   onForward?: (item: TimelineItem) => void;
+  onForumVote?: (target: string, value: 1 | -1, active: boolean) => void;
 }>) {
   const [expandedGroups, setExpandedGroups] = useState<readonly number[]>([]);
   const entries = useMemo(
@@ -233,6 +235,7 @@ export default function StrictTimeline({
               onDelete={onDelete}
               {...questionProps(outsiderItem)}
               {...forwardProps}
+              onForumVote={onForumVote}
             />
           ))}
         </YStack>
@@ -285,6 +288,7 @@ export default function StrictTimeline({
         onDelete={onDelete}
         {...questionProps(timelineItem)}
         {...forwardProps}
+        onForumVote={onForumVote}
       />
     );
   };

@@ -5,6 +5,7 @@ import { Check, ClockFading, CloudUpload, OctagonX } from "@/components/icons";
 import MessageAttachment from "@/components/message-attachment";
 import MessageMarkdown from "@/components/message-markdown";
 import MessageOptionsButton from "@/components/message-options-button";
+import ForumVoteButton from "@/components/forum-vote-button";
 import { reactionLabel } from "@/components/message-reaction-picker";
 import QuestionVoteButton from "@/components/question-vote-button";
 import { Spacing } from "@/config/layout";
@@ -157,6 +158,7 @@ const StrictMessageRow = memo(function StrictMessageRow({
   onToggleVote,
   onToggleQuestion,
   onForward,
+  onForumVote,
 }: Readonly<{
   item: TimelineItem;
   time: number;
@@ -191,6 +193,7 @@ const StrictMessageRow = memo(function StrictMessageRow({
   onToggleQuestion?: (item: TimelineItem) => void;
   /** ADR-010: set when the item can be forwarded. */
   onForward?: (item: TimelineItem) => void;
+  onForumVote?: (target: string, value: 1 | -1, active: boolean) => void;
 }>) {
   const target = strictTarget(item);
   const forward = item.deleted === true ? null : parseForwardText(item.text);
@@ -321,6 +324,15 @@ const StrictMessageRow = memo(function StrictMessageRow({
           {question && (
             <QuestionVoteButton votes={question.votes} active={question.votedBySelf}
               onPress={question.isOwn || readOnly || !onToggleVote ? undefined : () => onToggleVote(question)} />
+          )}
+          {onForumVote && item.kind === "message" && item.deleted !== true && (
+            <ForumVoteButton
+              score={projection.forumVotes?.[target]?.score ?? 0}
+              ownVote={projection.forumVotes?.[target]?.ownVote ?? null}
+              onVote={readOnly || isOwn || item.eventId === null || pending !== undefined ||
+                item.participation === "outsider" ? undefined : (value) =>
+                  onForumVote(target, value, projection.forumVotes?.[target]?.ownVote !== value)}
+            />
           )}
           {(!readOnly || !!downloadable?.length) && (
             <MessageOptionsButton
