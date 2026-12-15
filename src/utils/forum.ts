@@ -21,12 +21,25 @@ export function selectForums(chats: readonly ChatRow[]): {
   };
 }
 
-export function sortForumPosts(posts: readonly ForumPost[]): ForumPost[] {
-  return [...posts].sort((a, b) => b.serverId - a.serverId);
 export function forumPostBody(projection: ProjectChatResult, ownerUserid: string | null) {
   if (ownerUserid === null) return undefined;
   return projection.timeline.find((item) =>
     item.kind === "message" && item.author.toLowerCase() === ownerUserid.toLowerCase());
 }
 
+export function sortForumPosts(
+  posts: readonly ForumPost[],
+  order: "newest" | "best" = "newest",
+  scores: Readonly<Record<number, number>> = {},
+): ForumPost[] {
+  return [...posts].sort((a, b) => {
+    if (order === "best") {
+      const left = scores[a.chat];
+      const right = scores[b.chat];
+      if (left === undefined && right !== undefined) return 1;
+      if (right === undefined && left !== undefined) return -1;
+      if (left !== undefined && right !== undefined && left !== right) return right - left;
+    }
+    return b.serverId - a.serverId;
+  });
 }

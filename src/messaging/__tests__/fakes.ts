@@ -4,7 +4,7 @@
  */
 import { buildChatName } from "@/envelope";
 import type { ChatSnapshot, RawMessageInput } from "../../storage/types";
-import { ChatNotFoundError } from "../errors";
+import { ChatNotFoundError, PollCancelledError } from "../errors";
 import type { OutgoingAttachments } from "../messageAttachments";
 import type { BinaryResultLike, ProfileInput, SyncApi } from "../ports";
 
@@ -122,7 +122,12 @@ export class FakeSyncApi implements SyncApi {
   async getMessages(
     chatId: number,
     fromId: number,
+    isCurrent?: () => boolean,
+    beforeStart?: () => Promise<void>,
   ): Promise<RawMessageInput[]> {
+    if (isCurrent && !isCurrent()) throw new PollCancelledError();
+    await beforeStart?.();
+    if (isCurrent && !isCurrent()) throw new PollCancelledError();
     await this.enter({ method: "getMessages", chatId, fromId });
     const list = this.messages.get(chatId);
     if (list === undefined) throw new ChatNotFoundError();

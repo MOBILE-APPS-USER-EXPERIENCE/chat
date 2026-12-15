@@ -1,14 +1,15 @@
 # ADR-020: Forums, posts and votes
 
-- Status: Proposed; forum creation and discovery in #57, posts in #58, votes in #59
+- Status: Proposed, pending team acceptance; forum creation and discovery in #57, posts in #58,
+  votes and score polling in #59
 - Extends: ADR-011 chat kinds, ADR-009 votes and ADR-007 event rules
 - Related: ADR-006, `docs/envelope-v1.md`
 
 ## Context
 
 Users need multiple public forums with separately readable discussions. The server has no forum,
-thread, voting or moderation primitives. Forum data is class A (ADR-006): it is derived from
-headers and projected events, not from new tables, settings or device-only state.
+thread, voting or moderation primitives. Posts and votes are class A (ADR-006): they are derived
+from headers and projected events. Only score-poll timing is device-only class C state.
 
 ## Decision
 
@@ -52,9 +53,23 @@ The target schedule for #58/#59 is:
    chat, with a 30-second gap between post-chat polls. Drop the queue when the feed closes.
 5. Unjoined forums are not polled and have no counts.
 
-Forum-post chats are excluded from the generic 30-second joined-chat polling rule. In #57 only
-header recognition, forum feed polling and this exclusion are implemented; post-chat score
-polling and its queue are follow-up work.
+Forum-post chats are excluded from the generic 30-second joined-chat polling rule. The score
+queue reads public post chats of the joined open feed, including ones the reader has not joined.
+It is subject to the shared request gate and its access-denied backoff. An unpolled score is
+unknown, not zero; the feed displays it as `–` and sorts it after known scores.
+
+Score-poll attempt timestamps are device-only class C data (ADR-006). The last global attempt
+is a scalar account setting; the last attempt per post is a scalar chat setting that is deleted
+with the chat. They are stored before a score request starts and again after it completes, so
+failed attempts and the global gap survive restarts when account storage is persistent. The web
+memory fallback loses them when the page is reloaded.
+
+### Probe result
+
+On 2026-12-15, a probe against the backup server (`https://api.chat.throin.de`) found that
+`getmessages` returned HTTP 200 and the seeded message for both a public chat and a private
+chat when the reading account had neither joined nor been invited. This describes the tested
+server, not an access-control guarantee for other servers.
 
 ## Honest limits
 

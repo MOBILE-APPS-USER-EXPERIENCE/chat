@@ -5,7 +5,7 @@ import { openTestDatabase } from '../../storage/__tests__/sqliteTestDb';
 import { createSqliteAccountStorage } from '../../storage/db/sqliteAccountStorage';
 import { MemoryAccountStorageFactory } from '../../storage/memory';
 import type { AccountStorage } from '../../storage/ports';
-import { AccessDeniedError, InvalidTokenError } from '../errors';
+import { AccessDeniedError, InvalidTokenError, PollCancelledError } from '../errors';
 import type { ChatActionsApi, CycleDetails, CycleResult, SyncConfig } from '../ports';
 import { DEFAULT_SYNC_CONFIG } from '../ports';
 import { SyncService } from '../syncService';
@@ -87,6 +87,26 @@ describe('SyncService defaults', () => {
 });
 
 describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
+    it('allows score reads only for public forum posts, without joining them', async () => {
+        const h = await harness(makeStorage);
+        const header = (kind: 'forum' | 'forum-post') =>
+            buildChatName({ kind, moderation: false, name: 'Forum' });
+        await h.storage.chats.applySnapshot([
+            snap(1, { name: header('forum-post'), visibility: 'public', joined: false }),
+            snap(2, { name: header('forum-post'), visibility: 'private', joined: false }),
+            snap(3, { name: header('forum'), visibility: 'public', joined: false }),
+        ], 1000);
+        h.api.messages.set(1, [msg(1)]);
+        expect(await h.service.pollNow(1)).toEqual({ status: 'skipped' });
+        expect(await h.service.pollForumScore(1, () => true)).toEqual({ status: 'ok', inserted: 1 });
+        expect(await h.service.pollForumScore(2, () => true)).toEqual({ status: 'skipped' });
+        expect(await h.service.pollForumScore(3, () => true)).toEqual({ status: 'skipped' });
+        expect(await h.service.pollForumScore(1, () => false)).toEqual({ status: 'aborted' });
+        expect(h.api.callsOf('getMessages').map(call => call.chatId)).toEqual([1]);
+        h.api.failWith('getMessages', new PollCancelledError(), { chatId: 1 });
+        expect(await h.service.pollForumScore(1, () => true)).toEqual({ status: 'aborted' });
+    });
+
     it('does not poll forum posts in the generic tier or unjoined forums', async () => {
         const h = await harness(makeStorage);
         const header = (kind: 'forum' | 'forum-post') =>

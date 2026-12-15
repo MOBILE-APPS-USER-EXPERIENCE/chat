@@ -17,6 +17,7 @@ import {
   ChatActionRejectedError,
   ChatNotFoundError,
   InvalidTokenError,
+  PollCancelledError,
 } from "./errors";
 import type { RequestGate } from "./requestGate";
 import {
@@ -76,11 +77,14 @@ async function translated<T>(
   }
 }
 
-function throughGate<T>(
+async function throughGate<T>(
   gate: RequestGate | undefined,
   operation: () => Promise<T>,
+  beforeStart?: () => Promise<void>,
 ): Promise<T> {
-  return gate === undefined ? operation() : gate.run(operation);
+  if (gate !== undefined) return gate.run(operation, beforeStart);
+  await beforeStart?.();
+  return operation();
 }
 
 export function createSharedImageApi(gate: RequestGate, isCurrent: () => boolean): SharedImageApi {
@@ -144,12 +148,15 @@ export function createSyncApi(
       if (dropped > 0) options.onProfilesDropped?.(dropped);
       return profiles;
     },
-    async getMessages(chatId, fromId) {
-      const messages = await throughGate(gate, () =>
-        translated(true, () =>
-          getMessages({ fromid: fromId, chatid: chatId, useAdminKey: false }),
-        ),
-      );
+    async getMessages(chatId, fromId, isCurrent, beforeStart) {
+      const prepare = async () => {
+        if (isCurrent && !isCurrent()) throw new PollCancelledError();
+        await beforeStart?.();
+        if (isCurrent && !isCurrent()) throw new PollCancelledError();
+      };
+      const request = () => translated(true, () =>
+        getMessages({ fromid: fromId, chatid: chatId, useAdminKey: false }));
+      const messages = await throughGate(gate, request, prepare);
       return toRawMessageInputs(messages, timeZone);
     },
     async getPhoto(photoId) {

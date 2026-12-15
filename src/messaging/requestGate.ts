@@ -38,7 +38,7 @@ export class RequestGate {
       throw new Error("RequestGate requires at least one backoff step");
   }
 
-  run<T>(fn: () => Promise<T>): Promise<T> {
+  run<T>(fn: () => Promise<T>, beforeStart?: () => Promise<void>): Promise<T> {
     let isProbe = false;
     if (this.blockedUntilValue !== null) {
       if (this.now() < this.blockedUntilValue || this.probeInFlight)
@@ -51,7 +51,7 @@ export class RequestGate {
       this.queue.push({
         run: async () => {
           try {
-            resolve(await this.execute(fn, isProbe));
+            resolve(await this.execute(fn, isProbe, beforeStart));
           } catch (error) {
             reject(error);
             if (error instanceof AccessDeniedError)
@@ -97,7 +97,9 @@ export class RequestGate {
     }
   }
 
-  private async execute<T>(fn: () => Promise<T>, isProbe: boolean): Promise<T> {
+  private async execute<T>(
+    fn: () => Promise<T>, isProbe: boolean, beforeStart?: () => Promise<void>,
+  ): Promise<T> {
     let started = false;
     try {
       if (this.blockedUntilValue !== null && !isProbe)
@@ -106,6 +108,7 @@ export class RequestGate {
       if (this.blockedUntilValue !== null && !isProbe)
         throw new AccessDeniedError();
 
+      await beforeStart?.();
       this.lastStartedAt = this.now();
       started = true;
       const result = await fn();

@@ -17,6 +17,8 @@ export const ACCOUNT_SETTINGS = {
   learning_status: { class: "B" },
   /** In-app permissions, only `denied` / `always` per area (`src/utils/app-permissions.ts`). */
   permissions: { class: "C" },
+  /** Last forum score-poll attempt on this device, Unix milliseconds. */
+  forum_score_poll: { class: "C" },
 } as const;
 
 export const CHAT_SETTINGS = {
@@ -27,6 +29,8 @@ export const CHAT_SETTINGS = {
   left: { class: "C" },
   mute: { class: "B" },
   read_marker: { class: "B" },
+  /** Last score-poll attempt for this post chat, Unix milliseconds. */
+  forum_score_poll: { class: "C" },
 } as const;
 
 export type AccountSettingKey = keyof typeof ACCOUNT_SETTINGS;

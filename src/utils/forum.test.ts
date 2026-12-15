@@ -31,3 +31,12 @@ test("sorts posts newest first without mutating the projection", () => {
   expect(sortForumPosts(posts).map((post) => post.serverId)).toEqual([3, 2, 1]);
   expect(posts.map((post) => post.serverId)).toEqual([1, 3, 2]);
 });
+
+test("sorts best by score, unknown last and newest first on ties", () => {
+  const posts = [1, 2, 3, 4, 5].map((serverId) => ({
+    serverId, eventId: `event-${serverId}`, author: "owner", chat: serverId, title: "Post", preview: "",
+  }));
+  expect(sortForumPosts(posts, "best", { 1: -1, 2: 3, 4: 0, 5: 3 }).map((post) => post.chat))
+    .toEqual([5, 2, 4, 1, 3]);
+  expect(posts.map((post) => post.chat)).toEqual([1, 2, 3, 4, 5]);
+});

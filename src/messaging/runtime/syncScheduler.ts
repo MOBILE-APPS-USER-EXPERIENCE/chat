@@ -4,7 +4,7 @@ import type { NewEnvelopeEvent } from "../../envelope";
 import type { AccountStorage } from "../../storage/ports";
 import type { ChatRow } from "../../storage/types";
 import { ChatActions, type ChatActionResult } from "../chatActions";
-import { ChatActionRejectedError, ChatDeletionIncompleteError, InvalidTokenError, PendingOutboxError } from "../errors";
+import { AccessDeniedError, ChatActionRejectedError, ChatDeletionIncompleteError, InvalidTokenError, PendingOutboxError } from "../errors";
 import type { OutgoingAttachments } from "../messageAttachments";
 import { OutboxService, type OutboxDeps } from "../outboxService";
 import type {
@@ -24,8 +24,25 @@ import { chatHeaderOf } from "../../envelope";
 import { SyncService } from "../syncService";
 import type { ForegroundSignal } from "./foregroundSignal";
 import type { StorageEvents } from "./storageEvents";
+import { emptyForumScoreQueue, nextForumScorePoll } from "./forumScoreQueue";
 
 const DEFAULT_INTERVAL_MS = 5000;
+const FORUM_SCORE_POLL = "forum_score_poll";
+
+class ForumScoreStorageError extends Error {
+  constructor() {
+    super("Could not save forum score polling time.");
+  }
+}
+
+function scorePollTime(row: { value: string } | null): number | null {
+  if (row === null) return null;
+  const value: unknown = JSON.parse(row.value);
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error("Invalid forum score polling time.");
+  }
+  return value;
+}
 
 export type SessionLike = {
   getState(): {
@@ -92,6 +109,7 @@ export class SyncScheduler {
   private chatActions: ChatActions | null = null;
   private syncApi: SyncApi | null = null;
   private openChatId: number | null = null;
+  private forumScoreQueue = emptyForumScoreQueue();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight = false;
   private outboxDrainState: { inFlight: boolean; dirty: boolean } | null = null;
@@ -167,6 +185,7 @@ export class SyncScheduler {
     this.syncApi = null;
     this.storage = null;
     this.currentAccountId = null;
+    this.forumScoreQueue = emptyForumScoreQueue();
     this.healedJoinedChats = new Set<number>();
     this.remotelyDeletedChats.clear();
     this.resetStatus();
@@ -183,6 +202,9 @@ export class SyncScheduler {
 
   setOpenChatId(chatId: number | null): void {
     this.openChatId = chatId;
+    if (chatId !== this.forumScoreQueue.feedId) {
+      this.forumScoreQueue = nextForumScorePoll(this.forumScoreQueue, null, [], this.deps.now()).state;
+    }
   }
 
   getAccountStorage(): AccountStorage | null {
@@ -574,6 +596,7 @@ export class SyncScheduler {
     this.chatActions = null;
     this.storage = null;
     this.healedJoinedChats = new Set<number>();
+    this.forumScoreQueue = emptyForumScoreQueue();
     this.remotelyDeletedChats.clear();
     this.currentAccountId = nextAccountId;
     this.resetStatus();
@@ -680,6 +703,99 @@ export class SyncScheduler {
       // The outbox is drained alongside an ok sync cycle, not alongside token/offline/aborted results.
       await this.runOutboxDrain(generation);
       await this.healJoinedEvents(generation, result);
+      try {
+        await this.pollForumScore(generation);
+      } catch (error) {
+        if (generation === this.generation) {
+          console.warn("Loading forum score queue failed.", error);
+          this.setStatus("storage_error");
+        }
+      }
+    }
+  }
+
+  private async pollForumScore(generation: number): Promise<void> {
+    const storage = this.storage;
+    const service = this.syncService;
+    const feedId = this.openChatId;
+    const session = this.deps.session.getState();
+    if (storage === null || service === null || feedId === null ||
+        session.status !== "signed_in" || session.account === undefined ||
+        this.deps.isAccessBlocked?.()) return;
+    const isStillOpen = () => !this.stopped && generation === this.generation &&
+      this.openChatId === feedId && this.deps.foreground.isForeground();
+    const [feed, chats] = await Promise.all([storage.chats.get(feedId), storage.chats.list()]);
+    if (!isStillOpen()) return;
+    if (feed === null || !feed.joined || feed.missingSince !== null || feed.goneAt !== null ||
+        chatHeaderOf(feed)?.kind !== "forum") return;
+    const [members, rows] = await Promise.all([
+      storage.chats.listMembers(feedId), storage.messages.listAll(feedId),
+    ]);
+    if (!isStillOpen()) return;
+    const selfUserid = session.account.userid;
+    const projection = projectChatMemoized({
+      chat: feed, members, rows, selfUserid,
+      input: toProjectionInput({ chat: feed, members, rows, selfUserid, postChats: postChatsOf(chats) }),
+    });
+    const postIds = new Set(projection.forumPosts.map((post) => post.chat));
+    const postChats = chats.filter((chat) => postIds.has(chat.id) && chat.visibility === "public" &&
+      chat.missingSince === null && chat.goneAt === null && chatHeaderOf(chat)?.kind === "forum-post");
+    const [globalSetting, posts] = await Promise.all([
+      storage.accountSettings.get(FORUM_SCORE_POLL),
+      Promise.all(postChats.map(async (chat) => {
+        const setting = await storage.chatSettings.get(chat.id, FORUM_SCORE_POLL);
+        const last = Math.max(chat.lastPolledAt ?? -Infinity, scorePollTime(setting) ?? -Infinity);
+        return { id: chat.id, lastPolledAt: last === -Infinity ? null : last };
+      })),
+    ]);
+    if (!isStillOpen()) return;
+    const lastGlobal = Math.max(this.forumScoreQueue.lastPostPollAt ?? -Infinity,
+      scorePollTime(globalSetting) ?? -Infinity);
+    const queue = { ...this.forumScoreQueue, lastPostPollAt: lastGlobal === -Infinity ? null : lastGlobal };
+    const next = nextForumScorePoll(queue, feedId, posts, this.deps.now());
+    this.forumScoreQueue = next.state;
+    if (next.chatId === null || !isStillOpen()) return;
+    const chatId = next.chatId;
+    let started = false;
+    const recordAttempt = async () => {
+      const now = this.deps.now();
+      try {
+        await storage.accountSettings.set(FORUM_SCORE_POLL, JSON.stringify(now), now);
+        await storage.chatSettings.set(chatId, FORUM_SCORE_POLL, JSON.stringify(now), now);
+      } catch (error) {
+        console.warn("Saving forum score polling time failed.", error);
+        throw new ForumScoreStorageError();
+      }
+    };
+    try {
+      const result = await service.pollForumScore(chatId, isStillOpen, async () => {
+        await recordAttempt();
+        started = true;
+      });
+      if (!isStillOpen()) return;
+      if (result.status === "ok" || result.status === "reset") {
+        this.deps.events.emitMessages(chatId);
+        this.projectAfterPoll(chatId, result);
+      }
+    } catch (error) {
+      if (!isStillOpen()) return;
+      if (error instanceof AccessDeniedError) this.setStatus("access_denied");
+      else if (error instanceof InvalidTokenError) this.setStatus("invalid_token");
+      else if (error instanceof ForumScoreStorageError) this.setStatus("storage_error");
+      else if (this.deps.isNetworkError(error)) this.setStatus("offline");
+      else console.warn("Forum score poll failed.", error);
+    } finally {
+      if (started && generation === this.generation) {
+        const finishedAt = this.deps.now();
+        const lastAttemptAt = new Map(this.forumScoreQueue.lastAttemptAt);
+        lastAttemptAt.set(chatId, finishedAt);
+        this.forumScoreQueue = { ...this.forumScoreQueue, lastAttemptAt, lastPostPollAt: finishedAt };
+        try {
+          await recordAttempt();
+        } catch {
+          if (generation === this.generation) this.setStatus("storage_error");
+        }
+      }
     }
   }
 

@@ -32,6 +32,7 @@
 | Join a post and comment | Join: no; comment: yes after joining | Joining requires the server. Comments are `message` events with `replyTo`, queued through the outbox. |
 | Hide a post | Yes, queued | A `delete` event hides the feed row in this app; the original server data remains. |
 | Vote on a post or comment | Yes after joining the post | A `vote` event is queued through the outbox and applied optimistically; failed changes can be discarded. Votes are client conventions, not protected or enforced. |
+| Forum feed scores and sorting | Yes, for previously polled post chats | Scores are projected from local rows; `–` means never polled. Best sorts unknown scores last. Scores can be incomplete or forged. |
 
 Quellen: [src/messaging/outboxService.ts](/src/messaging/outboxService.ts), [src/messaging/chatActions.ts](/src/messaging/chatActions.ts), [src/session/sessionService.ts](/src/session/sessionService.ts), [src/hooks/use-messages.ts](/src/hooks/use-messages.ts).
 
@@ -112,7 +113,7 @@ Quellen: [src/messaging/runtime/syncScheduler.ts](/src/messaging/runtime/syncSch
 - Profile werden höchstens alle 10 Minuten angefragt.
 - Der geöffnete Chat wird in jedem Takt angefordert.
 - Andere beigetretene Chats werden höchstens alle 30 s angefordert.
-- Joined forum feeds follow the same schedule; an open feed or post is polled every 5 s. Forum-post chats are excluded from generic 30 s polling. Score polling remains planned for #59.
+- Joined forum feeds follow the same schedule; an open feed or post is polled every 5 s. Forum-post chats are excluded from generic 30 s polling. While a joined feed is open, its public post chats are refreshed round-robin for scores, at most once per 10 minutes per post and with at least 30 seconds between post polls. Closing the feed drops the queue; an open post uses the normal open-chat interval instead. Unjoined forums have no score queue. All requests use the shared gate and backoff. Device-only account and chat settings retain attempt timestamps across restarts when storage is persistent; the web memory fallback loses them on reload.
 - Forum posts are projected only when their referenced post chat and server owner match. A known public post chat missing from a successful chat snapshot is hidden until it returns.
 - Nach einem erfolgreichen Chat-Snapshot reconciliert der Sync beide System-Purposes (`admin`, `profiles`) mindestens einmal pro normaler Chatlisten-Aktualisierung: für jeden Purpose wird der gültige Header-Chat mit der niedrigsten ID ausgewählt, der ausgewählte Chat wird bei Bedarf beigetreten und ein `joined`-Ereignis wird eingereiht.
 - Fehlende System-Chats werden erst erstellt, nachdem ein vollständiger Chat-Snapshot des Servers vorliegt. Die erzeugten Namen tragen den System-Header `purpose`; die Auswahl erfolgt ausschließlich über diesen Header, nie über den Namen. Wenn beim Anlegen eine niedrigere ID desselben Purpose auftaucht, wird der neu angelegte Chat wieder gelöscht.
@@ -216,11 +217,13 @@ Quellen: [src/storage/accountStorageManager.ts](/src/storage/accountStorageManag
 | O-65 | Join forum | With another account browse and join a forum; retry while offline | Online it appears in My Forums; offline joining displays the network error | | | not tested |
 | O-66 | Forum visibility | Check chat list, pickers, public browse, invites and search | Forums and forum-post chats do not appear in ordinary lists or search | | | not tested |
 | O-67 | Duplicate forum names | Create two forums with the same name | Both remain independently visible and joinable | | | not tested |
-| O-68 | Create post | Join a forum, create a post, open it as another account and send a comment | The feed shows title, preview, author, time and “–”; the post body is pinned, joining is shown and the comment appears as a reply | | | not tested |
+| O-68 | Create post | Join a forum, create a post, open it as another account and send a comment | The feed shows title, preview, author, time and the score (or “–” before the first poll); the post body is pinned, joining is shown and the comment appears as a reply | | | not tested |
 | O-69 | Interrupted creation | Kill the app after the post chat is created but before the feed event is queued | No incomplete post appears in the feed; an orphan chat may remain hidden | | | not tested |
 | O-70 | Forged post | Use curl with one account to send `forum.post` referencing another account's post chat | The event is rejected and no post appears | | | not tested |
 | O-71 | Hide post | As author, or as the owner of a moderated forum, confirm hiding a post | The row disappears in this app; original server data remains readable | | | not tested |
 | O-72 | Two forums | Create posts in two different joined forums | Each feed contains only its own posts; opening and returning to each feed resumes its polling | | | not tested |
 | O-73 | Forum votes | With two accounts, vote up and down on the other account's post and comment; switch direction, then press the active direction again | Scores and highlights converge after sync; switching replaces the vote, pressing again removes it; own messages cannot be voted on | | | not tested |
 | O-74 | Offline forum vote | In a joined post go offline, vote, then reconnect; separately discard a failed vote with “Verwerfen” | The score changes immediately, sends after reconnect and does not duplicate; discarding removes the failed optimistic change | | | not tested |
+| O-75 | Forum score polling | Observe requests in the sync status or network log while opening a joined feed with several posts, then open a post and close the feed | Feed polls every 5 s; score polls have a 30 s gap and a 10 min per-post minimum; the open post uses 5 s polling, and no score queue remains after closing the feed | | | not tested |
 | O-76 | Forged votes | Using curl and a test account, post encoded `vote` events as the target author and as a non-participant without a valid membership interval | Both votes are rejected by the client projection and do not change the score; the server itself does not enforce these rules | | | not tested |
+| O-77 | Feed ordering | With known positive, zero and negative scores plus an unpolled post, select “Beste”, then “Neueste” | Best orders known scores descending and unknown last; Newest orders by feed event ID descending | | | not tested |

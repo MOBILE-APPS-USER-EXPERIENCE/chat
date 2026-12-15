@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ScrollView, Spinner, Text, XStack, YStack } from "tamagui";
 
 import ConfirmDialog from "@/components/confirm-dialog";
@@ -9,13 +9,14 @@ import { Spacing } from "@/config/layout";
 import type { ForumPost } from "@/envelope";
 import { useChats } from "@/hooks/use-chats";
 import { useForumFeed } from "@/hooks/use-forum-feed";
+import { useForumScores } from "@/hooks/use-forum-scores";
 import { useNow } from "@/hooks/use-now";
 import { useProfiles } from "@/hooks/use-profiles";
 import { chatWriter, syncRuntime } from "@/messaging/runtime";
 import { useSession } from "@/session/useSession";
 import { chatHeader, chatTitle } from "@/utils/chat-header";
 import { formatChatListTime } from "@/utils/chat-list-view";
-import { selectForums } from "@/utils/forum";
+import { selectForums, sortForumPosts } from "@/utils/forum";
 import { profileName } from "@/utils/strict-timeline";
 
 export default function ForumDetailScreen() {
@@ -30,6 +31,9 @@ function ForumDetail({ chatId, selfUserid }: Readonly<{ chatId: number; selfUser
   const forum = selectForums(chats).joined.find((chat) => chat.id === chatId);
   const openForumId = forum === undefined ? null : chatId;
   const feed = useForumFeed(chatId, selfUserid);
+  const { scores, error: scoresError } = useForumScores(feed.posts, selfUserid);
+  const [sort, setSort] = useState<"newest" | "best">("newest");
+  const posts = useMemo(() => sortForumPosts(feed.posts, sort, scores), [feed.posts, sort, scores]);
   const { profiles } = useProfiles();
   const now = useNow(60_000);
   const [deleting, setDeleting] = useState<ForumPost | null>(null);
@@ -66,12 +70,20 @@ function ForumDetail({ chatId, selfUserid }: Readonly<{ chatId: number; selfUser
             <Button onPress={() => router.push({ pathname: "/forum/create", params: { chatId: String(chatId) } })}>
               Beitrag erstellen
             </Button>
+            <XStack gap={Spacing.two}>
+              <Button size="sm" variant={sort === "newest" ? undefined : "quiet"}
+                aria-pressed={sort === "newest"} onPress={() => setSort("newest")}>Neueste</Button>
+              <Button size="sm" variant={sort === "best" ? undefined : "quiet"}
+                aria-pressed={sort === "best"} onPress={() => setSort("best")}>Beste</Button>
+            </XStack>
+            <Text color="textSecondary">Bewertungen sind nicht geschützt und können unvollständig sein.</Text>
+            {scoresError && <Text color="error">Bewertungen konnten nicht geladen werden.</Text>}
             {!!actionError && <Text color="error">{actionError}</Text>}
             {Object.values(feed.pending).some((item) => item.status === "failed") && (
               <Text color="error">Ein Beitrag oder eine Änderung konnte noch nicht gesendet werden.</Text>
             )}
             {feed.posts.length === 0 && <Text color="textSecondary">Noch keine Beiträge</Text>}
-            {feed.posts.map((post) => {
+            {posts.map((post) => {
               const time = feed.times[post.serverId];
               const canDelete = post.author === selfUserid.toLowerCase() ||
                 (forum.ownerUserid?.toLowerCase() === selfUserid.toLowerCase() && chatHeader(forum)?.moderation === true);
@@ -83,7 +95,7 @@ function ForumDetail({ chatId, selfUserid }: Readonly<{ chatId: number; selfUser
                   {!!post.preview && <Text color="textSecondary">{post.preview}</Text>}
                   <XStack items="center" justify="space-between" gap={Spacing.two}>
                     <Text color="textSecondary" flex={1}>
-                      {profileName(post.author, profiles)} · {time === undefined ? "–" : formatChatListTime(time, now)} · –
+                      {profileName(post.author, profiles)} · {time === undefined ? "–" : formatChatListTime(time, now)} · {scores[post.chat] ?? "–"}
                     </Text>
                     {canDelete && <Button size="sm" onPress={() => setDeleting(post)}>Ausblenden</Button>}
                   </XStack>
