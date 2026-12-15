@@ -21,6 +21,7 @@ import {
   InvalidServerDataError,
   InvalidTokenError,
   ChatActionRejectedError,
+  PollCancelledError,
 } from "../errors";
 import { RequestGate } from "../requestGate";
 import type { SyncApi } from "../ports";
@@ -102,6 +103,19 @@ const invoke = (api: SyncApi, method: Method): Promise<unknown> =>
       : api.getMessages(3, 7);
 
 describe("createSyncApi", () => {
+  it("does not start a queued message read after its owner closes", async () => {
+    let time = 0;
+    let current = true;
+    const gate = new RequestGate({
+      now: () => time,
+      sleep: async (milliseconds) => { time += milliseconds; current = false; },
+    });
+    const api = createSyncApi(undefined, gate);
+    await api.getChats();
+    await expect(api.getMessages(3, 0, () => current)).rejects.toBeInstanceOf(PollCancelledError);
+    expect(messagesMock).not.toHaveBeenCalled();
+  });
+
   it("passes useAdminKey false in all three calls", async () => {
     const api = createSyncApi();
     await api.getChats();

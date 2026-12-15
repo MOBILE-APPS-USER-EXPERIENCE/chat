@@ -75,6 +75,19 @@ export class SyncService {
         }
     }
 
+    /** Score reads are the only unjoined reads, and are limited to public forum-post chats. */
+    async pollForumScore(
+        chatId: number, isStillOpen: () => boolean, beforeRequest?: () => Promise<void>,
+    ): Promise<PollResult> {
+        if (!this.alive() || !isStillOpen()) return { status: 'aborted' };
+        try {
+            return await this.pollSerialized(chatId, true, isStillOpen, beforeRequest);
+        } catch (error) {
+            if (error instanceof InvalidTokenError && this.alive()) this.deps.onInvalidToken?.();
+            throw error;
+        }
+    }
+
     /**
      * Refreshes only the chat list. If a cycle is already running, wait for it to finish first
      * and then fetch once more, so a stale snapshot cannot overwrite a newer server snapshot.
@@ -228,6 +241,7 @@ export class SyncService {
         // Other chats: only when due, one request at a time (sequential, to spare the server).
         for (const row of rows) {
             if (!this.isResolvedSystemChat(row, lowestSystem)) continue;
+            if (chatHeaderOf(row)?.kind === 'forum-post') continue;
             if (handled.has(row.id) || !row.joined || row.missingSince !== null || row.goneAt !== null) continue;
             if (!this.isDue(this.lastOtherPollAt.get(row.id), this.config.otherChatsIntervalMs)) continue;
             handled.add(row.id);
@@ -237,6 +251,8 @@ export class SyncService {
         // Chats that getchats stopped listing: existence check, at most once per interval.
         for (const row of rows) {
             if (!this.isResolvedSystemChat(row, lowestSystem)) continue;
+            const kind = chatHeaderOf(row)?.kind;
+            if (kind === 'forum-post' || (kind === 'forum' && !row.joined)) continue;
             if (handled.has(row.id) || row.missingSince === null || row.goneAt !== null ||
                 row.polledUpTo <= 0) continue;
             if (!this.isDue(this.lastMissingCheckAt.get(row.id), this.config.missingCheckIntervalMs)) continue;
@@ -367,14 +383,18 @@ export class SyncService {
 
     // ---- per-chat operations (serialized) --------------------------------------------------
 
-    private pollSerialized(chatId: number): Promise<PollResult> {
+    private pollSerialized(
+        chatId: number, forumScore = false, isStillOpen: () => boolean = () => true,
+        beforeRequest?: () => Promise<void>,
+    ): Promise<PollResult> {
         return this.serialized(chatId, () => pollChat(chatId, {
             api: this.deps.api,
             chats: this.deps.storage.chats,
             messages: this.deps.storage.messages,
             now: () => this.deps.now(),
-            isCurrent: () => this.alive(),
-        }));
+            isCurrent: () => this.alive() && isStillOpen(),
+            beforeRequest,
+        }, forumScore));
     }
 
     /** True only when an empty existence probe newly marks the chat gone. */

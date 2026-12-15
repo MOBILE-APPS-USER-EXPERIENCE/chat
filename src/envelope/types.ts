@@ -1,5 +1,5 @@
 // src_envelope_types.ts
-export type ChatKind = "group" | "direct" | "personal" | "system" | "study-room";
+export type ChatKind = "group" | "direct" | "personal" | "system" | "study-room" | "forum" | "forum-post";
 export type SystemPurpose = "admin" | "profiles";
 
 /** The decoded chat header (envelope spec section 3). The server chat name is `cc1.<base64url JSON>`. */
@@ -28,6 +28,12 @@ export interface DeletePayload {
   target: Reference;
 }
 
+export interface ForumPostPayload {
+  chat: number;
+  title: string;
+  preview: string;
+}
+
 export interface ReactionPayload {
   target: Reference;
   emoji: string;
@@ -50,10 +56,11 @@ export interface QuestionPayload {
   active: boolean;
 }
 
-/** ADR-009: the vote of one participant for a question. */
+/** ADR-009/020: the vote of one participant for a message. */
 export interface VotePayload {
   target: Reference;
   active: boolean;
+  value?: 1 | -1;
 }
 
 /** ADR-013: a deadline in a chat (lab chats in the UI). The last event per `rid` wins. */
@@ -132,6 +139,7 @@ export type KnownEventType =
   | "message"
   | "edit"
   | "delete"
+  | "forum.post"
   | "reaction"
   | "read"
   | "tag"
@@ -157,6 +165,7 @@ export type KnownEventPayload =
   | MessagePayload
   | EditPayload
   | DeletePayload
+  | ForumPostPayload
   | ReactionPayload
   | ReadPayload
   | TagPayload
@@ -185,6 +194,7 @@ export type KnownEnvelopeEvent =
   | EnvelopeEvent<"message", MessagePayload>
   | EnvelopeEvent<"edit", EditPayload>
   | EnvelopeEvent<"delete", DeletePayload>
+  | EnvelopeEvent<"forum.post", ForumPostPayload>
   | EnvelopeEvent<"reaction", ReactionPayload>
   | EnvelopeEvent<"read", ReadPayload>
   | EnvelopeEvent<"tag", TagPayload>
@@ -268,7 +278,14 @@ export interface ProjectChatInput {
   rows: ProjectionRow[];
   participants: string[];
   selfUserid: string | null;
+  postChats?: ReadonlyMap<number, { ownerUserid: string | null; kind: ChatKind; gone: boolean }>;
   registeredSettings?: Readonly<Record<string, (value: unknown) => boolean>>;
+}
+
+export interface ForumPost extends ForumPostPayload {
+  eventId: string;
+  serverId: number;
+  author: string;
 }
 
 export type TimelineKind = "message" | "system" | "unreadable" | "newer-version";
@@ -307,6 +324,7 @@ export interface ProjectChatResult {
   header: ChatHeader | null;
   displayName: string;
   timeline: TimelineItem[];
+  forumPosts: ForumPost[];
   reactions: Record<string, Record<string, string[]>>;
   /** Highest message server id each author has read in this chat. */
   readMarkers: Record<string, number>;
@@ -315,6 +333,8 @@ export interface ProjectChatResult {
   questions: string[];
   /** ADR-009: authors with an active vote, per target. */
   votes: Record<string, string[]>;
+  /** ADR-020: vote totals for forum-post messages. */
+  forumVotes?: Record<string, { up: number; down: number; score: number; ownVote: 1 | -1 | null }>;
   /** ADR-013: reminders that are not deleted, by due time. */
   reminders: ReminderState[];
   preferences: Record<string, Record<string, unknown>>;

@@ -8,7 +8,7 @@ const MAX_TEXT = 48_000;
 const MAX_DEPTH = 8;
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 const TYPE = /^[a-z][a-z0-9.]{0,31}$/;
-const KINDS = new Set(["group", "direct", "personal", "system", "study-room"]);
+const KINDS = new Set(["group", "direct", "personal", "system", "study-room", "forum", "forum-post"]);
 const PURPOSES = new Set(["admin", "profiles"]);
 const HEADER = /^cc1\.([A-Za-z0-9_-]+)$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
@@ -126,6 +126,16 @@ valid("attachment-only message", { id: id(13), type: "message",
     payload: { text: "", attachments: { photo: "Foto.png", file: "Notizen.pdf" } } });
 valid("unknown fields are kept in the payload, the envelope ignores extras", { id: id(7), type: "future.type", payload: { anything: [1, 2, { deep: true }] } });
 valid("QR lobby join", { id: id(15), type: "lobby.join", payload: { chat: 42, proof: "a".repeat(64) } });
+// These payloads are codec-valid; their domain validity is specified by ADR-020 for #58/#59.
+valid("forum post valid payload", { id: id(16), type: "forum.post", payload: { chat: 42, title: "Title", preview: "" } });
+valid("forum post valid upper limits", { id: id(20), type: "forum.post", payload: { chat: 1, title: "x".repeat(100), preview: "x".repeat(300) } });
+valid("forum post domain-invalid chat", { id: id(17), type: "forum.post", payload: { chat: 0, title: "Title", preview: "" } });
+valid("forum post domain-invalid title", { id: id(21), type: "forum.post", payload: { chat: 1, title: "", preview: "" } });
+valid("forum post domain-invalid preview", { id: id(22), type: "forum.post", payload: { chat: 1, title: "Title", preview: "x".repeat(301) } });
+valid("vote down", { id: id(18), type: "vote", payload: { target: id(1), active: true, value: -1 } });
+valid("vote up", { id: id(19), type: "vote", payload: { target: id(1), active: true, value: 1 } });
+valid("vote legacy", { id: id(23), type: "vote", payload: { target: id(1), active: true } });
+valid("vote domain-invalid value", { id: id(24), type: "vote", payload: { target: id(1), active: true, value: 0 } });
 
 const bad = (name, text, reason) => cases.invalid.push({ name, text, expect: { ok: false, reason } });
 bad("plain text", "hello", "not_cc1");
@@ -175,6 +185,10 @@ hdr("profiles system header", header({ kind: "system", purpose: "profiles" }),
     { kind: "system", moderation: false, name: "profiles", purpose: "profiles" });
 hdr("study room header", header({ kind: "study-room", name: "Musterprüfung 3 · AlgoDat · Blatt 6" }),
     parsed("study-room", false, "Musterprüfung 3 · AlgoDat · Blatt 6"));
+hdr("forum header", header({ kind: "forum", moderation: true, name: "Forum" }), parsed("forum", true, "Forum"));
+hdr("forum moderation defaults to false", header({ kind: "forum", name: "Forum" }), parsed("forum", false, "Forum"));
+hdr("forum post header", header({ kind: "forum-post", moderation: false, name: "Post" }), parsed("forum-post", false, "Post"));
+hdr("forum post moderation defaults to false", header({ kind: "forum-post", name: "Post" }), parsed("forum-post", false, "Post"));
 hdr("name may contain angle brackets, quotes and emoji", header({ kind: "group", name: "a<b> \"c\" 🎉" }),
     parsed("group", false, "a<b> \"c\" 🎉"));
 hdr("name of 100 characters", header({ kind: "group", name: "a".repeat(100) }), parsed("group", false, "a".repeat(100)));
@@ -185,7 +199,7 @@ hdr("moderation is true only for the boolean true", header({ kind: "group", mode
 hdr("no header", "Mathe", null);
 hdr("old bracket style is not a header", `[${header({ kind: "group", name: "Name" })}] Name`, null);
 hdr("text after the header", `${header({ kind: "group", name: "Name" })} Name`, null);
-hdr("unknown kind", header({ kind: "forum", name: "Name" }), null);
+hdr("unknown kind", header({ kind: "unknown", name: "Name" }), null);
 hdr("system header without purpose", header({ kind: "system" }), null);
 hdr("system header with name", header({ kind: "system", purpose: "admin", name: "Admin" }), null);
 hdr("system header with invalid purpose", header({ kind: "system", purpose: "other" }), null);

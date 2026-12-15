@@ -70,8 +70,9 @@ function buildSnapshot(id: number, name: string): ChatSnapshot {
 
 function Harness({
   onResult,
-}: Readonly<{ onResult: (result: ReturnType<typeof useChats>) => void }>) {
-  const result = useChats({ joined: true });
+  includeForums = false,
+}: Readonly<{ onResult: (result: ReturnType<typeof useChats>) => void; includeForums?: boolean }>) {
+  const result = useChats({ joined: true, includeForums });
   onResult(result);
   return null;
 }
@@ -127,6 +128,27 @@ describe("useChats", () => {
       await flush();
     });
     expect(latest?.chats.map((chat) => chat.id)).toEqual([1]);
+    renderer?.unmount();
+  });
+
+  test("includes forums only for the forum area, never forum posts", async () => {
+    await storage.chats.applySnapshot([
+      buildSnapshot(1, buildChatName({ kind: "forum", moderation: false, name: "Forum" })),
+      buildSnapshot(2, buildChatName({ kind: "forum-post", moderation: false, name: "Post" })),
+      buildSnapshot(3, buildChatName({ kind: "group", moderation: false, name: "Group" })),
+    ], 0);
+    let standard: ReturnType<typeof useChats> | undefined;
+    let forumArea: ReturnType<typeof useChats> | undefined;
+    let renderer: ReturnType<typeof create> | undefined;
+    await act(async () => {
+      renderer = create(React.createElement(React.Fragment, null,
+        React.createElement(Harness, { onResult: (result) => { standard = result; } }),
+        React.createElement(Harness, { includeForums: true, onResult: (result) => { forumArea = result; } }),
+      ));
+      await flush();
+    });
+    expect(standard?.chats.map((chat) => chat.id)).toEqual([3]);
+    expect(forumArea?.chats.map((chat) => chat.id)).toEqual([1, 3]);
     renderer?.unmount();
   });
 

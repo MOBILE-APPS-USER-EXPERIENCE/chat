@@ -86,6 +86,98 @@ const group = (name: string, moderation = false) =>
   buildChatName({ kind: "group", moderation, name });
 
 describe("ChatActions creation", () => {
+  it("publishes a post only after its verified header, joined event and confirmed body", async () => {
+    const api = new FakeChatActionsApi();
+    const order: string[] = [];
+    const create = api.createChat.bind(api);
+    api.createChat = async (...args) => { order.push("create"); return create(...args); };
+    const actions = new ChatActions(deps(api, {
+      readChatName: async () => { order.push("check"); return api.createCalls[0].name; },
+      enqueueJoined: async () => { order.push("joined"); },
+    }));
+    await actions.createForumPost(8, "Titel", "Text", {
+      requireForum: async () => { order.push("forum"); },
+      sendBody: async () => { order.push("body"); },
+      publish: async () => { order.push("publish"); },
+    });
+    expect(order).toEqual(["forum", "create", "check", "joined", "body", "forum", "publish"]);
+    expect(api.createCalls[0]).toEqual({
+      name: buildChatName({ kind: "forum-post", moderation: false, name: "Titel" }),
+      isPublic: true,
+      directChat: false,
+    });
+  });
+
+  it("leaves an invisible orphan when body delivery fails", async () => {
+    const api = new FakeChatActionsApi();
+    const publish = jest.fn();
+    const actions = new ChatActions(deps(api));
+    await expect(actions.createForumPost(8, "Titel", "Text", {
+      requireForum: async () => undefined,
+      sendBody: async () => { throw new Error("offline"); },
+      publish,
+    })).rejects.toThrow("offline");
+    expect(api.createCalls).toHaveLength(1);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("does not enqueue anything when the post header was lost or the snapshot is offline", async () => {
+    const api = new FakeChatActionsApi();
+    const sendBody = jest.fn();
+    const publish = jest.fn();
+    const callbacks = { requireForum: async () => undefined, sendBody, publish };
+    const changed = new ChatActions(deps(api, { readChatName: async () => null }));
+    await expect(changed.createForumPost(8, "Titel", "Text", callbacks)).rejects.toBeInstanceOf(StrictHeaderLostError);
+    expect(api.deleteCalls).toEqual([42]);
+    const offline = new ChatActions(deps(api, { refreshChats: async () => "offline" }));
+    await expect(offline.createForumPost(8, "Titel", "Text", callbacks)).rejects.toThrow("Server");
+    expect(sendBody).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("joins a post before queueing its joined event", async () => {
+    const api = new FakeChatActionsApi();
+    const order: string[] = [];
+    api.joinChat = async () => { order.push("join"); };
+    const actions = new ChatActions(deps(api, {
+      refreshChats: async () => { order.push("refresh"); return "updated"; },
+      enqueueJoined: async () => { order.push("joined"); },
+    }));
+    await actions.joinForumPost(42);
+    expect(order).toEqual(["join", "refresh", "joined"]);
+  });
+
+  it("retries a joined event without joining the server chat again", async () => {
+    const api = new FakeChatActionsApi();
+    const enqueueJoined = jest.fn().mockResolvedValue(undefined);
+    const actions = new ChatActions(deps(api, { enqueueJoined }));
+    await actions.joinForumPost(42, true);
+    expect(api.joinCalls).toEqual([]);
+    expect(enqueueJoined).toHaveBeenCalledWith(42);
+  });
+
+  it.each([false, true])("creates a public forum with moderation %s", async (moderation) => {
+    const api = new FakeChatActionsApi();
+    const enqueueJoined = jest.fn().mockResolvedValue(undefined);
+    const actions = new ChatActions(deps(api, { enqueueJoined }));
+    await expect(actions.createForum(" Forum ", moderation)).resolves.toEqual({ chatId: 42, refreshed: true });
+    expect(api.createCalls).toEqual([{
+      name: buildChatName({ kind: "forum", moderation, name: "Forum" }),
+      isPublic: true,
+      directChat: false,
+    }]);
+    expect(enqueueJoined).toHaveBeenCalledWith(42);
+  });
+
+  it("deletes a forum whose stored header was changed", async () => {
+    const api = new FakeChatActionsApi();
+    const enqueueJoined = jest.fn();
+    const actions = new ChatActions(deps(api, { readChatName: async () => null, enqueueJoined }));
+    await expect(actions.createForum("Forum", false)).rejects.toBeInstanceOf(StrictHeaderLostError);
+    expect(api.deleteCalls).toEqual([42]);
+    expect(enqueueJoined).not.toHaveBeenCalled();
+  });
+
   it("creates a trimmed group with a header name and enqueues joined once", async () => {
     const api = new FakeChatActionsApi();
     const enqueueJoined = jest.fn().mockResolvedValue(undefined);

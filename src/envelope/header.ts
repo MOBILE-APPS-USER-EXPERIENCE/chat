@@ -22,7 +22,7 @@ function hasControlCharacter(value: string): boolean {
 
 export function isChatKind(value: unknown): value is ChatKind {
   return value === "group" || value === "direct" || value === "personal" || value === "system" ||
-    value === "study-room";
+    value === "study-room" || value === "forum" || value === "forum-post";
 }
 
 export function isSystemPurpose(value: unknown): value is SystemPurpose {

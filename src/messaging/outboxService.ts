@@ -34,6 +34,8 @@ export type OutboxDeps = {
     chatId: number,
     reason: "sent" | "failed" | "discarded" | "updated",
   ) => void;
+  /** Reports the result of an individual delivery attempt. */
+  onDelivery?: (chatId: number, eventId: string, error: unknown | null) => void;
   /** Called after a post fails because the server reports that the chat does not exist. */
   onChatGone?: (chatId: number) => void | Promise<void>;
   /**
@@ -84,8 +86,9 @@ export class OutboxService {
     chatId: number,
     event: NewEnvelopeEvent,
     attachments?: OutgoingAttachments | string,
+    eventId?: string,
   ): Promise<string> {
-    const id = this.deps.newId();
+    const id = eventId ?? this.deps.newId();
     const text = buildEventText(id, event);
     await this.deps.storage.outbox.enqueue(
       {
@@ -207,6 +210,7 @@ export class OutboxService {
       }
     } catch (error) {
       if (error instanceof InvalidTokenError) {
+        this.notifyDelivery(row, error);
         if (this.alive()) this.deps.onInvalidToken?.();
         // The row stays 'sending'; it is recovered by the next resetStuckSending() on open.
         return { stop: true, failedInDrain: false };
@@ -233,6 +237,7 @@ export class OutboxService {
         chatGone ? Number.MAX_SAFE_INTEGER : this.deps.now() + delay,
       );
       this.notifyRowChanged(row.chatId, "failed");
+      this.notifyDelivery(row, error);
       if (chatGone && this.alive()) await this.deps.onChatGone?.(row.chatId);
       if (networkError || accessDenied) return { stop: true, failedInDrain: true };
       return { stop: false, failedInDrain: true };
@@ -240,6 +245,7 @@ export class OutboxService {
 
     if (!this.alive()) return { stop: false, failedInDrain: false };
     await this.deps.storage.outbox.remove(row.clientMessageId);
+    this.notifyDelivery(row, null);
     this.notifyRowChanged(row.chatId, "sent");
     this.notifySent(row.chatId);
     return { stop: false, failedInDrain: false };
@@ -261,6 +267,14 @@ export class OutboxService {
       this.deps.onSent?.(chatId);
     } catch {
       // Poll callbacks must not turn a successful post into a resend.
+    }
+  }
+
+  private notifyDelivery(row: OutboxRow, error: unknown | null): void {
+    try {
+      this.deps.onDelivery?.(row.chatId, row.clientMessageId, error);
+    } catch (callbackError) {
+      console.warn("Outbox delivery callback failed.", callbackError);
     }
   }
 

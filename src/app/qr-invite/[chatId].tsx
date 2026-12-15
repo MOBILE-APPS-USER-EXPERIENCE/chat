@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, ScrollView, Spinner, Text, XStack, YStack } from "tamagui";
 
 import Header from "@/components/header";
@@ -62,12 +62,13 @@ export default function QrInviteScreen() {
   const cleanupStarted = useRef(false);
 
   const name = chat ? chatTitle(chat) : "";
+  const serverUrl = session.status === "signed_in" ? session.server.url : undefined;
 
   useEffect(() => {
     nowRef.current = now;
   }, [now]);
 
-  const cleanupLobby = async (): Promise<void> => {
+  const cleanupLobby = useCallback(async (): Promise<void> => {
     const id = lobbyId.current;
     if (id === null) return;
     if (cleanupStarted.current) return;
@@ -77,20 +78,20 @@ export default function QrInviteScreen() {
     } catch (issue) {
       console.warn("QR lobby cleanup failed.", issue);
     }
-  };
+  }, []);
 
-  function startGrace(): void {
+  const startGrace = useCallback((): void => {
     if (graceDeadline.current !== null) return;
     graceDeadline.current = nowRef.current + QR_INVITE_GRACE_MS;
     setGraceRemaining(Math.ceil(QR_INVITE_GRACE_MS / 1000));
     graceTimer.current = setTimeout(() => { void cleanupLobby(); }, QR_INVITE_GRACE_MS);
-  }
+  }, [cleanupLobby]);
 
-  function endNow(): void {
+  const endNow = useCallback((): void => {
     if (graceDeadline.current === null) setEnded(true);
     setRemaining(0);
     startGrace();
-  }
+  }, [startGrace]);
 
   useEffect(() => {
     let disposed = false;
@@ -108,10 +109,10 @@ export default function QrInviteScreen() {
       startGrace();
       if (restoreAwake) void restoreAwake();
     };
-  }, []);
+  }, [startGrace]);
 
   useEffect(() => {
-    if (loading || chat === null || session.status !== "signed_in") return;
+    if (loading || chat === null || serverUrl === undefined) return;
     if (syncStatus.status === "offline") {
       return;
     }
@@ -132,7 +133,7 @@ export default function QrInviteScreen() {
           l: id,
           c: chatId,
           n: randomNonce,
-          u: session.server.url,
+          u: serverUrl,
           t: clipQrChatName(name),
         });
       } catch (issue) {
@@ -140,7 +141,7 @@ export default function QrInviteScreen() {
       }
     })();
     return () => { cancelled = true; };
-  }, [loading, chat, session.status, syncStatus.status, chatId, name]);
+  }, [loading, chat, serverUrl, syncStatus.status, chatId, name]);
 
   useEffect(() => {
     const countdown = setInterval(() => {
@@ -154,7 +155,7 @@ export default function QrInviteScreen() {
       if (elapsed >= QR_INVITE_TTL_MS) endNow();
     }, 1000);
     return () => clearInterval(countdown);
-  }, []);
+  }, [endNow]);
 
   useEffect(() => {
     const signal = createForegroundSignal();
@@ -167,7 +168,7 @@ export default function QrInviteScreen() {
     });
     if (!signal.isForeground()) endNow();
     return unsubscribe;
-  }, []);
+  }, [endNow, cleanupLobby]);
 
   useEffect(() => {
     if (payload === null) return;

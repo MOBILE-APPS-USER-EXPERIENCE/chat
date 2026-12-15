@@ -139,6 +139,25 @@ describe("ProjectionMemo", () => {
 });
 
 describe("projectChatMemoized", () => {
+  test("invalidates a forum projection when referenced chat metadata changes", () => {
+    const memo = new ProjectionMemo();
+    const forum = { ...chat, name: buildChatName({ kind: "forum", moderation: false, name: "Forum" }) };
+    const rows = [{
+      ...row(1, ""),
+      text: encodeEvent({ id: "event-post-1", type: "forum.post", payload: { chat: 42, title: "Post", preview: "" } }),
+    }];
+    const base = toProjectionInput({ chat: forum, members, rows, selfUserid: owner });
+    const args = { chat: forum, members, rows, selfUserid: owner, memo };
+    const unknown = projectChatMemoized({ ...args, input: { ...base, postChats: new Map() } });
+    const known = projectChatMemoized({
+      ...args,
+      input: { ...base, postChats: new Map([[42, { ownerUserid: member, kind: "forum-post", gone: false }]]) },
+    });
+    expect(unknown.forumPosts).toHaveLength(0);
+    expect(known.forumPosts).toHaveLength(1);
+    expect(known).not.toBe(unknown);
+  });
+
   test("derives the key from the chat, the members and the rows", () => {
     const rows = [row(1, "Hallo")];
     const args = {

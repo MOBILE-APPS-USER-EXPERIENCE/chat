@@ -20,6 +20,7 @@ function projection(patch: Partial<ProjectChatResult>): ProjectChatResult {
     header: { kind: "group", moderation: false, name: "Test" },
     displayName: "[Lernraum] AlgoDat · Blatt 3",
     timeline: [],
+    forumPosts: [],
     reactions: {},
     readMarkers: {},
     tags: {},

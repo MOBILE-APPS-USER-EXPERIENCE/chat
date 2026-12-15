@@ -47,7 +47,7 @@ function validText(value: unknown, allowBlank: boolean): value is string {
 }
 
 function isKnownType(type: string): type is KnownEventType {
-  return type === "message" || type === "edit" || type === "delete" || type === "reaction" ||
+  return type === "message" || type === "edit" || type === "delete" || type === "forum.post" || type === "reaction" ||
     type === "read" || type === "tag" || type === "question" || type === "vote" || type === "joined" ||
     type === "left" || type === "chat.rename" || type === "chat.image" || type === "preference.set" ||
     type === "gallery.add" || type === "gallery.remove" || type === "profile.image" ||
@@ -121,8 +121,11 @@ function validReadPayload(payload: Record<string, unknown>): KnownEnvelopeEvent 
 }
 
 function validTogglePayload(type: "question" | "vote", payload: Record<string, unknown>): KnownEnvelopeEvent | null {
+  if (type === "vote" && payload.value !== undefined && payload.value !== 1 && payload.value !== -1) return null;
   return validReference(payload.target) && typeof payload.active === "boolean"
-    ? { id: "", type, payload: { target: payload.target, active: payload.active } }
+    ? type === "vote" && (payload.value === 1 || payload.value === -1)
+      ? { id: "", type, payload: { target: payload.target, active: payload.active, value: payload.value } }
+      : { id: "", type, payload: { target: payload.target, active: payload.active } }
     : null;
 }
 
@@ -231,6 +234,13 @@ function validPayload(type: KnownEventType, payload: Record<string, unknown>): K
     case "message": return validMessagePayload(payload);
     case "edit": return validEditPayload(payload);
     case "delete": return validDeletePayload(payload);
+    case "forum.post": {
+      const { chat, title, preview } = payload;
+      return typeof chat === "number" && Number.isSafeInteger(chat) && chat > 0 &&
+        typeof title === "string" && title.length >= 1 && title.length <= 100 &&
+        typeof preview === "string" && preview.length <= 300
+        ? { id: "", type, payload: { chat, title, preview } } : null;
+    }
     case "reaction": return validReactionPayload(payload);
     case "read": return validReadPayload(payload);
     case "question":

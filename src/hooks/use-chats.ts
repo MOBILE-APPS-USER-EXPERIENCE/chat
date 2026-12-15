@@ -4,16 +4,20 @@ import { storageEvents, syncRuntime } from "../messaging/runtime";
 import type { ChatRow } from "../storage/types";
 import { keepIfEqual } from "../utils/keep-if-equal";
 import { selectUserVisibleChats } from "../utils/chat-lists";
+import { chatKind } from "../utils/chat-header";
 
 const STORAGE_RETRY_MS = 200;
 
-export function useChats(filter?: { joined?: boolean }): {
+export function useChats(filter?: { joined?: boolean; includeForums?: boolean }): {
   chats: ChatRow[];
   loading: boolean;
+  error: string | null;
 } {
   const joined = filter?.joined;
+  const includeForums = filter?.includeForums === true;
   const [chats, setChats] = useState<ChatRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
 
   useEffect(() => {
@@ -37,12 +41,19 @@ export function useChats(filter?: { joined?: boolean }): {
         .list(joined === undefined ? undefined : { joined })
         .then((rows) => {
           if (cancelled || id !== requestId.current) return; // a later request already won
-          setChats((previous) => keepIfEqual(previous, selectUserVisibleChats(rows)));
+          const visible = selectUserVisibleChats(rows);
+          const next = includeForums ? rows.filter((row) =>
+            visible.includes(row) || chatKind(row) === "forum") : visible;
+          setChats((previous) => keepIfEqual(previous, next));
+          setError(null);
           setLoading(false);
         })
         .catch(() => {
           // Keeps the previous list on a read error; the next event or retry tries again.
-          if (!cancelled && id === requestId.current) setLoading(false);
+          if (!cancelled && id === requestId.current) {
+            setError("Chats konnten nicht geladen werden.");
+            setLoading(false);
+          }
         });
     };
 
@@ -53,7 +64,7 @@ export function useChats(filter?: { joined?: boolean }): {
       if (retryTimer !== null) clearTimeout(retryTimer);
       unsubscribe();
     };
-  }, [joined]);
+  }, [joined, includeForums]);
 
-  return { chats, loading };
+  return { chats, loading, error };
 }

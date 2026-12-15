@@ -1,14 +1,15 @@
 // src_app_chat_[chatId].tsx
 import { Button, TextArea } from "@/components/controls";
 import type { TamaguiElement } from "@tamagui/web";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Image, KeyboardAvoidingView, type ImageStyle } from "react-native";
-import { isWeb, Popover, Spinner, Text, XStack, YStack } from "tamagui";
+import { isWeb, Popover, ScrollView, Spinner, Text, XStack, YStack } from "tamagui";
 
 import { openChatInfo } from "@/components/chat-row-actions";
 import ConfirmDialog from "@/components/confirm-dialog";
 import EditMessageBanner from "@/components/edit-message-banner";
+import ForumVoteButton from "@/components/forum-vote-button";
 import Header from "@/components/header";
 import { SaveMessageAttachment } from "@/components/message-attachment";
 import { Mic, Plus, SendHorizontal, Square, UserPlus } from "@/components/icons";
@@ -55,6 +56,7 @@ import {
   type MessageSelection,
 } from "@/utils/format-message-selection";
 import { canForwardText } from "@/utils/forward-text";
+import { forumPostBody, forumPostComments } from "@/utils/forum";
 import { getMessageCoordinates } from "@/utils/message-location";
 import { LOCATION_LINK_LABEL, locationLink, type MapCoordinates } from "@/utils/location-link";
 import { voiceFormat } from "@/utils/message-voice-format";
@@ -107,9 +109,10 @@ const chatBackgroundStyle: ImageStyle = { width: "100%", height: "100%" };
 const draftPhotoPreviewStyle: ImageStyle = { width: Spacing.thirteen, height: Spacing.ten };
 
 export default function ChatScreen() {
-  const { chatId: chatIdParam, messageId } = useLocalSearchParams<{
+  const { chatId: chatIdParam, messageId, forumId } = useLocalSearchParams<{
     chatId: string;
     messageId?: string;
+    forumId?: string;
   }>();
   const chatId = Number(chatIdParam);
   const target = Number(messageId);
@@ -123,6 +126,7 @@ export default function ChatScreen() {
       accountId={session.account.id}
       currentUserId={session.account.userid}
       initialTargetId={initialTargetId}
+      forumId={Number(forumId) || 0}
     />
   );
 }
@@ -132,24 +136,38 @@ function ChatContent({
   accountId,
   currentUserId,
   initialTargetId,
+  forumId,
 }: Readonly<{
   chatId: number;
   accountId: string;
   currentUserId: string;
   initialTargetId: number | null;
+  forumId: number;
 }>) {
   const { chat, loading: chatLoading } = useChat(chatId);
+  const { chat: forum } = useChat(forumId);
+  const isForumPost = chat !== null && chatKind(chat) === "forum-post";
+  const [joiningPost, setJoiningPost] = useState(false);
+  const [joinPostError, setJoinPostError] = useState<string>();
+  const attemptedPostJoin = useRef(false);
   const groupImage = useGroupChatImage(chat);
   const { background } = useProfileImages(accountId);
   const { font } = useAppearance();
   const access = chat === null ? null : chatAccess(chat);
-  const isReadOnly = access !== null && access !== "active";
+  const isReadOnly = (access !== null && access !== "active") ||
+    (isForumPost && (joiningPost || !!joinPostError));
   const readOnlyNotice =
-    access === "removed"
+    access === "deleted"
+      ? "Dieser Chat wurde gelöscht. Der Verlauf bleibt lesbar."
+      : isForumPost && joiningPost
+        ? "Beitrag wird beigetreten …"
+        : isForumPost && !!joinPostError
+          ? "Der Beitritt zum Beitrag konnte nicht abgeschlossen werden."
+        : isForumPost && chat !== null && !chat.joined
+          ? "Beitritt zum Beitrag erforderlich."
+          : access === "removed"
       ? "Du bist nicht mehr Mitglied dieses Chats. Der Verlauf bleibt lesbar."
-      : access === "deleted"
-        ? "Dieser Chat wurde gelöscht. Der Verlauf bleibt lesbar."
-        : null;
+      : null;
   const [targetId, setTargetId] = useState(initialTargetId);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchIndex, setSearchIndex] = useState(0);
@@ -165,12 +183,42 @@ function ChatContent({
   const outbox = useOutbox(chatId);
   const timeline = useChatTimeline(chatId, currentUserId, outbox.pending);
   const { discard } = outbox;
+  const postBody = useMemo(() => {
+    if (!isForumPost || !timeline.projection) return undefined;
+    return forumPostBody(timeline.projection, chat?.ownerUserid ?? null);
+  }, [chat, isForumPost, timeline.projection]);
+  const displayedProjection = useMemo(() => {
+    if (!isForumPost || !timeline.projection) return timeline.projection;
+    return {
+      ...timeline.projection,
+      timeline: forumPostComments(timeline.projection, postBody?.serverId),
+    };
+  }, [isForumPost, postBody, timeline.projection]);
+
+  const joinPost = useCallback(async () => {
+    setJoiningPost(true);
+    setJoinPostError(undefined);
+    try {
+      await syncRuntime.joinForumPost(chatId);
+    } catch (caught) {
+      setJoinPostError(describeChatActionError(caught, "join"));
+    } finally {
+      setJoiningPost(false);
+    }
+  }, [chatId]);
 
   useEffect(() => {
+    if (!isForumPost || chat === null || chat.joined || chat.missingSince !== null ||
+        chat.goneAt !== null || attemptedPostJoin.current) return;
+    attemptedPostJoin.current = true;
+    void joinPost();
+  }, [chat, isForumPost, joinPost]);
+
+  useFocusEffect(useCallback(() => {
     syncRuntime.setOpenChatId(chatId);
     void syncRuntime.pollNow(chatId);
     return () => syncRuntime.setOpenChatId(null);
-  }, [chatId]);
+  }, [chatId]));
 
   // ADR-009: questions and upvotes only in study rooms (header kind, ADR-011).
   const isStudyRoom = chat !== null && chatKind(chat) === "study-room";
@@ -447,6 +495,12 @@ function ChatContent({
     },
     [chatId],
   );
+  const toggleForumVote = useCallback((target: string, value: 1 | -1, active: boolean) => {
+    setReactionError(undefined);
+    void chatWriter.setVote(chatId, target, active, value).catch((caught: unknown) => {
+      setReactionError(describeSendError(caught));
+    });
+  }, [chatId]);
   const toggleQuestion = useCallback(
     (item: TimelineItem) => {
       setReactionError(undefined);
@@ -547,7 +601,7 @@ function ChatContent({
     (attachment) => !!attachment.serverId,
   );
   const canSaveEdit = editTarget !== null && isEditChange(editTarget.text, text) && !editSaving;
-  const canSend = !isReadOnly && !editing && !sending && !preparingAttachment &&
+  const canSend = !isReadOnly && (!isForumPost || !!postBody?.eventId) && !editing && !sending && !preparingAttachment &&
     (text.trim().length > 0 || !!attachments.photo || !!attachments.file || !!location);
   const selectedText = selection ? text.slice(selection.start, selection.end).trim() : "";
   const displayName =
@@ -588,7 +642,11 @@ function ChatContent({
       await chatWriter.sendMessage(
         chatId,
         [text.trim(), location && `[${LOCATION_LINK_LABEL}](${locationLink(location)})`].filter(Boolean).join("\n\n"),
-        quote === null ? undefined : { target: quote.target, quote: quote.text },
+        quote === null
+          ? isForumPost && postBody?.eventId
+            ? { target: postBody.eventId, quote: postBody.text ?? "" }
+            : undefined
+          : { target: quote.target, quote: quote.text },
         attachments,
       );
       setAttachments({});
@@ -672,13 +730,13 @@ function ChatContent({
   // `moderation: true` may delete foreign messages. The projector checks the same rule.
   const canModerate = chat !== null && chat.role === "owner" && header?.moderation === true;
   const canInvite =
-    chat !== null && access === "active" && chat.role === "owner" && !chat.directchat;
+    chat !== null && access === "active" && chat.role === "owner" && !chat.directchat && !isForumPost;
 
   return (
     <YStack flex={1} backgroundColor="background" pb={insets.bottom}>
       <Header
-        title={displayName}
-        avatar={{
+        title={isForumPost ? (forum && chatKind(forum) === "forum" ? chatTitle(forum) : "Forum") : displayName}
+        avatar={isForumPost ? undefined : {
           label: `Avatar für ${displayName}`,
           placeholder: displayName[0]?.toUpperCase() ?? "A",
           image: chat?.directchat && directPeerUserid
@@ -687,10 +745,10 @@ function ChatContent({
           userHash: directChatPeerHash(chat, members, profiles, currentUserId),
         }}
         showBackButton={true}
-        onTitlePress={chat !== null ? () => openChatInfo(chat.id) : undefined}
+        onTitlePress={!isForumPost && chat !== null ? () => openChatInfo(chat.id) : undefined}
         titleLabel="Chat-Infos öffnen"
         action={
-          canInvite || canLeave || isLabMainChat ? (
+          !isForumPost && (canInvite || canLeave || isLabMainChat) ? (
             <XStack items="center" gap={Spacing.one}>
               {isLabMainChat && labCourse !== null && (
                 <Button
@@ -736,6 +794,39 @@ function ChatContent({
         }
       />
       <YStack px={Spacing.three} flex={1}>
+        {isForumPost && <MessageSearchInput
+          value={searchQuery}
+          onChange={(value) => {
+            setSearchQuery(value);
+            setSearchIndex(0);
+          }}
+          chatOnly
+        />}
+        {isForumPost && postBody && (
+          <YStack backgroundColor="backgroundElement" p={Spacing.three} gap={Spacing.one}>
+            <Text color="text" fontWeight="700">{displayName}</Text>
+            <Text color="text" fontWeight="700">{profileName(postBody.author, profiles)}</Text>
+            <ScrollView maxH={Spacing.maxNewMessageHeight}>
+              <Text color="text">{postBody.text}</Text>
+            </ScrollView>
+            {postBody.deleted !== true && postBody.eventId !== null && (
+              <ForumVoteButton
+                score={timeline.projection?.forumVotes?.[postBody.eventId]?.score ?? 0}
+                ownVote={timeline.projection?.forumVotes?.[postBody.eventId]?.ownVote ?? null}
+                onVote={isReadOnly || postBody.author.toLowerCase() === currentUserId.toLowerCase() ||
+                  timeline.pending[postBody.serverId] !== undefined ? undefined : (value) => {
+                    if (postBody.eventId !== null) toggleForumVote(
+                      postBody.eventId, value, timeline.projection?.forumVotes?.[postBody.eventId]?.ownVote !== value,
+                    );
+                  }}
+              />
+            )}
+            <Text color="textSecondary">Bewertungen sind nicht geschützt und können unvollständig sein.</Text>
+          </YStack>
+        )}
+        {isForumPost && !postBody && !timeline.loading && !timeline.error && !joiningPost && chat?.joined && (
+          <Text color="textSecondary">Der Beitragstext ist nicht verfügbar.</Text>
+        )}
         {isLabChat && (
           <ReminderPin
             reminders={timeline.projection?.reminders ?? []}
@@ -743,14 +834,14 @@ function ChatContent({
             onOpen={() => router.push({ pathname: "/reminders/[chatId]", params: { chatId: String(chatId) } })}
           />
         )}
-        <MessageSearchInput
+        {!isForumPost && <MessageSearchInput
           value={searchQuery}
           onChange={(value) => {
             setSearchQuery(value);
             setSearchIndex(0);
           }}
           chatOnly
-        />
+        />}
         {isStudyRoom && !searching && (
           <QuestionPin questions={studyQuestions} profiles={profiles} onOpen={setTargetId} />
         )}
@@ -783,7 +874,7 @@ function ChatContent({
           </Text>
         )}
         <YStack flex={1} position="relative" overflow="hidden">
-          {background && (
+          {background && !isForumPost && (
             <YStack position="absolute" t={0} r={0} b={0} l={0} z={0} pointerEvents="none">
               <Image
                 source={{ uri: background.source }}
@@ -799,7 +890,7 @@ function ChatContent({
               </YStack>
             ) : (
               <StrictTimeline
-                projection={timeline.projection}
+                projection={displayedProjection}
                 unreadBoundaryServerId={unreadBoundaryServerId}
                 times={timeline.times}
                 selfUserid={currentUserId}
@@ -823,6 +914,8 @@ function ChatContent({
                 onEdit={startEditItem}
                 onDelete={startDeleteItem}
                 questions={timelineQuestions}
+                onForumVote={isForumPost ? toggleForumVote : undefined}
+                forumCard={isForumPost}
                 onForward={forwardItem}
               />
             )}
@@ -852,9 +945,13 @@ function ChatContent({
         )}
       </YStack>
       {readOnlyNotice !== null ? (
-        <Text color="textSecondary" px={Spacing.three} py={Spacing.three}>
-          {readOnlyNotice}
-        </Text>
+        <YStack px={Spacing.three} py={Spacing.three}>
+          <Text color="textSecondary">{readOnlyNotice}</Text>
+          {!!joinPostError && <Text color="error">{joinPostError}</Text>}
+          {isForumPost && !!joinPostError && !joiningPost && (
+            <Button onPress={() => void joinPost()}>Erneut versuchen</Button>
+          )}
+        </YStack>
       ) : (
         !searching && (
           <KeyboardAvoidingView behavior="padding">
@@ -1007,7 +1104,7 @@ function ChatContent({
                   onSelectionChange={({ nativeEvent }) => updateSelection(nativeEvent.selection)}
                   onKeyUp={syncBrowserSelection}
                   onClick={syncBrowserSelection}
-                  placeholder="Nachricht…"
+                  placeholder={isForumPost ? "Kommentar…" : "Nachricht…"}
                   fontSize={font(16)}
                   maxLength={MAX_MESSAGE_LENGTH}
                   borderColor="backgroundSelected"
@@ -1045,7 +1142,7 @@ function ChatContent({
                   }
                 />
                 <Button
-                  aria-label={editing ? "Änderung speichern" : "Nachricht senden"}
+                  aria-label={editing ? "Änderung speichern" : isForumPost ? "Kommentar senden" : "Nachricht senden"}
                   disabled={editing ? !canSaveEdit : !canSend}
                   onPress={() => void (editing ? handleSaveEdit() : handleSend())}
                   circular

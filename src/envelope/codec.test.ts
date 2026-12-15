@@ -109,6 +109,19 @@ describe("question and vote events (ADR-009)", () => {
       validateEvent({ id: "event-00000001", type: "vote", payload: { target: "event-00000003", active: "yes" } }).ok,
     ).toBe(false);
   });
+
+  test("validates optional vote direction without changing legacy votes", () => {
+    for (const value of [1, -1]) {
+      expect(validateEvent({ id: "event-00000001", type: "vote", payload: {
+        target: "event-00000003", active: true, value,
+      } })).toMatchObject({ ok: true, event: { payload: { value } } });
+    }
+    for (const value of [0, 2, null, "1", false]) {
+      expect(validateEvent({ id: "event-00000001", type: "vote", payload: {
+        target: "event-00000003", active: true, value,
+      } }).ok).toBe(false);
+    }
+  });
 });
 
 describe("administrator and profile events (ADR-014)", () => {

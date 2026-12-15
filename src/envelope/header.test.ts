@@ -30,7 +30,7 @@ describe("chat headers", () => {
 
   test("rejects an unknown kind when building", () => {
     expect(() =>
-      buildChatName({ kind: "forum" as unknown as ChatHeader["kind"], moderation: false, name: "Name" }),
+      buildChatName({ kind: "unknown" as unknown as ChatHeader["kind"], moderation: false, name: "Name" }),
     ).toThrow();
   });
 
@@ -65,7 +65,7 @@ describe("chatHeaderOf", () => {
   });
 
   test("every other kind requires the directchat flag to be false", () => {
-    for (const kind of ["group", "personal", "study-room"] as const) {
+    for (const kind of ["group", "personal", "study-room", "forum", "forum-post"] as const) {
       const name = buildChatName({ kind, moderation: false, name: "Name" });
       expect(chatHeaderOf({ id: 3, name, directchat: false })?.kind).toBe(kind);
       expect(chatHeaderOf({ id: 3, name, directchat: true })).toBeNull();

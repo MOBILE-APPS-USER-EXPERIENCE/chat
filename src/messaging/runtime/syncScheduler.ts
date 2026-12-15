@@ -4,7 +4,7 @@ import type { NewEnvelopeEvent } from "../../envelope";
 import type { AccountStorage } from "../../storage/ports";
 import type { ChatRow } from "../../storage/types";
 import { ChatActions, type ChatActionResult } from "../chatActions";
-import { ChatDeletionIncompleteError, InvalidTokenError, PendingOutboxError } from "../errors";
+import { AccessDeniedError, ChatActionRejectedError, ChatDeletionIncompleteError, InvalidTokenError, PendingOutboxError } from "../errors";
 import type { OutgoingAttachments } from "../messageAttachments";
 import { OutboxService, type OutboxDeps } from "../outboxService";
 import type {
@@ -17,14 +17,32 @@ import type {
   BinaryResultLike,
 } from "../ports";
 import { projectChatMemoized, projectionMemo } from "../projectionMemo";
-import { PROJECTION_VERSION, ProjectionService, membersKeyOf } from "../projectionService";
+import { PROJECTION_VERSION, ProjectionService, projectionMembersKey } from "../projectionService";
 import { parseServerTime } from "../serverTime";
-import { needsJoinedEvent, toProjectionInput } from "../strictChat";
+import { needsJoinedEvent, postChatsOf, toProjectionInput } from "../strictChat";
+import { chatHeaderOf } from "../../envelope";
 import { SyncService } from "../syncService";
 import type { ForegroundSignal } from "./foregroundSignal";
 import type { StorageEvents } from "./storageEvents";
+import { emptyForumScoreQueue, nextForumScorePoll } from "./forumScoreQueue";
 
 const DEFAULT_INTERVAL_MS = 5000;
+const FORUM_SCORE_POLL = "forum_score_poll";
+
+class ForumScoreStorageError extends Error {
+  constructor() {
+    super("Could not save forum score polling time.");
+  }
+}
+
+function scorePollTime(row: { value: string } | null): number | null {
+  if (row === null) return null;
+  const value: unknown = JSON.parse(row.value);
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error("Invalid forum score polling time.");
+  }
+  return value;
+}
 
 export type SessionLike = {
   getState(): {
@@ -91,6 +109,7 @@ export class SyncScheduler {
   private chatActions: ChatActions | null = null;
   private syncApi: SyncApi | null = null;
   private openChatId: number | null = null;
+  private forumScoreQueue = emptyForumScoreQueue();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight = false;
   private outboxDrainState: { inFlight: boolean; dirty: boolean } | null = null;
@@ -102,6 +121,10 @@ export class SyncScheduler {
   private readonly remotelyDeletedChats = new Set<number>();
   private readonly deletingChats = new Set<number>();
   private readonly pendingEnqueues = new Map<number, Set<Promise<string>>>();
+  private readonly deliveryWaiters = new Map<number, {
+    eventId: string;
+    finish: (error: unknown | null) => void;
+  }>();
 
   private sessionUnsub: (() => void) | null = null;
   private foregroundUnsub: (() => void) | null = null;
@@ -140,6 +163,7 @@ export class SyncScheduler {
   stop(): void {
     if (!this.started) return;
     this.stopped = true;
+    this.cancelDeliveryWaiters();
     this.started = false;
     this.generation += 1;
     this.clearTimer();
@@ -161,6 +185,7 @@ export class SyncScheduler {
     this.syncApi = null;
     this.storage = null;
     this.currentAccountId = null;
+    this.forumScoreQueue = emptyForumScoreQueue();
     this.healedJoinedChats = new Set<number>();
     this.remotelyDeletedChats.clear();
     this.resetStatus();
@@ -177,6 +202,9 @@ export class SyncScheduler {
 
   setOpenChatId(chatId: number | null): void {
     this.openChatId = chatId;
+    if (chatId !== this.forumScoreQueue.feedId) {
+      this.forumScoreQueue = nextForumScorePoll(this.forumScoreQueue, null, [], this.deps.now()).state;
+    }
   }
 
   getAccountStorage(): AccountStorage | null {
@@ -228,6 +256,43 @@ export class SyncScheduler {
     return result;
   }
 
+  async createForum(name: string, moderation: boolean): Promise<ChatActionResult> {
+    if (this.chatActions === null)
+      throw new Error("No active account to create a forum");
+    const result = await this.chatActions.createForum(name, moderation);
+    if (result.refreshed) this.deps.events.emitChats();
+    return result;
+  }
+
+  async createForumPost(forumId: number, title: string, body: string): Promise<ChatActionResult> {
+    const actions = this.chatActions;
+    const storage = this.storage;
+    const accountId = this.currentAccountId;
+    const generation = this.generation;
+    if (actions === null || storage === null || accountId === null)
+      throw new Error("Forum ist noch nicht verfügbar.");
+    const requireForum = async (id: number): Promise<void> => {
+      if (!this.isCurrentAccount(accountId, generation) || this.storage !== storage)
+        throw new Error("Die aktive Anmeldung hat sich geändert.");
+      const forum = await storage.chats.get(id);
+      if (!this.isCurrentAccount(accountId, generation) || this.storage !== storage)
+        throw new Error("Die aktive Anmeldung hat sich geändert.");
+      if (forum === null || chatHeaderOf(forum)?.kind !== "forum" || !forum.joined ||
+          forum.missingSince !== null || forum.goneAt !== null)
+        throw new Error("Forum ist nicht verfügbar oder du bist nicht beigetreten.");
+    };
+    const result = await actions.createForumPost(forumId, title, body, {
+      requireForum,
+      sendBody: (id, text) => this.enqueueConfirmedBody(id, text),
+      publish: async (id, chatId, postTitle, preview) => {
+        await requireForum(id);
+        await this.enqueueEvent(id, { type: "forum.post", payload: { chat: chatId, title: postTitle, preview } });
+      },
+    });
+    this.deps.events.emitChats();
+    return result;
+  }
+
   async createDirectChat(input: {
     name: string;
     inviteeHash: string;
@@ -252,6 +317,31 @@ export class SyncScheduler {
     const result = await this.chatActions.joinChat(chatId);
     if (result.refreshed) this.deps.events.emitChats();
     return result;
+  }
+
+  async joinForumPost(chatId: number): Promise<void> {
+    const storage = this.storage;
+    const actions = this.chatActions;
+    const accountId = this.currentAccountId;
+    const generation = this.generation;
+    if (storage === null || actions === null || accountId === null) throw new Error("Keine aktive Anmeldung.");
+    const chat = await storage.chats.get(chatId);
+    if (!this.isCurrentAccount(accountId, generation)) throw new Error("Die aktive Anmeldung hat sich geändert.");
+    if (chat === null || chatHeaderOf(chat)?.kind !== "forum-post" ||
+        chat.goneAt !== null || chat.missingSince !== null) throw new Error("Beitrag ist nicht verfügbar.");
+    try {
+      await actions.joinForumPost(chatId, chat.joined);
+    } catch (error) {
+      if (!(error instanceof ChatActionRejectedError) || !this.isCurrentAccount(accountId, generation))
+        throw error;
+      const refreshed = await storage.chats.get(chatId);
+      if (refreshed === null || !refreshed.joined || refreshed.goneAt !== null || refreshed.missingSince !== null)
+        throw error;
+      await actions.joinForumPost(chatId, true);
+    }
+    if (!this.isCurrentAccount(accountId, generation)) throw new Error("Die aktive Anmeldung hat sich geändert.");
+    this.deps.events.emitChats();
+    await this.pollNow(chatId);
   }
 
   async rejectInvite(chatId: number): Promise<{ refreshed: boolean }> {
@@ -384,19 +474,59 @@ export class SyncScheduler {
     chatId: number,
     event: NewEnvelopeEvent,
     attachments?: OutgoingAttachments | string,
-  ): Promise<void> {
+    eventId?: string,
+  ): Promise<string> {
     if (this.deletingChats.has(chatId))
       throw new Error("Der Chat wird gerade gelöscht.");
     const pending = this.pendingEnqueues.get(chatId) ?? new Set<Promise<string>>();
     this.pendingEnqueues.set(chatId, pending);
-    const write = service.enqueueEvent(chatId, event, attachments);
+    const write = service.enqueueEvent(chatId, event, attachments, eventId);
     pending.add(write);
     try {
-      await write;
+      return await write;
     } finally {
       pending.delete(write);
       if (pending.size === 0) this.pendingEnqueues.delete(chatId);
     }
+  }
+
+  private async enqueueConfirmedBody(chatId: number, text: string): Promise<void> {
+    const service = this.outboxService;
+    const storage = this.storage;
+    const accountId = this.currentAccountId;
+    const generation = this.generation;
+    if (service === null || storage === null || accountId === null) throw new Error("Keine aktive Anmeldung.");
+    if (this.deps.isAccessBlocked?.()) throw new Error("Zugriff verweigert.");
+    const eventId = this.deps.newId();
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => finish(new Error("Der Server ist nicht erreichbar. Bitte prüfe deine Verbindung.")), 30_000);
+      const finish = (error: unknown | null): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.deliveryWaiters.delete(chatId);
+        if (error === null) resolve();
+        else reject(error);
+      };
+      this.deliveryWaiters.set(chatId, { eventId, finish });
+      void (async () => {
+        const rows = await storage.outbox.listByChat(chatId);
+        if (settled || !this.isCurrentAccount(accountId, generation))
+          throw new Error("Die aktive Anmeldung hat sich geändert.");
+        if (rows.some((row) => row.status === "failed"))
+          throw new Error("Der Beitritt konnte nicht gesendet werden.");
+        await this.enqueueToOutbox(service, chatId, { type: "message", payload: { text } }, undefined, eventId);
+        if (this.outboxService !== service) throw new Error("Die aktive Anmeldung hat sich geändert.");
+        this.deps.events.emitOutbox(chatId);
+        this.flushOutbox(chatId);
+      })().catch(finish);
+    });
+  }
+
+  private cancelDeliveryWaiters(): void {
+    for (const waiter of this.deliveryWaiters.values())
+      waiter.finish(new Error("Die aktive Anmeldung hat sich geändert."));
   }
 
   async getPhoto(photoId: string): Promise<BinaryResultLike> {
@@ -451,6 +581,7 @@ export class SyncScheduler {
     if (nextAccountId === this.currentAccountId) return;
 
     this.generation += 1;
+    this.cancelDeliveryWaiters();
     const generation = this.generation;
     this.clearTimer();
     const previousService = this.syncService;
@@ -465,6 +596,7 @@ export class SyncScheduler {
     this.chatActions = null;
     this.storage = null;
     this.healedJoinedChats = new Set<number>();
+    this.forumScoreQueue = emptyForumScoreQueue();
     this.remotelyDeletedChats.clear();
     this.currentAccountId = nextAccountId;
     this.resetStatus();
@@ -571,6 +703,99 @@ export class SyncScheduler {
       // The outbox is drained alongside an ok sync cycle, not alongside token/offline/aborted results.
       await this.runOutboxDrain(generation);
       await this.healJoinedEvents(generation, result);
+      try {
+        await this.pollForumScore(generation);
+      } catch (error) {
+        if (generation === this.generation) {
+          console.warn("Loading forum score queue failed.", error);
+          this.setStatus("storage_error");
+        }
+      }
+    }
+  }
+
+  private async pollForumScore(generation: number): Promise<void> {
+    const storage = this.storage;
+    const service = this.syncService;
+    const feedId = this.openChatId;
+    const session = this.deps.session.getState();
+    if (storage === null || service === null || feedId === null ||
+        session.status !== "signed_in" || session.account === undefined ||
+        this.deps.isAccessBlocked?.()) return;
+    const isStillOpen = () => !this.stopped && generation === this.generation &&
+      this.openChatId === feedId && this.deps.foreground.isForeground();
+    const [feed, chats] = await Promise.all([storage.chats.get(feedId), storage.chats.list()]);
+    if (!isStillOpen()) return;
+    if (feed === null || !feed.joined || feed.missingSince !== null || feed.goneAt !== null ||
+        chatHeaderOf(feed)?.kind !== "forum") return;
+    const [members, rows] = await Promise.all([
+      storage.chats.listMembers(feedId), storage.messages.listAll(feedId),
+    ]);
+    if (!isStillOpen()) return;
+    const selfUserid = session.account.userid;
+    const projection = projectChatMemoized({
+      chat: feed, members, rows, selfUserid,
+      input: toProjectionInput({ chat: feed, members, rows, selfUserid, postChats: postChatsOf(chats) }),
+    });
+    const postIds = new Set(projection.forumPosts.map((post) => post.chat));
+    const postChats = chats.filter((chat) => postIds.has(chat.id) && chat.visibility === "public" &&
+      chat.missingSince === null && chat.goneAt === null && chatHeaderOf(chat)?.kind === "forum-post");
+    const [globalSetting, posts] = await Promise.all([
+      storage.accountSettings.get(FORUM_SCORE_POLL),
+      Promise.all(postChats.map(async (chat) => {
+        const setting = await storage.chatSettings.get(chat.id, FORUM_SCORE_POLL);
+        const last = Math.max(chat.lastPolledAt ?? -Infinity, scorePollTime(setting) ?? -Infinity);
+        return { id: chat.id, lastPolledAt: last === -Infinity ? null : last };
+      })),
+    ]);
+    if (!isStillOpen()) return;
+    const lastGlobal = Math.max(this.forumScoreQueue.lastPostPollAt ?? -Infinity,
+      scorePollTime(globalSetting) ?? -Infinity);
+    const queue = { ...this.forumScoreQueue, lastPostPollAt: lastGlobal === -Infinity ? null : lastGlobal };
+    const next = nextForumScorePoll(queue, feedId, posts, this.deps.now());
+    this.forumScoreQueue = next.state;
+    if (next.chatId === null || !isStillOpen()) return;
+    const chatId = next.chatId;
+    let started = false;
+    const recordAttempt = async () => {
+      const now = this.deps.now();
+      try {
+        await storage.accountSettings.set(FORUM_SCORE_POLL, JSON.stringify(now), now);
+        await storage.chatSettings.set(chatId, FORUM_SCORE_POLL, JSON.stringify(now), now);
+      } catch (error) {
+        console.warn("Saving forum score polling time failed.", error);
+        throw new ForumScoreStorageError();
+      }
+    };
+    try {
+      const result = await service.pollForumScore(chatId, isStillOpen, async () => {
+        await recordAttempt();
+        started = true;
+      });
+      if (!isStillOpen()) return;
+      if (result.status === "ok" || result.status === "reset") {
+        this.deps.events.emitMessages(chatId);
+        this.projectAfterPoll(chatId, result);
+      }
+    } catch (error) {
+      if (!isStillOpen()) return;
+      if (error instanceof AccessDeniedError) this.setStatus("access_denied");
+      else if (error instanceof InvalidTokenError) this.setStatus("invalid_token");
+      else if (error instanceof ForumScoreStorageError) this.setStatus("storage_error");
+      else if (this.deps.isNetworkError(error)) this.setStatus("offline");
+      else console.warn("Forum score poll failed.", error);
+    } finally {
+      if (started && generation === this.generation) {
+        const finishedAt = this.deps.now();
+        const lastAttemptAt = new Map(this.forumScoreQueue.lastAttemptAt);
+        lastAttemptAt.set(chatId, finishedAt);
+        this.forumScoreQueue = { ...this.forumScoreQueue, lastAttemptAt, lastPostPollAt: finishedAt };
+        try {
+          await recordAttempt();
+        } catch {
+          if (generation === this.generation) this.setStatus("storage_error");
+        }
+      }
     }
   }
 
@@ -595,11 +820,12 @@ export class SyncScheduler {
     const gone = new Set(result.gone);
     let chats: ChatRow[];
     try {
-      chats = await storage.chats.list({ joined: true });
+      chats = await storage.chats.list();
     } catch {
       return;
     }
     for (const chat of chats) {
+      if (!chat.joined) continue;
       if (this.stopped || generation !== this.generation) return;
       if (this.storage !== storage || this.outboxService !== outboxService) return;
       if (!polled.has(chat.id)) continue;
@@ -713,6 +939,11 @@ export class SyncScheduler {
         isNetworkError: this.deps.isNetworkError,
         isAccessBlocked: this.deps.isAccessBlocked,
         onInvalidToken: this.deps.onInvalidToken,
+        onDelivery: (chatId, eventId, error) => {
+          const waiter = this.deliveryWaiters.get(chatId);
+          if (waiter !== undefined && (error !== null || eventId === waiter.eventId))
+            waiter.finish(error);
+        },
         newId: this.deps.newId,
         onRowChanged: (chatId, reason) => {
           if (reason !== "sent") this.deps.events.emitOutbox(chatId);
@@ -917,11 +1148,12 @@ export class SyncScheduler {
     if (storage === null || projectionService === null) return;
     let chats: ChatRow[];
     try {
-      chats = await storage.chats.list({ joined: true });
+      chats = await storage.chats.list();
     } catch {
       return;
     }
     for (const chat of chats) {
+      if (!chat.joined) continue;
       if (this.stopped || generation !== this.generation) return;
       if (this.storage !== storage || this.projectionService !== projectionService)
         return;
@@ -933,7 +1165,10 @@ export class SyncScheduler {
         if (
           state !== null &&
           state.version === PROJECTION_VERSION &&
-          state.membersKey === membersKeyOf(members)
+          state.membersKey === projectionMembersKey(
+            members,
+            chatHeaderOf(chat)?.kind === "forum" ? postChatsOf(chats) : undefined,
+          )
         )
           continue;
         projectionService.schedule(chat.id);

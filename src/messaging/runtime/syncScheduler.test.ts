@@ -3,7 +3,7 @@ import { buildChatName, decodeText, encodeEvent, parseChatHeader } from "../../e
 import { MemoryAccountStorageFactory } from "../../storage/memory";
 import type { AccountStorage } from "../../storage/ports";
 import { FakeNetworkError, FakeSyncApi, isFakeNetworkError, msg, snap } from "../__tests__/fakes";
-import { ChatDeletionIncompleteError, ChatNotFoundError, InvalidTokenError, PendingOutboxError } from "../errors";
+import { AccessDeniedError, ChatDeletionIncompleteError, ChatNotFoundError, InvalidTokenError, PendingOutboxError } from "../errors";
 import { OutboxService } from "../outboxService";
 import { PROJECTION_VERSION } from "../projectionService";
 import { SyncService } from "../syncService";
@@ -100,7 +100,7 @@ async function flush(loops = 50): Promise<void> {
   for (let i = 0; i < loops; i++) await Promise.resolve();
 }
 
-function setup(intervalMs = 5000) {
+function setup(intervalMs = 5000, isAccessBlocked?: () => boolean) {
   const session = new FakeSession();
   const foreground = new FakeForeground();
   const events = new StorageEvents();
@@ -112,6 +112,7 @@ function setup(intervalMs = 5000) {
   const postTextCalls: { chatId: number; text: string }[] = [];
   const deleteCalls: number[] = [];
   const leaveCalls: number[] = [];
+  const joinCalls: number[] = [];
   let deleteError: Error | undefined;
   let leaveError: Error | undefined;
   let openFailuresLeft = 0;
@@ -123,6 +124,7 @@ function setup(intervalMs = 5000) {
     events,
     now: Date.now,
     isNetworkError: isFakeNetworkError,
+    isAccessBlocked,
     // Padded so the generated id also satisfies the envelope id pattern (8..64 chars).
     newId: () => `cid-${String(++idCounter).padStart(4, "0")}`,
     onInvalidToken: () => {
@@ -155,7 +157,7 @@ function setup(intervalMs = 5000) {
         return 42;
       },
       invite: async () => undefined,
-      joinChat: async () => undefined,
+      joinChat: async (chatId) => { joinCalls.push(chatId); },
       rejectInvite: async () => undefined,
       deleteChat: async (chatId) => {
         deleteCalls.push(chatId);
@@ -191,6 +193,7 @@ function setup(intervalMs = 5000) {
     postTextCalls,
     deleteCalls,
     leaveCalls,
+    joinCalls,
     failDelete: (error: Error) => { deleteError = error; },
     failLeave: (error: Error) => { leaveError = error; },
     failNextOpens: (count: number) => {
@@ -203,6 +206,143 @@ describe("SyncScheduler", () => {
   afterEach(() => {
     jest.useRealTimers();
     jest.restoreAllMocks();
+  });
+
+  test("polls open-feed posts in turn, stops on close and prioritizes an open post", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(1_000_000);
+    const { session, scheduler, api } = setup();
+    const name = (kind: "forum" | "forum-post") => buildChatName({ kind, moderation: false, name: "Forum" });
+    api.chats = [
+      snap(1, { name: name("forum"), visibility: "public", ownerUserid: SELF_USERID }),
+      snap(2, { name: name("forum-post"), visibility: "public", ownerUserid: SELF_USERID, joined: false }),
+      snap(3, { name: name("forum-post"), visibility: "public", ownerUserid: SELF_USERID, joined: false }),
+    ];
+    api.messages.set(1, [
+      selfJoined(),
+      msg(2, encodeEvent({ id: "post-event-0002", type: "forum.post", payload: { chat: 2, title: "First", preview: "" } })),
+      msg(3, encodeEvent({ id: "post-event-0003", type: "forum.post", payload: { chat: 3, title: "Second", preview: "" } })),
+    ]);
+    api.messages.set(2, []);
+    api.messages.set(3, []);
+    scheduler.setOpenChatId(1);
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush(300);
+    expect(api.messageCalls(2)).toHaveLength(1);
+    expect(api.messageCalls(3)).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(29_999);
+    await flush(300);
+    expect(api.messageCalls(3)).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(1);
+    await flush(300);
+    expect(api.messageCalls(3)).toHaveLength(1);
+    scheduler.setOpenChatId(null);
+    await jest.advanceTimersByTimeAsync(60_000);
+    await flush(300);
+    expect(api.messageCalls(2)).toHaveLength(1);
+    expect(api.messageCalls(3)).toHaveLength(1);
+    api.chats[1] = { ...api.chats[1], joined: true };
+    api.messages.set(2, [selfJoined()]);
+    scheduler.setOpenChatId(2);
+    await jest.advanceTimersByTimeAsync(5_000);
+    await flush(300);
+    expect(api.messageCalls(2).length).toBeGreaterThan(1);
+    expect(api.messageCalls(3)).toHaveLength(1);
+    scheduler.stop();
+  });
+
+  test("does not score-poll while the shared access gate is blocked", async () => {
+    jest.useFakeTimers();
+    let blocked = false;
+    const { session, scheduler, api } = setup(5000, () => blocked);
+    const name = (kind: "forum" | "forum-post") => buildChatName({ kind, moderation: false, name: "Forum" });
+    api.chats = [
+      snap(1, { name: name("forum"), visibility: "public", ownerUserid: SELF_USERID }),
+      snap(2, { name: name("forum-post"), visibility: "public", ownerUserid: SELF_USERID, joined: false }),
+    ];
+    api.messages.set(1, [selfJoined(), msg(2, encodeEvent({
+      id: "post-event-0002", type: "forum.post", payload: { chat: 2, title: "Post", preview: "" },
+    }))]);
+    api.failWith("getMessages", new AccessDeniedError(), { chatId: 2 });
+    api.onCall = (call) => { if (call.method === "getMessages" && call.chatId === 2) blocked = true; };
+    scheduler.setOpenChatId(1);
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush(300);
+    expect(scheduler.getStatus().status).toBe("access_denied");
+    await jest.advanceTimersByTimeAsync(60_000);
+    await flush(300);
+    expect(api.messageCalls(2)).toHaveLength(1);
+    scheduler.stop();
+  });
+
+  test("keeps the global gap and failed-attempt cooldown after restarting the scheduler", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(1_000_000);
+    const { session, scheduler, api } = setup();
+    const name = (kind: "forum" | "forum-post") => buildChatName({ kind, moderation: false, name: "Forum" });
+    api.chats = [
+      snap(1, { name: name("forum"), visibility: "public", ownerUserid: SELF_USERID }),
+      snap(2, { name: name("forum-post"), visibility: "public", ownerUserid: SELF_USERID, joined: false }),
+      snap(3, { name: name("forum-post"), visibility: "public", ownerUserid: SELF_USERID, joined: false }),
+    ];
+    api.messages.set(1, [
+      selfJoined(),
+      msg(2, encodeEvent({ id: "post-event-0002", type: "forum.post", payload: { chat: 2, title: "First", preview: "" } })),
+      msg(3, encodeEvent({ id: "post-event-0003", type: "forum.post", payload: { chat: 3, title: "Second", preview: "" } })),
+    ]);
+    api.messages.set(3, []);
+    api.failWith("getMessages", new FakeNetworkError(), { chatId: 2 });
+    scheduler.setOpenChatId(1);
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush(400);
+    expect(api.messageCalls(2)).toHaveLength(1);
+    scheduler.stop();
+    scheduler.start();
+    await flush(400);
+    expect(api.messageCalls(2)).toHaveLength(1);
+    expect(api.messageCalls(3)).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(30_000);
+    await flush(400);
+    expect(api.messageCalls(3)).toHaveLength(1);
+    expect(api.messageCalls(2)).toHaveLength(1);
+    scheduler.stop();
+    scheduler.start();
+    await flush(400);
+    jest.setSystemTime(1_595_000);
+    await jest.advanceTimersByTimeAsync(5_000);
+    await flush(400);
+    expect(api.messageCalls(2)).toHaveLength(2);
+    scheduler.stop();
+  });
+
+  test("does not start a score request if its cooldown cannot be saved", async () => {
+    jest.useFakeTimers();
+    const { session, scheduler, api } = setup();
+    const name = (kind: "forum" | "forum-post") => buildChatName({ kind, moderation: false, name: "Forum" });
+    api.chats = [
+      snap(1, { name: name("forum"), visibility: "public", ownerUserid: SELF_USERID }),
+      snap(2, { name: name("forum-post"), visibility: "public", ownerUserid: SELF_USERID, joined: false }),
+    ];
+    api.messages.set(1, [selfJoined(), msg(2, encodeEvent({
+      id: "post-event-0002", type: "forum.post", payload: { chat: 2, title: "Post", preview: "" },
+    }))]);
+    api.messages.set(2, []);
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush(400);
+    const storage = scheduler.getAccountStorage();
+    if (storage === null) throw new Error("storage did not open");
+    jest.spyOn(storage.accountSettings, "set").mockRejectedValue(new Error("storage failure"));
+    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    scheduler.setOpenChatId(1);
+    await jest.advanceTimersByTimeAsync(5000);
+    await flush(400);
+    expect(api.messageCalls(2)).toHaveLength(0);
+    expect(scheduler.getStatus().status).toBe("storage_error");
+    scheduler.stop();
   });
 
   test("opens storage and starts cycling on sign-in", async () => {
@@ -238,6 +378,61 @@ describe("SyncScheduler", () => {
     ).resolves.toMatchObject({ chatId: 42 });
     scheduler.stop();
     unsubscribe();
+  });
+
+  test("does not publish the feed event before the post body is delivered", async () => {
+    const { session, scheduler, api } = setup(60_000);
+    api.chats = [snap(1, {
+      name: buildChatName({ kind: "forum", moderation: false, name: "Forum" }),
+      visibility: "public", ownerUserid: SELF_USERID,
+    })];
+    api.messages.set(1, []);
+    api.messages.set(42, []);
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush(150);
+    const release = api.holdPost();
+    const creating = scheduler.createForumPost(1, "Titel", "Text");
+    await flush(200);
+    const storage = scheduler.getAccountStorage();
+    expect(storage).not.toBeNull();
+    const queued = await storage!.outbox.listByChat(1);
+    expect(queued.some((entry) => {
+      const event = decodeText(entry.text ?? "");
+      return event.ok && event.event.type === "forum.post";
+    })).toBe(false);
+    release();
+    await expect(creating).resolves.toMatchObject({ chatId: 42 });
+    await flush(150);
+    const calls = api.postMessageCalls.flatMap((call) => {
+      const event = decodeText(call.text);
+      return event.ok ? [{ chatId: call.chatId, type: event.event.type }] : [];
+    });
+    const body = calls.findIndex((call) => call.chatId === 42 && call.type === "message");
+    const post = calls.findIndex((call) => call.chatId === 1 && call.type === "forum.post");
+    expect(body).toBeGreaterThanOrEqual(0);
+    expect(post).toBeGreaterThan(body);
+    scheduler.stop();
+  });
+
+  test("does not publish a post if delivery to the new chat fails", async () => {
+    const { session, scheduler, api } = setup(60_000);
+    api.chats = [snap(1, {
+      name: buildChatName({ kind: "forum", moderation: false, name: "Forum" }),
+      visibility: "public",
+    })];
+    api.messages.set(1, []);
+    api.messages.set(42, []);
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush(150);
+    api.failWith("postMessage", new FakeNetworkError(), { chatId: 42 });
+    await expect(scheduler.createForumPost(1, "Titel", "Text")).rejects.toThrow();
+    expect(api.postMessageCalls.some((call) => {
+      const event = decodeText(call.text);
+      return event.ok && event.event.type === "forum.post";
+    })).toBe(false);
+    scheduler.stop();
   });
 
   test("exposes join and reject actions and plain-errors before sign-in", async () => {
@@ -471,6 +666,36 @@ describe("SyncScheduler", () => {
     const decoded = decodeText(joined[0].text);
     expect(decoded.ok && decoded.event.type).toBe("joined");
 
+    scheduler.stop();
+  });
+
+  test("retries a failed post membership enqueue after the server join succeeded", async () => {
+    const { session, scheduler, factory, api, joinCalls } = setup(60_000);
+    const name = buildChatName({ kind: "forum-post", moderation: false, name: "Post" });
+    const storage = await factory.open("acc1");
+    const unjoined = snap(1, { name, joined: false, role: "none", visibility: "public" });
+    await storage.chats.applySnapshot([unjoined], Date.now());
+    api.chats = [unjoined];
+    api.messages.set(1, []);
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush(100);
+
+    api.chats = [snap(1, { name, joined: true, role: "member", visibility: "public" })];
+    const activeStorage = scheduler.getAccountStorage();
+    expect(activeStorage).not.toBeNull();
+    if (activeStorage === null) throw new Error("Missing active storage");
+    jest.spyOn(activeStorage.outbox, "enqueue").mockRejectedValueOnce(new Error("storage failed"));
+    await expect(scheduler.joinForumPost(1)).rejects.toThrow("storage failed");
+    expect((await storage.chats.get(1))?.joined).toBe(true);
+
+    await expect(scheduler.joinForumPost(1)).resolves.toBeUndefined();
+    await flush(100);
+    expect(joinCalls).toEqual([1]);
+    expect(api.postMessageCalls.some((call) => {
+      const event = decodeText(call.text);
+      return event.ok && event.event.type === "joined";
+    })).toBe(true);
     scheduler.stop();
   });
 
@@ -1517,6 +1742,44 @@ describe("SyncScheduler", () => {
 
       const after = await storage.chatProjections.get(1);
       expect(after?.membersKey).not.toBe(before?.membersKey);
+      scheduler.stop();
+    });
+
+    test("rebuilds a forum after an unjoined post appears and disappears from snapshots", async () => {
+      jest.useFakeTimers();
+      const { session, scheduler, factory, api } = setup(5000);
+      const storage = await factory.open("acc1");
+      const forum = snap(1, {
+        name: buildChatName({ kind: "forum", moderation: false, name: "Forum" }),
+        visibility: "public", ownerUserid: SELF_USERID,
+      });
+      const post = snap(42, {
+        name: buildChatName({ kind: "forum-post", moderation: false, name: "Post" }),
+        visibility: "public", joined: false, ownerUserid: "efghit02",
+      });
+      api.chats = [forum];
+      api.messages.set(1, []);
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush(300);
+      await jest.advanceTimersByTimeAsync(250);
+      await flush(300);
+      const before = await storage.chatProjections.get(1);
+      expect(before).not.toBeNull();
+      api.chats = [forum, post];
+      await jest.advanceTimersByTimeAsync(5000);
+      await flush(300);
+      await jest.advanceTimersByTimeAsync(250);
+      await flush(300);
+      const added = await storage.chatProjections.get(1);
+      expect(added?.membersKey).not.toBe(before?.membersKey);
+      api.chats = [forum];
+      await jest.advanceTimersByTimeAsync(5000);
+      await flush(300);
+      await jest.advanceTimersByTimeAsync(250);
+      await flush(300);
+      const missing = await storage.chatProjections.get(1);
+      expect(missing?.membersKey).not.toBe(added?.membersKey);
       scheduler.stop();
     });
 

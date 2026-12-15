@@ -60,7 +60,7 @@ UTF-8 JSON object
 
 | Field | Rule |
 |---|---|
-| `kind` | `group`, `direct`, `personal`, `system` or `study-room` |
+| `kind` | `group`, `direct`, `personal`, `system`, `study-room`, `forum` or `forum-post` |
 | `moderation` | `true` only for the boolean `true`; anything else, including missing, is `false` |
 | `name` | For non-system kinds: string of 2 to 100 UTF-16 units, at least 2 after trimming, no control characters (U+0000 to U+001F, U+007F). `<`, `>` and quotes are allowed. A system header must not contain `name`. |
 | `purpose` | Required for kind `system`; string matching `^[a-z][a-z0-9-]{1,31}$`. Interpreted only for system headers. |
@@ -84,6 +84,8 @@ is interpreted as in section 6.
 (`src/utils/study-room-name.ts`). The kind only differs in the UI (own tab, questions and votes,
 ADR-009).
 
+`forum` and `forum-post` are specified by ADR-020. Both require `directchat = false`.
+
 After `createchat`, the client re-reads the stored name. If it differs from the sent one, it
 deletes the chat and reports an error.
 
@@ -96,12 +98,13 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 |---|---|---|---|---|
 | `message` | `text` (1..8000, not whitespace-only, or empty with attachments), optional `replyTo: {eventId: Reference, quote: string up to 200}`, optional `attachments: {photo?, file?}` with filenames up to 120 UTF-16 units | fields valid, `replyTo` points to an earlier message | anyone can post it. Display depends on participation. | A message with optional photo and file from the same server row. See ADR-015. |
 | `edit` | `target: Reference`, `text` (1..8000) | target is a message row with lower id | author equals the target's author | Replaces the shown text. The highest server id wins. Ignored after a delete. |
-| `delete` | `target: Reference` | target is a message row with lower id | author equals the target's author, or author is the owner and the header has `moderation: true` | Hides the target. Final. |
+| `delete` | `target: Reference` | target is a message or `forum.post` row with lower id | author equals the target's author, or author is the owner and the header has `moderation: true` | Hides the target. Final. |
+| `forum.post` | `chat` (positive integer), `title` (1..100), `preview` (0..300) | forum feed only; referenced chat is a known `forum-post` | referenced chat's server owner equals the row author | Adds a post to the feed; hidden when deleted or the post chat disappears. |
 | `reaction` | `target: Reference`, `emoji` (1..16), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, author, emoji)`. The last event wins. |
 | `read` | `target: Reference` | target is a message row with lower id | participant at row | Advances the author's shared read position through the target message. Sending a message or reaction also advances the author's position through that event. |
 | `tag` | `target: Reference`, `tag` (1..40 after normalisation), `active: boolean` | target is a message row with lower id | participant at row | Sets the state of `(target, tag key)`. The last event wins. At most 20 active tags per target; an activation that would exceed the limit is rejected and counted as `rejected`. The `moderation` flag never affects tags. |
 | `question` | `target: Reference`, `active: boolean` | target is a message row with lower id | author equals the target's author | Marks or unmarks the target as a question (ADR-009). The last event wins. A deleted target is no question. |
-| `vote` | `target: Reference`, `active: boolean` | target is a message row with lower id | participant at row, not the target's author | Sets the vote of `(target, author)` (ADR-009). The last event wins. |
+| `vote` | `target: Reference`, `active: boolean`, optional `value: 1 \| -1` (missing means `1`) | target is a message row with lower id; `value` is valid when present | participant at row, not the target's author | Sets the vote of `(target, author)` (ADR-009/020). The last event wins; `active: false` removes it. Forum-post score is upvotes minus downvotes. |
 | `reminder` | `rid: Reference`, `title` (1..80, not whitespace-only), `due` (integer Unix ms, ≥ 0), optional `note` (up to 300), `state: "open" \| "done" \| "deleted"` | fields valid | participant at row | Sets the whole state of reminder `rid` in this chat (ADR-013). The last event wins; `deleted` removes it. Never shown in the timeline. |
 | `joined`, `left` | none | | none (see 6.2) | Opens or closes a membership interval of the author. |
 | `chat.rename` | `name` (2..100 after trim) | | author is the owner | Display-name override. The last one wins. |
@@ -116,6 +119,9 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 | `profile.set` | optional `status` and/or `bio` | system chat with purpose `profiles`; fields meet the limits in ADR-014 | author updates their own profile | Sets the supplied profile fields. |
 | `avatar` | image attached to the event row | system chat with purpose `profiles`; typical image input cropped to a square and converted to PNG, input at most 5 MB | author updates their own avatar | Sets the author's avatar (ADR-014). |
 | `lobby.join` | `chat` (positive integer), `proof` (64 lowercase hex characters) | headerless lobby only | row carries a server-assigned `userhash` and proof matches the owner's nonce | QR lobby handshake request (ADR-019). The lobby is a convention, not an enforced secure group. |
+
+`forum.post` and its `delete` target are implemented in #58; `vote.value` and forum scores are
+implemented in #59. Study-room votes continue to count active voters as before.
 
 Reserved and treated as unknown: `pin`, `broadcast`, `thread.*`, `chat.upgrade`. Unknown types
 are valid envelopes. They are hidden and counted. The system-only events `role.grant`,
@@ -137,6 +143,12 @@ silently and is not counted as `rejected`. Drafts are never events.
   Only `message` events render as pending bubbles. Other
   pending events are applied as an optimistic overlay until they appear in the log.
 - A pending message is hidden as soon as the log contains its event id.
+- Forum post creation requires a joined, available forum and an online connection. It creates a
+  public `forum-post` chat, verifies the stored header, queues `joined`, and queues the body as
+  a `message`. Only after the body is confirmed by the server is `forum.post` queued in the
+  forum feed. A failure before publication can leave an invisible orphan post chat. The creation
+  form requires a title of at least two UTF-16 units because the chat header requires that length.
+- Opening an unjoined post chat joins it and queues `joined`; comments use `message.replyTo`.
 - The owner enqueues `joined` right after `createchat`. A user who joins a chat enqueues `joined`
   after `joinchat` succeeded. A user leaving a chat first sends `left` (and waits for success),
   then calls `leavechat`. If `left` fails, the leave is aborted. Leaving is refused while the
@@ -183,7 +195,8 @@ Pure function of the input. No clock, no randomness, no storage.
 
 Input: rows in ascending server id `(serverId, author lowercase, text | null)`; chat
 `(id, name, ownerUserid | null, directchat, visibility)`; `participants` (lowercase userids of
-current owner and members, from `getchats`, invited users excluded); `selfUserid`.
+current owner and members, from `getchats`, invited users excluded); `selfUserid`; known post
+chat ids, owners, kinds and availability.
 
 ### 6.1 Steps
 
@@ -197,8 +210,9 @@ current owner and members, from `getchats`, invited users excluded); `selfUserid
    Otherwise validate its payload for its type. Invalid payloads are hidden and counted as
    `rejected`. Unknown types are hidden and counted as `unknownType`.
 4. Resolve references. An event id resolves to the row with the lowest server id carrying it, and
-   that row must be an accepted `message`. A reference must point to a lower server id than the
-   referencing row. Otherwise the event is rejected.
+   that row must be an accepted `message`, except that `delete` may also reference an accepted
+   `forum.post`. A reference must point to a lower server id than the referencing row. Otherwise
+   the event is rejected.
 5. Compute membership intervals, then apply events in ascending order. Authority failures are
    hidden and counted as `rejected`. A `preference.set` outside a personal chat is the exception:
    it is ignored silently and not counted.

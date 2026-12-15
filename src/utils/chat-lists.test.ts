@@ -64,6 +64,19 @@ describe("chat list selectors", () => {
     expect(filterChatsByName([systemChat], "admin")).toEqual([]);
   });
 
+  it("excludes forums and forum posts from ordinary lists, invitations, browsing and search", () => {
+    for (const kind of ["forum", "forum-post"] as const) {
+      const forum = chat({
+        name: buildChatName({ kind, moderation: false, name: "Forum" }),
+        visibility: "public", joined: false, role: "invited",
+      });
+      expect(selectUserVisibleChats([forum])).toEqual([]);
+      expect(selectInvitations([forum])).toEqual([]);
+      expect(selectBrowsableChats([{ ...forum, role: "none" }])).toEqual([]);
+      expect(filterChatsByName([forum], "forum")).toEqual([]);
+    }
+  });
+
   it("excludes joined, invited, direct, main and missing public chats", () => {
     expect(selectBrowsableChats([
       chat({ id: 1, name: "Public", visibility: "public", joined: false }),

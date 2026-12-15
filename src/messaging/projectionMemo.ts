@@ -2,6 +2,7 @@ import type { ProjectChatInput, ProjectChatResult } from "../envelope";
 import { projectChat } from "../envelope";
 import type { ChatRow, MemberRole, RawMessage } from "../storage/types";
 import { membersKeyOf } from "./projectionService";
+import { postChatsKey } from "./strictChat";
 
 /** How many chats the memo keeps. Account-wide callers touch every strict chat per keystroke. */
 const DEFAULT_CAPACITY = 8;
@@ -20,6 +21,7 @@ export type ProjectionMemoKey = {
   maxRowId: number;
   membersKey: string;
   selfUserid: string | null;
+  postChatsKey?: string;
 };
 
 function keyOf(key: ProjectionMemoKey): string {
@@ -29,6 +31,7 @@ function keyOf(key: ProjectionMemoKey): string {
     key.maxRowId,
     key.membersKey,
     key.selfUserid,
+    key.postChatsKey,
   ]);
 }
 
@@ -101,5 +104,6 @@ export function projectChatMemoized(args: {
     maxRowId: rows.reduce((max, row) => (Math.max(row.id, max)), 0),
     membersKey: membersKeyOf(members),
     selfUserid,
+    postChatsKey: postChatsKey(input.postChats),
   });
 }

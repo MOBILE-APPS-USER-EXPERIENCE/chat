@@ -58,6 +58,45 @@ function withHeader(rows: ProjectionRow[], header: Partial<ChatHeader>): Project
   return input(rows, { chat: { ...input(rows).chat, name: headerName(header) } });
 }
 
+describe("forum posts", () => {
+  const post = row(1, member, wire(1, "forum.post", { chat: 42, title: "Titel", preview: "Text" }));
+  const known = new Map([[42, { ownerUserid: member, kind: "forum-post" as const, gone: false }]]);
+  const forum = (rows: ProjectionRow[], moderation = false): ProjectChatInput => ({
+    ...withHeader(rows, { kind: "forum", moderation }),
+    postChats: known,
+  });
+
+  test("accepts only a known post chat owned by the event author", () => {
+    expect(projectChat(forum([post])).forumPosts).toMatchObject([{ chat: 42, author: member }]);
+    const unknown = forum([post]);
+    unknown.postChats = new Map();
+    expect(projectChat(unknown).counters.rejected).toBe(1);
+    unknown.postChats = known;
+    expect(projectChat(unknown).forumPosts).toHaveLength(1);
+    for (const chat of [
+      { ownerUserid: owner, kind: "forum-post" as const, gone: false },
+      { ownerUserid: member, kind: "group" as const, gone: false },
+    ]) {
+      expect(projectChat({ ...forum([post]), postChats: new Map([[42, chat]]) }).counters.rejected).toBe(1);
+    }
+    expect(projectChat({ ...input([post]), postChats: known }).counters.rejected).toBe(1);
+  });
+
+  test("hides posts deleted by their author or by a moderating forum owner", () => {
+    const deletion = (author: string) => row(2, author, wire(2, "delete", { target: "event-00000001" }));
+    expect(projectChat(forum([post, deletion(member)])).forumPosts).toHaveLength(0);
+    expect(projectChat(forum([post, deletion(owner)], true)).forumPosts).toHaveLength(0);
+    const rejected = projectChat(forum([post, deletion(owner)]));
+    expect(rejected.forumPosts).toHaveLength(1);
+    expect(rejected.counters.rejected).toBe(1);
+  });
+
+  test("hides a post when its chat is gone", () => {
+    const gone = new Map([[42, { ownerUserid: member, kind: "forum-post" as const, gone: true }]]);
+    expect(projectChat({ ...forum([post]), postChats: gone }).forumPosts).toHaveLength(0);
+  });
+});
+
 describe("projectChat header", () => {
   test("catalog events are hidden outside the Main Chat", () => {
     const result = projectChat(input([row(1, owner, wire(1, "gallery.add", { name: "Picture" }))]));
@@ -237,6 +276,39 @@ describe("projectChat questions and votes (ADR-009)", () => {
       row(3, member, wire(3, "question", { target, active: false })),
     ]));
     expect(unmarked.questions).toEqual([]);
+  });
+
+  describe("forum post votes", () => {
+    const target = "post-target";
+    const vote = (id: number, author: string, value?: 1 | -1, active = true) =>
+      row(id, author, wire(id, "vote", { target, active, ...(value === undefined ? {} : { value }) }));
+    const project = (rows: ProjectionRow[]) => projectChat({
+      ...withHeader(rows, { kind: "forum-post" }),
+      participants: [owner, member, "third"],
+      selfUserid: owner,
+    });
+
+    test("counts up, down and legacy votes, switching and removing per author", () => {
+      const body = row(1, member, message(target, "Post"));
+      expect(project([body, vote(2, owner), vote(3, "third", -1)]).forumVotes?.[target])
+        .toEqual({ up: 1, down: 1, score: 0, ownVote: 1 });
+      expect(project([body, vote(2, owner), vote(3, "third", -1), vote(4, owner, -1)]).forumVotes?.[target])
+        .toEqual({ up: 0, down: 2, score: -2, ownVote: -1 });
+      expect(project([body, vote(2, owner, -1), vote(3, owner, -1, false)]).forumVotes?.[target])
+        .toEqual({ up: 0, down: 0, score: 0, ownVote: null });
+    });
+
+    test("rejects self votes and outsiders, but accepts membership at the row", () => {
+      const result = project([
+        row(1, member, message(target, "Post")),
+        vote(2, member, 1),
+        vote(3, outsider, -1),
+        row(4, outsider, wire(4, "joined")),
+        vote(5, outsider, -1),
+      ]);
+      expect(result.counters.rejected).toBe(2);
+      expect(result.forumVotes?.[target]).toEqual({ up: 0, down: 1, score: -1, ownVote: null });
+    });
   });
 
   test("votes are last-event-wins per person, without own votes and outsiders", () => {

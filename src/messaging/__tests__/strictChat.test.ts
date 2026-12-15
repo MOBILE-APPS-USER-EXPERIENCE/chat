@@ -201,6 +201,24 @@ describe("appendPendingRows", () => {
       eventId: pendingId,
       text: "Noch unterwegs",
     });
+
+  });
+
+  test("a failed offline forum vote remains optimistic until discarded", () => {
+    const target = "post-body-0001";
+    const base = toProjectionInput({
+      chat: chat({ name: buildChatName({ kind: "forum-post", moderation: false, name: "Post" }) }),
+      members: [{ userid: owner, role: "owner" }, { userid: member, role: "member" }],
+      rows: [row(1, member, event(target, "message", { text: "Post" }))],
+      selfUserid: owner,
+    });
+    const pending = outboxRow("vote-event-0001", event("vote-event-0001", "vote", {
+      target, active: true, value: -1,
+    }), { status: "failed" });
+    const appended = appendPendingRows(base.rows, [pending], owner);
+    expect(projectChat({ ...base, rows: appended.rows }).forumVotes?.[target]?.score).toBe(-1);
+    expect(appended.pending[0]).toMatchObject({ status: "failed", eventType: "vote" });
+    expect(projectChat(base).forumVotes?.[target]).toBeUndefined();
   });
 
   test("applies a pending reaction and a pending tag to a real message", () => {

@@ -186,6 +186,14 @@ describe("ChatWriter", () => {
         { type: "vote", payload: { target: "evt-1234", active: false } },
       ]);
     });
+
+    it("sends a forum vote through the existing event path", async () => {
+      await seed([snap(1)]);
+      await writer.setVote(1, "evt-1234", true, -1);
+      expect(events).toEqual([
+        { chatId: 1, event: { type: "vote", payload: { target: "evt-1234", active: true, value: -1 } } },
+      ]);
+    });
   });
 
   describe("setReminder (ADR-013)", () => {

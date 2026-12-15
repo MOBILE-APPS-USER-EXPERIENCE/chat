@@ -4,9 +4,10 @@ import type { ProjectChatResult } from "../envelope";
 import { projectChat } from "../envelope";
 import { storageEvents, syncRuntime } from "../messaging/runtime";
 import type { PendingEvent } from "../messaging/strictChat";
-import { appendPendingRows, toProjectionInput } from "../messaging/strictChat";
+import { appendPendingRows, postChatsOf, toProjectionInput } from "../messaging/strictChat";
 import type { ChatRow, OutboxRow, RawMessage } from "../storage/types";
 import { keepIfEqual } from "../utils/keep-if-equal";
+import { chatKind } from "../utils/chat-header";
 import { outboxKey } from "../utils/strict-outbox";
 
 const STORAGE_RETRY_MS = 200;
@@ -15,6 +16,7 @@ interface TimelineState {
   chat: ChatRow | null;
   members: { userid: string; role: "owner" | "member" | "invited" }[];
   rows: RawMessage[];
+  chats: ChatRow[];
   loading: boolean;
   error: boolean;
 }
@@ -23,6 +25,7 @@ const EMPTY_STATE: TimelineState = {
   chat: null,
   members: [],
   rows: [],
+  chats: [],
   loading: true,
   error: false,
 };
@@ -71,18 +74,20 @@ export function useChatTimeline(
         .then(async (chat) => {
           if (cancelled || id !== requestId.current) return;
           if (chat === null) {
-            setState({ chat: null, members: [], rows: [], loading: false, error: false });
+            setState({ chat: null, members: [], rows: [], chats: [], loading: false, error: false });
             return;
           }
-          const [members, rows] = await Promise.all([
+          const [members, rows, chats] = await Promise.all([
             storage.chats.listMembers(chatId),
             storage.messages.listAll(chatId),
+            chatKind(chat) === "forum" ? storage.chats.list() : Promise.resolve([]),
           ]);
           if (cancelled || id !== requestId.current) return;
           setState((previous) => ({
             chat,
             members: keepIfEqual(previous.members, members),
             rows: keepIfEqual(previous.rows, rows),
+            chats: keepIfEqual(previous.chats, chats),
             loading: false,
             error: false,
           }));
@@ -118,6 +123,7 @@ export function useChatTimeline(
       members: state.members,
       rows: state.rows,
       selfUserid,
+      postChats: postChatsOf(state.chats),
     });
     const appended = appendPendingRows(input.rows, outbox, selfUserid);
     return {
@@ -127,7 +133,7 @@ export function useChatTimeline(
     // Keyed by name, members JSON, stored rows and outbox key; the other state fields are read
     // through the closure, so they are intentionally not dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
-  }, [chatName, membersKey, state.rows, outboxRowsKey, selfUserid]);
+  }, [chatName, membersKey, state.rows, state.chats, outboxRowsKey, selfUserid]);
 
   const projection = projected?.projection ?? null;
 

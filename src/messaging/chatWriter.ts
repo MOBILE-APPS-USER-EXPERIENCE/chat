@@ -240,9 +240,11 @@ export class ChatWriter {
   }
 
   /** ADR-009: sets or takes back the own vote for a question. */
-  async setVote(chatId: number, target: string, active: boolean): Promise<void> {
+  async setVote(chatId: number, target: string, active: boolean, value?: 1 | -1): Promise<void> {
     await this.requireWritable(chatId);
-    await this.deps.sendEvent(chatId, { type: "vote", payload: { target, active } });
+    await this.deps.sendEvent(chatId, {
+      type: "vote", payload: { target, active, ...(value === undefined ? {} : { value }) },
+    });
   }
 
   /** ADR-013: creates or changes a reminder; `state: "deleted"` removes it for everybody. */
@@ -306,6 +308,13 @@ export class ChatWriter {
     await this.requireWritable(chatId);
     assertEventTarget(target);
     await this.deps.sendEvent(chatId, { type: "delete", payload: { target } });
+  }
+
+  async deletePost(forumId: number, target: string): Promise<void> {
+    const storage = await this.requireWritable(forumId);
+    const forum = await storage.chats.get(forumId);
+    if (forum === null || chatHeaderOf(forum)?.kind !== "forum") throw new Error("Forum ist nicht verfügbar.");
+    await this.deleteMessage(forumId, target);
   }
 
   /**

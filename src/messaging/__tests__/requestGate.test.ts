@@ -32,6 +32,7 @@ describe("RequestGate", () => {
       now: clock.now,
       sleep: clock.sleep,
     });
+
     const starts: number[] = [];
 
     await Promise.all(
@@ -43,6 +44,15 @@ describe("RequestGate", () => {
     );
 
     expect(starts).toEqual([0, 500, 1000, 1500]);
+  });
+
+  it("paces from the actual request start after asynchronous preparation", async () => {
+    const clock = fakeClock();
+    const gate = new RequestGate({ ratePerSecond: 2, now: clock.now, sleep: clock.sleep });
+    const starts: number[] = [];
+    await gate.run(async () => { starts.push(clock.now()); }, async () => { clock.set(700); });
+    await gate.run(async () => { starts.push(clock.now()); });
+    expect(starts).toEqual([700, 1200]);
   });
 
   it("keeps FIFO order across callers", async () => {

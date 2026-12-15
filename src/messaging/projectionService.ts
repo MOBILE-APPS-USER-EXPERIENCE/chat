@@ -11,14 +11,14 @@ import type {
   ProjectedChatDataInput,
 } from "../storage/types";
 import { unreadMessageCount } from "../utils/read-marker";
-import { lastVisibleMessage, toProjectionInput } from "./strictChat";
+import { lastVisibleMessage, postChatsKey, postChatsOf, toProjectionInput } from "./strictChat";
 import { messageSummary } from "./messageAttachments";
 
 /**
  * Bumped whenever the projection output changes shape. A stored state row with a different
  * version is treated as stale, so the chat is rebuilt with the new code.
  */
-export const PROJECTION_VERSION = 5;
+export const PROJECTION_VERSION = 8;
 
 /** Maximum length of the stored preview text, in UTF-16 units. */
 const MAX_LAST_TEXT = 200;
@@ -73,6 +73,14 @@ export function membersKeyOf(
   );
 }
 
+export function projectionMembersKey(
+  members: readonly { userid: string; role: string }[],
+  postChats?: ReturnType<typeof postChatsOf>,
+): string {
+  const membersKey = membersKeyOf(members);
+  return postChats === undefined ? membersKey : JSON.stringify([membersKey, postChatsKey(postChats)]);
+}
+
 /** Clips to `MAX_LAST_TEXT` UTF-16 units without splitting a surrogate pair. */
 function clipText(text: string): string {
   if (text.length <= MAX_LAST_TEXT) return text;
@@ -113,17 +121,21 @@ export class ProjectionService {
     if (chat === null) return "skipped";
     if (chatHeaderOf(chat) === null) return "skipped";
 
-    const [members, rows] = await Promise.all([
+    const header = chatHeaderOf(chat);
+    const [members, rows, chats] = await Promise.all([
       storage.chats.listMembers(chatId),
       storage.messages.listAll(chatId),
+      header?.kind === "forum" ? storage.chats.list() : Promise.resolve(undefined),
     ]);
     if (!this.alive()) return "aborted";
+    const postChats = chats === undefined ? undefined : postChatsOf(chats);
 
     const projection = projectChat(
       toProjectionInput({
         chat,
         members,
         rows,
+        postChats,
         selfUserid: this.deps.selfUserid,
         registeredSettings: Object.fromEntries(
           Object.entries(SYSTEM_SETTINGS).map(([key, entry]) => [key, entry.validate]),
@@ -132,20 +144,23 @@ export class ProjectionService {
     );
 
     const tagRows: ProjectedTagInput[] = [];
-    for (const [target, tags] of Object.entries(projection.tags)) {
-      for (const tag of tags) {
-        tagRows.push({ target, tagKey: tag.key, display: tag.display });
-      }
-    }
-    const reactionRows: ProjectedReactionInput[] = [];
-    for (const [target, byEmoji] of Object.entries(projection.reactions)) {
-      for (const [emoji, authors] of Object.entries(byEmoji)) {
-        for (const userid of authors) {
-          reactionRows.push({ target, userid, emoji });
+    if (header?.kind !== "forum") {
+      for (const [target, tags] of Object.entries(projection.tags)) {
+        for (const tag of tags) {
+          tagRows.push({ target, tagKey: tag.key, display: tag.display });
         }
       }
     }
-    const header = chatHeaderOf(chat);
+    const reactionRows: ProjectedReactionInput[] = [];
+    if (header?.kind !== "forum") {
+      for (const [target, byEmoji] of Object.entries(projection.reactions)) {
+        for (const [emoji, authors] of Object.entries(byEmoji)) {
+          for (const userid of authors) {
+            reactionRows.push({ target, userid, emoji });
+          }
+        }
+      }
+    }
     const adminRows: ProjectedSystemAdminInput[] =
       header?.kind === "system" && header.purpose === "admin"
         ? projection.admins.map((userid) => ({
@@ -202,7 +217,7 @@ export class ProjectionService {
       version: PROJECTION_VERSION,
       upToId: rows.reduce((max, row) => (row.id > max ? row.id : max), 0),
       unreadCount: unreadMessageCount(projection, this.deps.selfUserid),
-      membersKey: membersKeyOf(members),
+      membersKey: projectionMembersKey(members, postChats),
       displayName: projection.displayName,
       lastVisibleId: last?.serverId ?? null,
       lastText: last === null ? null : clipText(messageSummary(last)),

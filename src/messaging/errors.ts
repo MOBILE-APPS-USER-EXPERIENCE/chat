@@ -7,6 +7,14 @@ export class ChatNotFoundError extends Error {
     }
 }
 
+/** A queued read was cancelled before it reached the shared request gate. */
+export class PollCancelledError extends Error {
+    constructor() {
+        super('Poll cancelled');
+        this.name = 'PollCancelledError';
+    }
+}
+
 /** Server data is stale for a join or invite rejection (ApiError 458). */
 export class ChatActionRejectedError extends Error {
     constructor(message = 'Chat action rejected') {

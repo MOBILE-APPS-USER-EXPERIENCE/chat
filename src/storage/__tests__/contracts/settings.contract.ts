@@ -153,5 +153,15 @@ export function settingsRepositoryContract(
       expect(await storage.chatSettings.listByChat(1)).toEqual([]);
       expect(await storage.chatSettings.listByChat(2)).toHaveLength(1);
     });
+
+    it("persists score-poll timestamps and removes the chat timestamp with its chat", async () => {
+      await storage.accountSettings.set("forum_score_poll", "123", 123);
+      await storage.chatSettings.set(1, "forum_score_poll", "123", 123);
+      expect((await storage.accountSettings.get("forum_score_poll"))?.value).toBe("123");
+      expect((await storage.chatSettings.get(1, "forum_score_poll"))?.value).toBe("123");
+      await storage.chats.purge(1);
+      expect(await storage.chatSettings.get(1, "forum_score_poll")).toBeNull();
+      expect((await storage.accountSettings.get("forum_score_poll"))?.value).toBe("123");
+    });
   });
 }

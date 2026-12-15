@@ -5,7 +5,7 @@ import type {
   ProjectionRow,
   TimelineItem,
 } from "../envelope";
-import { buildChatName, decodeText, MAX_CHAT_NAME_LENGTH } from "../envelope";
+import { buildChatName, chatHeaderOf, decodeText, MAX_CHAT_NAME_LENGTH } from "../envelope";
 import type { ChatRow, MemberRole, OutboxRow, OutboxStatus, RawMessage } from "../storage/types";
 import { SYSTEM_SETTINGS } from "../storage/settingsRegistry";
 
@@ -88,6 +88,7 @@ export function toProjectionInput(input: {
   /** `null` when the caller only needs the timeline (e.g. the chat-list preview) and not the self view. */
   selfUserid: string | null;
   registeredSettings?: Readonly<Record<string, (value: unknown) => boolean>>;
+  postChats?: ProjectChatInput["postChats"];
 }): ProjectChatInput {
   const registeredSettings = input.registeredSettings ?? Object.fromEntries(
     Object.entries(SYSTEM_SETTINGS).map(([key, entry]) => [key, entry.validate]),
@@ -112,7 +113,25 @@ export function toProjectionInput(input: {
       .map((member) => member.userid),
     selfUserid: input.selfUserid,
     registeredSettings,
+    postChats: input.postChats,
   };
+}
+
+export function postChatsOf(chats: readonly ChatRow[]): NonNullable<ProjectChatInput["postChats"]> {
+  const result = new Map<number, { ownerUserid: string | null; kind: ChatHeader["kind"]; gone: boolean }>();
+  for (const chat of chats) {
+    const header = chatHeaderOf(chat);
+    if (header !== null) result.set(chat.id, {
+      ownerUserid: chat.ownerUserid,
+      kind: header.kind,
+      gone: chat.goneAt !== null || (header.kind === "forum-post" && chat.missingSince !== null),
+    });
+  }
+  return result;
+}
+
+export function postChatsKey(postChats: ProjectChatInput["postChats"]): string {
+  return JSON.stringify([...postChats ?? []].sort(([a], [b]) => a - b));
 }
 
 /**

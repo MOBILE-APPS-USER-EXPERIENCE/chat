@@ -17,7 +17,9 @@ export type BinaryResultLike = {
 export interface SyncApi {
   getChats(): Promise<ChatSnapshot[]>;
   getProfiles(): Promise<ProfileInput[]>;
-  getMessages(chatId: number, fromId: number): Promise<RawMessageInput[]>;
+  getMessages(
+    chatId: number, fromId: number, isCurrent?: () => boolean, beforeStart?: () => Promise<void>,
+  ): Promise<RawMessageInput[]>;
   postMessage(chatId: number, text: string, important: boolean, attachments?: OutgoingAttachments | string): Promise<void>;
   getPhoto(photoId: string): Promise<BinaryResultLike>;
 }
