@@ -53,6 +53,15 @@
           "locationAlwaysPermission": false,
           "locationAlwaysAndWhenInUsePermission": false
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Chat verwendet deine Kamera, um QR-Codes zum Chat-Beitritt zu scannen.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
       ]
     ],
     "experiments": {

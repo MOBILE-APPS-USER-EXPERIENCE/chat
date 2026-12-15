@@ -4,7 +4,7 @@ import {
   NetworkError,
 } from "../api/apiClient";
 import { createChat, deleteChat, getChats, joinChat, leaveChat } from "../api/chatService";
-import { invite, rejectInvite } from "../api/inviteService";
+import { getInvites, invite, rejectInvite } from "../api/inviteService";
 import {
   postMessage as apiPostMessage,
   getMessages,
@@ -237,5 +237,20 @@ export function createChatActionsApi(gate?: RequestGate): ChatActionsApi {
         translated(true, () => apiPostMessage({ chatid: chatId, text })),
       );
     },
+  };
+}
+
+export function createQrLobbyApi(gate: RequestGate) {
+  return {
+    createLobby: () => throughGate(gate, () =>
+      createChat({ chatname: "ccqr-lobby", ispublic: true, directchat: false })),
+    deleteLobby: (chatId: number) => throughGate(gate, () => deleteChat(chatId, false)),
+    joinLobby: (chatId: number) => throughGate(gate, () => joinChat(chatId)),
+    getMessages: (chatId: number, fromId: number) => throughGate(gate, () =>
+      getMessages({ chatid: chatId, fromid: fromId, useAdminKey: false })),
+    postMessage: (chatId: number, text: string) => throughGate(gate, () =>
+      apiPostMessage({ chatid: chatId, text })),
+    getInvites: () => throughGate(gate, () => getInvites()),
+    getRawChats: () => throughGate(gate, () => getChats(false)),
   };
 }

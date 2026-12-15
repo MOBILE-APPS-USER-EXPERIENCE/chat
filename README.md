@@ -142,7 +142,7 @@ vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
 - Normale Nachrichten können ein Bild und eine Datei enthalten, auch ohne Begleittext. Anhänge
   lassen sich in der Nachricht herunterladen und speichern. [ADR-015](docs/adr/adr-015_message-attachments.md)
 
-Offen sind QR-Code-Scannen und Push-Nachrichten.
+Umgesetzt sind QR-Einladungen mit Öffnen, Scannen und Einladungs-Wartezustand. Push-Nachrichten bleiben offen.
 
 ## Architektur
 

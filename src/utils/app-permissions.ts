@@ -6,13 +6,13 @@
  * restarts.
  */
 
-export type PermissionArea = "photos" | "location" | "microphone" | "files";
+export type PermissionArea = "photos" | "location" | "microphone" | "files" | "camera";
 export type PermissionChoice = "denied" | "once" | "session" | "always";
 export type StoredPermission = "denied" | "always";
 export type StoredPermissions = Partial<Record<PermissionArea, StoredPermission>>;
 export type PermissionDecision = "allowed" | "denied" | "ask";
 
-export const PERMISSION_AREAS: readonly PermissionArea[] = ["photos", "location", "microphone", "files"];
+export const PERMISSION_AREAS: readonly PermissionArea[] = ["photos", "location", "microphone", "files", "camera"];
 
 export const PERMISSION_INFO: Readonly<Record<PermissionArea, {
   title: string;
@@ -24,6 +24,7 @@ export const PERMISSION_INFO: Readonly<Record<PermissionArea, {
   location: { title: "Standort", object: "auf deinen Standort", purpose: "Deinen aktuellen Standort im Chat teilen" },
   microphone: { title: "Mikrofon", object: "auf dein Mikrofon", purpose: "Sprachnachrichten aufnehmen" },
   files: { title: "Dateien", object: "auf deine Dateien", purpose: "Dateien anhängen und herunterladen" },
+  camera: { title: "Kamera", object: "auf deine Kamera", purpose: "QR-Codes zum Chat-Beitritt scannen" },
 };
 
 export const CHOICE_LABEL: Readonly<Record<PermissionChoice, string>> = {

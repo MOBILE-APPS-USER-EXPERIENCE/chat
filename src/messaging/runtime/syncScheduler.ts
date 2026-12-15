@@ -51,6 +51,7 @@ export type SchedulerDeps = {
   intervalMs?: number;
   syncConfig?: Partial<SyncConfig>;
   enableSystemChats?: boolean;
+  cleanupQrLobbies?: () => Promise<void>;
 };
 
 /**
@@ -386,6 +387,13 @@ export class SyncScheduler {
     }
     if (this.stopped || generation !== this.generation) return; // superseded while closing
     if (nextAccountId === null) return;
+
+    if (this.deps.cleanupQrLobbies !== undefined) {
+      void this.deps.cleanupQrLobbies().catch((error) => {
+        // Orphan cleanup is best-effort; normal account startup and sync must continue.
+        console.warn("QR lobby orphan cleanup failed.", error);
+      });
+    }
 
     if (this.deps.foreground.isForeground()) {
       void this.runTickAndReschedule(generation);

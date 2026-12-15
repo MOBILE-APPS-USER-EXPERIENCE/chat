@@ -298,7 +298,7 @@ export default function ProfileScreen() {
             )}
           </YStack>
 
-          <Button fontSize={font(16)} onPress={() => router.push("/permissions")}>
+          <Button fontSize={font(16)} onPress={() => router.push("/permissions" as never)}>
             Berechtigungen
           </Button>
 

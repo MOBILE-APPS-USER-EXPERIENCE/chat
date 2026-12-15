@@ -129,6 +129,10 @@ function RootNavigation() {
                     options={{ headerShown: false }}
                   />
                   <Stack.Screen
+                    name="qr-invite/[chatId]"
+                    options={{ headerShown: false }}
+                  />
+                  <Stack.Screen
                     name="forward"
                     options={{ headerShown: false }}
                   />

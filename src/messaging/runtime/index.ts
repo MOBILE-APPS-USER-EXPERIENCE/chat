@@ -9,6 +9,7 @@ import {
   createChatActionsApi,
   createSharedImageApi,
   createSyncApi,
+  createQrLobbyApi,
   fetchMessageAttachment,
   isNetworkError,
 } from "../apiAdapter";
@@ -26,6 +27,7 @@ import type { AttachmentKind } from "../../envelope";
 
 export const storageEvents = new StorageEvents();
 const requestGate = new RequestGate();
+const qrLobbyApi = createQrLobbyApi(requestGate);
 
 // A new gate token invalidates the backoff: the next request may run immediately. The runtime
 // lives as long as the app, so the unsubscribe function is deliberately not kept.
@@ -83,6 +85,7 @@ export const syncRuntime = new SyncScheduler({
   onInvalidToken: () => {
     void session.logout();
   },
+  cleanupQrLobbies: () => cleanupQrLobbies(),
 });
 
 export async function publishGroupChatImage(chatId: number, photo: string): Promise<void> {
@@ -104,6 +107,49 @@ export function downloadMessageAttachment(accountId: string, kind: AttachmentKin
   const active = activePictures;
   if (!active || active.accountId !== accountId) throw new Error("Die aktive Anmeldung hat sich geändert.");
   return fetchMessageAttachment(requestGate, () => activePictures === active, kind, id);
+}
+
+let activeQrLobbyId: number | null = null;
+
+export function setActiveQrLobbyId(chatId: number | null): void {
+  activeQrLobbyId = chatId;
+}
+
+export function runSharedQrRequest<T>(run: () => Promise<T>): Promise<T> {
+  return requestGate.run(run);
+}
+
+export async function createQrLobby(): Promise<number> {
+  return qrLobbyApi.createLobby();
+}
+
+export async function deleteQrLobby(chatId: number): Promise<void> {
+  await qrLobbyApi.deleteLobby(chatId);
+  if (activeQrLobbyId === chatId) activeQrLobbyId = null;
+}
+
+export async function joinQrLobby(chatId: number): Promise<void> {
+  await qrLobbyApi.joinLobby(chatId);
+}
+
+export async function getQrLobbyMessages(chatId: number, fromId: number) {
+  return qrLobbyApi.getMessages(chatId, fromId);
+}
+
+export async function postQrLobbyEvent(chatId: number, text: string): Promise<void> {
+  await qrLobbyApi.postMessage(chatId, text);
+}
+
+export async function getQrInvites() {
+  return qrLobbyApi.getInvites();
+}
+
+export async function cleanupQrLobbies(): Promise<void> {
+  const chats = await qrLobbyApi.getRawChats();
+  for (const chat of chats) {
+    if (chat.role !== "owner" || !chat.chatname.startsWith("ccqr-lobby") || chat.chatid === activeQrLobbyId) continue;
+    await qrLobbyApi.deleteLobby(chat.chatid);
+  }
 }
 
 export { SyncScheduler } from "./syncScheduler";

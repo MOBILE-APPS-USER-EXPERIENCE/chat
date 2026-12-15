@@ -125,6 +125,7 @@ valid("group image without payload", { id: id(12), type: "chat.image" });
 valid("attachment-only message", { id: id(13), type: "message",
     payload: { text: "", attachments: { photo: "Foto.png", file: "Notizen.pdf" } } });
 valid("unknown fields are kept in the payload, the envelope ignores extras", { id: id(7), type: "future.type", payload: { anything: [1, 2, { deep: true }] } });
+valid("QR lobby join", { id: id(15), type: "lobby.join", payload: { chat: 42, proof: "a".repeat(64) } });
 
 const bad = (name, text, reason) => cases.invalid.push({ name, text, expect: { ok: false, reason } });
 bad("plain text", "hello", "not_cc1");

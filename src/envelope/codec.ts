@@ -9,6 +9,7 @@ import type {
   ValidationResult,
 } from "./types";
 import { decodeUtf8, encodeUtf8 } from "./utf8";
+import { isLobbyJoinPayload } from "./lobby";
 
 const maximumTextLength = 48_000;
 const maximumPayloadDepth = 8;
@@ -50,7 +51,7 @@ function isKnownType(type: string): type is KnownEventType {
     type === "read" || type === "tag" || type === "question" || type === "vote" || type === "joined" ||
     type === "left" || type === "chat.rename" || type === "chat.image" || type === "preference.set" ||
     type === "gallery.add" || type === "gallery.remove" || type === "profile.image" ||
-    type === "reminder" || type === "joined" ||
+    type === "reminder" || type === "lobby.join" || type === "joined" ||
     type === "left" || type === "chat.rename" || type === "preference.set" || type === "role.grant" ||
     type === "role.revoke" || type === "registry.set" || type === "profile.set" || type === "avatar";
 }
@@ -255,6 +256,9 @@ function validPayload(type: KnownEventType, payload: Record<string, unknown>): K
     case "registry.set": return validRegistryPayload(payload);
     case "profile.set": return validProfilePayload(payload);
     case "avatar": return validAvatarPayload(payload);
+    case "lobby.join": return isLobbyJoinPayload(payload)
+      ? { id: "", type: "lobby.join", payload: { chat: payload.chat, proof: payload.proof } }
+      : null;
     default: return null;
   }
 }

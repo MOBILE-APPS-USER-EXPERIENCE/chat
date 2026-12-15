@@ -12,4 +12,5 @@ export {
 } from "./header";
 export { projectChat } from "./projector";
 export { isReference } from "./reference";
+export { buildLobbyJoinPayload, isLobbyJoinPayload, computeLobbyProof } from "./lobby";
 export type * from "./types";
