@@ -47,6 +47,8 @@ export default function QrInviteScreen() {
   const [handled, setHandled] = useState<HandledRequest[]>([]);
   const [error, setError] = useState<string>();
   const [remaining, setRemaining] = useState(Math.ceil(QR_INVITE_TTL_MS / 1000));
+  const [ended, setEnded] = useState(false);
+  const [graceRemaining, setGraceRemaining] = useState(Math.ceil(QR_INVITE_GRACE_MS / 1000));
   const now = useNow(1000);
   const nowRef = useRef(now);
   const handledHashes = useRef(new Set<string>());
@@ -67,10 +69,11 @@ export default function QrInviteScreen() {
 
   const cleanupLobby = async (): Promise<void> => {
     const id = lobbyId.current;
-    if (id === null || cleanupStarted.current) return;
-    cleanupStarted.current = true;
+    if (id === null) return;
+    if (cleanupStarted.current) return;
     try {
       await deleteQrLobby(id);
+      cleanupStarted.current = true;
     } catch (issue) {
       console.warn("QR lobby cleanup failed.", issue);
     }
@@ -79,10 +82,13 @@ export default function QrInviteScreen() {
   function startGrace(): void {
     if (graceDeadline.current !== null) return;
     graceDeadline.current = nowRef.current + QR_INVITE_GRACE_MS;
+    setGraceRemaining(Math.ceil(QR_INVITE_GRACE_MS / 1000));
     graceTimer.current = setTimeout(() => { void cleanupLobby(); }, QR_INVITE_GRACE_MS);
   }
 
   function endNow(): void {
+    if (graceDeadline.current === null) setEnded(true);
+    setRemaining(0);
     startGrace();
   }
 
@@ -142,6 +148,9 @@ export default function QrInviteScreen() {
       const elapsed = nowRef.current - startedAt.current;
       const left = Math.max(0, Math.ceil((QR_INVITE_TTL_MS - elapsed) / 1000));
       setRemaining(left);
+      if (graceDeadline.current !== null) {
+        setGraceRemaining(Math.max(0, Math.ceil((graceDeadline.current - nowRef.current) / 1000)));
+      }
       if (elapsed >= QR_INVITE_TTL_MS) endNow();
     }, 1000);
     return () => clearInterval(countdown);
@@ -223,14 +232,22 @@ export default function QrInviteScreen() {
       <Header title="QR-Code einladen" />
       <ScrollView>
         <YStack px={Spacing.four} py={Spacing.four} gap={Spacing.four} items="center">
-          {qrText === null ? (
+          {ended ? (
+            <YStack h={260} w="100%" items="center" justify="center" backgroundColor="backgroundElement">
+              <Text color="textSecondary" fontWeight="700">Einladung beendet</Text>
+            </YStack>
+          ) : qrText === null ? (
             <Spinner size="large" color="accent" />
           ) : (
             <QrCode value={qrText} />
           )}
           <YStack items="center" gap={Spacing.one}>
             <Text color="text" fontWeight="700">{name}</Text>
-            <Text color="textSecondary">{remaining}s</Text>
+            <Text color="textSecondary">
+              {ended
+                ? `Beendet · Abbau in ${graceRemaining} s`
+                : `${remaining}s`}
+            </Text>
           </YStack>
           <Text color="textSecondary" text="center">
             Jeder, der diesen Code sieht, kann beitreten, solange er angezeigt wird. Der Code kann fotografiert oder weitergegeben werden.
@@ -249,8 +266,8 @@ export default function QrInviteScreen() {
               </XStack>
             ))}
           </YStack>
-          <Button backgroundColor="error" color="errorText" onPress={endNow}>
-            Code beenden
+          <Button backgroundColor="error" color="errorText" disabled={ended} onPress={endNow}>
+            {ended ? "Code beendet" : "Code beenden"}
           </Button>
         </YStack>
       </ScrollView>
