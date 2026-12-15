@@ -1,4 +1,4 @@
-import qrcode from "qrcode-generator";
+import createQrCode from "qrcode-generator";
 import { useMemo } from "react";
 import { Path, Svg } from "react-native-svg";
 import { Theme, YStack, useTheme } from "tamagui";
@@ -8,7 +8,7 @@ import { Spacing } from "@/config/layout";
 function QrMatrix({ value, size }: Readonly<{ value: string; size: number }>) {
   const theme = useTheme();
   const path = useMemo(() => {
-    const qr = qrcode(0, "M");
+    const qr = createQrCode(0, "M");
     qr.addData(value);
     qr.make();
     const count = qr.getModuleCount();
@@ -22,7 +22,7 @@ function QrMatrix({ value, size }: Readonly<{ value: string; size: number }>) {
   }, [value]);
 
   const qrSize = useMemo(() => {
-    const qr = qrcode(0, "M");
+    const qr = createQrCode(0, "M");
     qr.addData(value);
     qr.make();
     return qr.getModuleCount() + 8;
