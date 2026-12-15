@@ -12,8 +12,8 @@ import {
 } from "@/utils/app-permissions";
 
 /**
- * In-app permission question before photos, location, microphone or files. "Immer" is the main
- * button; the other choices sit above it. "Abbrechen" (or closing the sheet) stores nothing.
+ * In-app permission question before photos, location, microphone, files or camera. "Immer" is
+ * the main button where supported; camera asks only once or refuses. "Abbrechen" stores nothing.
  */
 export default function PermissionDialog({ area, onChoose, onCancel }: Readonly<{
   area: PermissionArea | null;
@@ -22,18 +22,21 @@ export default function PermissionDialog({ area, onChoose, onCancel }: Readonly<
 }>) {
   if (area === null) return null;
   const info = PERMISSION_INFO[area];
-  // "Immer" is the confirm button; "Nur einmal" reads better without the profile hint here.
-  const others = choicesFor(area).filter((choice) => choice !== "always");
+  const choices = choicesFor(area);
+  const camera = area === "camera";
+  const confirmChoice: PermissionChoice = camera ? "once" : "always";
+  const others = choices.filter((choice) => choice !== confirmChoice);
+  const confirmLabel = camera ? "Nur einmal" : CHOICE_LABEL.always;
 
   return (
     <ConfirmDialog
       visible
       title={info.title}
       message={`Campus Connect möchte ${info.object} zugreifen: ${info.purpose}.`}
-      confirmLabel={CHOICE_LABEL.always}
+      confirmLabel={confirmLabel}
       cancelLabel="Abbrechen"
       destructive={false}
-      onConfirm={() => onChoose("always")}
+      onConfirm={() => onChoose(confirmChoice)}
       onCancel={onCancel}
     >
       <YStack gap={Spacing.two}>

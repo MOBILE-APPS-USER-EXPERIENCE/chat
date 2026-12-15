@@ -36,7 +36,9 @@ export const CHOICE_LABEL: Readonly<Record<PermissionChoice, string>> = {
 
 /** "Während der Nutzung der App" is offered for the location only. */
 export function choicesFor(area: PermissionArea): PermissionChoice[] {
-  return area === "location" ? ["denied", "once", "session", "always"] : ["denied", "once", "always"];
+  if (area === "location") return ["denied", "once", "session", "always"];
+  if (area === "camera") return ["denied", "once"];
+  return ["denied", "once", "always"];
 }
 
 /** Whether an action may run now, must be refused, or needs the dialog first. */

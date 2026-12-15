@@ -1,16 +1,14 @@
+import { useNow } from "@/hooks/use-now";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { useNow } from "@/hooks/use-now";
 import { Button, Input, ScrollView, Spinner, Text, YStack } from "tamagui";
 
 import ConfirmDialog from "@/components/confirm-dialog";
 import Header from "@/components/header";
-import PermissionDialog from "@/components/permission-dialog";
 import { Spacing } from "@/config/layout";
 import { buildEventText } from "@/envelope";
 import { computeLobbyProof } from "@/envelope/lobby";
-import { usePermissionGate } from "@/hooks/use-app-permissions";
 import { useChats } from "@/hooks/use-chats";
 import {
   getQrInvites,
@@ -26,7 +24,6 @@ const cameraStyle = { flex: 1 } as const;
 
 export default function ScanScreen() {
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
-  const permissionGate = usePermissionGate();
   const cameraRequested = useRef(false);
   const now = useNow(1000);
   const nowRef = useRef(now);
@@ -44,12 +41,11 @@ export default function ScanScreen() {
   }, [now]);
 
   useEffect(() => {
-    if (cameraRequested.current) return;
+    if (cameraRequested.current || cameraPermission?.granted) return;
+    if (cameraPermission?.canAskAgain === false) return;
     cameraRequested.current = true;
-    void permissionGate.request("camera").then((result) => {
-      if (result === "allowed") void requestCameraPermission();
-    });
-  }, [permissionGate, requestCameraPermission]);
+    void requestCameraPermission();
+  }, [cameraPermission?.granted, cameraPermission?.canAskAgain, requestCameraPermission]);
 
   function checkCode(text: string): void {
     if (scanned.current || busy) return;
@@ -130,7 +126,6 @@ export default function ScanScreen() {
   return (
     <YStack flex={1} backgroundColor="background">
       <Header title="QR-Code scannen" />
-      <PermissionDialog {...permissionGate.dialog} />
       {waiting ? (
         <YStack flex={1} items="center" justify="center" px={Spacing.four} gap={Spacing.two}>
           <Spinner size="large" color="accent" />
