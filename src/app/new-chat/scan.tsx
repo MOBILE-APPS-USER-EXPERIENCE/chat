@@ -107,10 +107,11 @@ export default function ScanScreen() {
           if (!invite) return;
           clearInterval(timer);
           await syncRuntime.joinChat(joinPayload.c);
+          router.dismissAll();
           router.push({ pathname: "/chat/[chatId]", params: { chatId: String(joinPayload.c) } });
         } catch (issue) {
           if (typeof issue === "object" && issue !== null &&
-              "code" in issue && (issue as { code?: unknown }).code === 458) {
+            "code" in issue && (issue as { code?: unknown }).code === 458) {
             clearInterval(timer);
             setWaiting(false);
             setError("Der Code ist abgelaufen.");
@@ -119,7 +120,7 @@ export default function ScanScreen() {
       }
     } catch (issue) {
       if (typeof issue === "object" && issue !== null &&
-          "code" in issue && (issue as { code?: unknown }).code === 458) {
+        "code" in issue && (issue as { code?: unknown }).code === 458) {
         setError("Der Code ist abgelaufen.");
       } else {
         setError(issue instanceof Error ? issue.message : "Der Beitritt konnte nicht gesendet werden.");
