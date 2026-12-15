@@ -6,9 +6,7 @@ import { isSystemChat } from "./chat-header";
  * Who may leave or delete a chat, and what the "Chat-Infos" page shows.
  * - Leave (`leavechat`, docs/openapi.yaml): members only; not the owner (461) and not the main
  *   chat 0 (464), and only while the user is still an active member (`chatAccess`).
- * - Delete in this app means: hide the chat on this device only (chat setting `hidden`,
- *   ADR-006 class C). The server and the other members are not affected, so every chat can be
- *   deleted this way. `deletechat` (delete for everyone) is deliberately not used.
+ * - Delete removes an owned chat on the server, or leaves a joined chat, then purges local data.
  */
 
 /** Members may leave. The owner deletes instead; nobody leaves the main chat (id 0). */
@@ -16,9 +14,13 @@ export function canLeaveChat(chat: ChatRow): boolean {
   return chat.id !== 0 && chat.role === "member" && chatAccess(chat) === "active";
 }
 
-/** Every chat can be deleted from this device, also chats already left or deleted on the server. */
-export function canDeleteChat(_chat: ChatRow): boolean {
-  return true;
+/** Chat 0 cannot be deleted. */
+export function canDeleteChat(chat: ChatRow): boolean {
+  return chat.id !== 0;
+}
+
+export function deleteChatNeedsNetwork(chat: ChatRow): boolean {
+  return chat.role === "owner" || chat.joined;
 }
 
 /** Value of the device-only chat settings `hidden` and `left`. */

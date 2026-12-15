@@ -111,6 +111,11 @@ export class SyncService {
         }
     }
 
+    /** A local purge changes the stored snapshot even when the server list is unchanged. */
+    invalidateChatSnapshot(): void {
+        this.lastAppliedChatsSnapshot = undefined;
+    }
+
     /** After this, no storage writes and no new requests. An in-flight cycle finishes without writing. */
     dispose(): void {
         this.disposed = true;

@@ -24,6 +24,7 @@ import { ACCESS_DENIED_MESSAGE, describeAuthError } from "@/utils/auth-error";
 import {
   canDeleteChat,
   canLeaveChat,
+  deleteChatNeedsNetwork,
   chatKindLabel,
   groupChatMembers,
   initialsOf,
@@ -175,7 +176,8 @@ export default function ChatInfoScreen() {
                 </Button>
               )}
               {mayDelete && (
-                <Button minH={TOUCH_TARGET} backgroundColor="error" color="errorText" disabled={membership.busy}
+                <Button minH={TOUCH_TARGET} backgroundColor="error" color="errorText"
+                  disabled={membership.busy || (membership.offline && deleteChatNeedsNetwork(chat))}
                   aria-label="Chat löschen" onPress={() => membership.ask({ chat, name, action: "delete" })}
                   icon={membership.busy ? <Spinner color="errorText" /> : undefined}>
                   Chat löschen

@@ -16,6 +16,7 @@
 | Ungesendeter Entwurf | Ja, pro Chat | Der Composer-Text wird in der gerätegebundenen Einstellung `chat_settings.draft` gespeichert und beim erneuten Öffnen des Chats wiederhergestellt; nach erfolgreichem Senden wird er gelöscht |
 | Chat erstellen | Nein für die Serveraktion | `createGroup`/`createDirectChat` ruft den Server synchron auf; offline gibt es einen Netzwerkfehler und keine lokale Optimierung |
 | Einladen | Nein für die Serveraktion | `invite` ruft den Server synchron auf; offline gibt es einen Netzwerkfehler |
+| Chat löschen | Owner oder lokal als beigetreten markiert: nein; sonst lokal | Owner löschen den Chat auf dem Server, Mitglieder verlassen ihn; danach werden lokale Chatdaten entfernt. Ausstehende Outbox-Zeilen verhindern das Löschen. Der Serverstatus wird bei aktiver lokaler Mitgliedschaft zuerst geprüft. |
 | Einladung annehmen/öffentlichen Chat beitreten | Nein für die Serveraktion | `joinChat` ruft den Server synchron auf; die lokale Chatliste wird nur nach einer erfolgreichen oder serverseitig abgelehnten Serveraktion aktualisiert |
 | Einladung ablehnen | Nein für die Serveraktion | `rejectInvite` ruft den Server synchron auf; die lokale Liste bleibt offline unverändert |
 | Anmeldung | Teilweise: gespeicherte Sitzung wird offline wiederhergestellt | Beim Start werden Account, Server und Token aus dem lokalen Registry-/Secret-Storage wiederhergestellt, ohne Netzwerkprüfung. Eine neue Login-/Registrierungsanfrage benötigt den Server |
@@ -110,6 +111,7 @@ Quellen: [src/messaging/runtime/syncScheduler.ts](/src/messaging/runtime/syncSch
 - Chats, die aus `getchats` verschwinden und mindestens eine gespeicherte Nachricht haben, werden höchstens alle 10 Minuten mit `getmessages(fromid = polledUpTo - 1)` geprüft. Eine leere Antwort markiert den Chat als gelöscht; Nachrichten in der Antwort bedeuten, dass der Chat noch lesbar ist und der Nutzer ihn vermutlich verlassen hat.
 - Chats ohne gespeicherte Nachrichten werden nicht geprüft. Bereits als gelöscht markierte Chats werden nicht erneut geprüft. Ein Chat, der in einem späteren `getchats`-Snapshot wieder auftaucht, wird wieder aktiv.
 - Chats werden nie automatisch gelöscht oder gepurgt. Der lokale Verlauf bleibt bei entfernten und gelöschten Chats lesbar; ein Administrator, der die Cursor-Nachricht entfernt hat, kann ohne neuere Nachricht fälschlich als Löschung erkannt werden, was wegen des erhaltenen Verlaufs unkritisch ist.
+- Beim ausdrücklich bestätigten Löschen entfernt der Owner den Chat auf dem Server; ein Mitglied verlässt ihn. Anschließend werden die lokalen Chatdaten einschließlich des Verlaufs entfernt. Lokale Daten anderer Geräte bleiben erhalten.
 - Identische Chat-Snapshots werden nicht erneut angewendet; der Code führt dafür einen in-Memory-Vergleich des vorherigen JSON-Snapshots. `Identisch` bedeutet dieselbe JSON-Darstellung des gefetchten Snapshots.
 - Ein Netzwerkfehler beendet den laufenden Zyklus; lokale Daten bleiben erhalten und werden weiterhin angezeigt.
 

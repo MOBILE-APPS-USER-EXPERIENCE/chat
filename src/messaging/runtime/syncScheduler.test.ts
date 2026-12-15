@@ -3,7 +3,7 @@ import { buildChatName, decodeText, encodeEvent, parseChatHeader } from "../../e
 import { MemoryAccountStorageFactory } from "../../storage/memory";
 import type { AccountStorage } from "../../storage/ports";
 import { FakeNetworkError, FakeSyncApi, isFakeNetworkError, msg, snap } from "../__tests__/fakes";
-import { ChatNotFoundError, InvalidTokenError } from "../errors";
+import { ChatDeletionIncompleteError, ChatNotFoundError, InvalidTokenError, PendingOutboxError } from "../errors";
 import { OutboxService } from "../outboxService";
 import { PROJECTION_VERSION } from "../projectionService";
 import { SyncService } from "../syncService";
@@ -110,6 +110,10 @@ function setup(intervalMs = 5000) {
   const closedIds: string[] = [];
   const invalidTokenCalls: number[] = [];
   const postTextCalls: { chatId: number; text: string }[] = [];
+  const deleteCalls: number[] = [];
+  const leaveCalls: number[] = [];
+  let deleteError: Error | undefined;
+  let leaveError: Error | undefined;
   let openFailuresLeft = 0;
   let idCounter = 0;
 
@@ -153,8 +157,14 @@ function setup(intervalMs = 5000) {
       invite: async () => undefined,
       joinChat: async () => undefined,
       rejectInvite: async () => undefined,
-      deleteChat: async () => undefined,
-      leaveChat: async () => undefined,
+      deleteChat: async (chatId) => {
+        deleteCalls.push(chatId);
+        if (deleteError) throw deleteError;
+      },
+      leaveChat: async (chatId) => {
+        leaveCalls.push(chatId);
+        if (leaveError) throw leaveError;
+      },
       postText: async (chatId: number, text: string) => {
         postTextCalls.push({ chatId, text });
         // The fake server echoes the posted text, so the follow-up poll can store it (e.g. the
@@ -179,6 +189,10 @@ function setup(intervalMs = 5000) {
     closedIds,
     invalidTokenCalls,
     postTextCalls,
+    deleteCalls,
+    leaveCalls,
+    failDelete: (error: Error) => { deleteError = error; },
+    failLeave: (error: Error) => { leaveError = error; },
     failNextOpens: (count: number) => {
       openFailuresLeft = count;
     },
@@ -259,6 +273,173 @@ describe("SyncScheduler", () => {
     expect(row).not.toBeNull();
     expect(JSON.parse(row?.value ?? "null")).toEqual({ at: expect.any(Number) });
     expect(chatData).toContain(5);
+    scheduler.stop();
+  });
+
+  test.each(["owner", "member"] as const)(
+    "deletes a %s chat remotely before purging its local data",
+    async (role) => {
+      const { session, scheduler, factory, api, foreground, deleteCalls, leaveCalls } = setup(60_000);
+      const storage = await factory.open("acc1");
+      const snapshot = snap(5, { role, joined: true });
+      api.chats = [snapshot];
+      await storage.chats.applySnapshot([snapshot], 1);
+      await storage.messages.appendBatch(5, [msg(1, "saved")], 1);
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush();
+      foreground.setForeground(false);
+
+      await scheduler.deleteChat(5);
+
+      expect(deleteCalls).toEqual(role === "owner" ? [5] : []);
+      expect(leaveCalls).toEqual(role === "member" ? [5] : []);
+      expect(await storage.chats.get(5)).toBeNull();
+      expect(await storage.messages.listAll(5)).toEqual([]);
+      scheduler.stop();
+    },
+  );
+
+  test("does not purge when the server delete fails and retries local cleanup without repeating it", async () => {
+    const { session, scheduler, factory, api, foreground, deleteCalls, failDelete } = setup(60_000);
+    const storage = await factory.open("acc1");
+    const snapshot = snap(5, { role: "owner", joined: true });
+    api.chats = [snapshot];
+    await storage.chats.applySnapshot([snapshot], 1);
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush();
+    foreground.setForeground(false);
+    failDelete(new Error("server failed"));
+    await expect(scheduler.deleteChat(5)).rejects.toThrow("server failed");
+    expect(await storage.chats.get(5)).not.toBeNull();
+    scheduler.stop();
+
+    const retry = setup(60_000);
+    const retryStorage = await retry.factory.open("acc1");
+    await retryStorage.chats.applySnapshot([snapshot], 1);
+    retry.api.chats = [snapshot];
+    retry.session.setState({ status: "signed_in", account: { id: "acc1" } });
+    retry.scheduler.start();
+    await flush();
+    retry.foreground.setForeground(false);
+    const activeStorage = retry.scheduler.getAccountStorage();
+    if (!activeStorage) throw new Error("storage not opened");
+    const purge = jest.spyOn(activeStorage.chats, "purge").mockRejectedValueOnce(new Error("disk full"));
+    await expect(retry.scheduler.deleteChat(5)).rejects.toBeInstanceOf(ChatDeletionIncompleteError);
+    await retry.scheduler.deleteChat(5);
+    expect(retry.deleteCalls).toEqual([5]);
+    expect(purge).toHaveBeenCalledTimes(2);
+    expect(deleteCalls).toEqual([5]);
+    retry.scheduler.stop();
+  });
+
+  test("does not delete a chat with unsent outbox rows", async () => {
+    const { session, scheduler, factory, api, foreground, deleteCalls } = setup(60_000);
+    const storage = await factory.open("acc1");
+    const snapshot = snap(5, { role: "owner", joined: true });
+    api.chats = [snapshot];
+    await storage.chats.applySnapshot([snapshot], 1);
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush();
+    foreground.setForeground(false);
+    await storage.outbox.enqueue({ chatId: 5, text: "pending", important: false, photoUri: null, fileUri: null, position: null }, "pending-1", 1);
+    await expect(scheduler.deleteChat(5)).rejects.toBeInstanceOf(PendingOutboxError);
+    expect(deleteCalls).toEqual([]);
+    expect(await storage.chats.get(5)).not.toBeNull();
+    scheduler.stop();
+  });
+
+  test.each(["missing", "gone"] as const)(
+    "checks a %s chat on the server before leaving and purging",
+    async (marker) => {
+      const { session, scheduler, factory, api, foreground, leaveCalls } = setup(60_000);
+      const storage = await factory.open("acc1");
+      const snapshot = snap(5, { role: "member", joined: true });
+      api.chats = [snapshot];
+      await storage.chats.applySnapshot([snapshot], 1);
+      session.setState({ status: "signed_in", account: { id: "acc1" } });
+      scheduler.start();
+      await flush();
+      foreground.setForeground(false);
+      await storage.chats.applySnapshot([], 2);
+      if (marker === "gone") await storage.chats.markGone(5, 3);
+
+      jest.spyOn(api, "getChats").mockRejectedValueOnce(new FakeNetworkError());
+      await expect(scheduler.deleteChat(5)).rejects.toBeInstanceOf(FakeNetworkError);
+      expect(await storage.chats.get(5)).not.toBeNull();
+      expect(leaveCalls).toEqual([]);
+      await scheduler.deleteChat(5);
+      expect(leaveCalls).toEqual([5]);
+      expect(await storage.chats.get(5)).toBeNull();
+      scheduler.stop();
+    },
+  );
+
+  test("purges an owned chat already absent on the server without repeating deletion", async () => {
+    const { session, scheduler, factory, api, foreground, deleteCalls } = setup(60_000);
+    const storage = await factory.open("acc1");
+    const snapshot = snap(5, { role: "owner", joined: true });
+    api.chats = [snapshot];
+    await storage.chats.applySnapshot([snapshot], 1);
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush();
+    foreground.setForeground(false);
+    api.chats = [];
+
+    await scheduler.deleteChat(5);
+    expect(deleteCalls).toEqual([]);
+    expect(await storage.chats.get(5)).toBeNull();
+    scheduler.stop();
+  });
+
+  test("waits for an in-flight enqueue before deleting", async () => {
+    const { session, scheduler, factory, api, foreground, deleteCalls } = setup(60_000);
+    const storage = await factory.open("acc1");
+    const snapshot = snap(5, { role: "owner", joined: true });
+    api.chats = [snapshot];
+    await storage.chats.applySnapshot([snapshot], 1);
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush();
+    foreground.setForeground(false);
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const originalEnqueue = storage.outbox.enqueue.bind(storage.outbox);
+    jest.spyOn(storage.outbox, "enqueue").mockImplementation(async (...args) => {
+      await gate;
+      return originalEnqueue(...args);
+    });
+    const sending = sendText(scheduler, 5, "pending");
+    const deleting = scheduler.deleteChat(5);
+    release();
+    await sending;
+    await expect(deleting).rejects.toBeInstanceOf(PendingOutboxError);
+    expect(deleteCalls).toEqual([]);
+    expect(await storage.outbox.listByChat(5)).toHaveLength(1);
+    scheduler.stop();
+  });
+
+  test("keeps local data when leaving fails, and purges an already-left chat locally", async () => {
+    const { session, scheduler, factory, api, foreground, leaveCalls, failLeave } = setup(60_000);
+    const storage = await factory.open("acc1");
+    const snapshot = snap(5);
+    api.chats = [snapshot];
+    await storage.chats.applySnapshot([snapshot], 1);
+    session.setState({ status: "signed_in", account: { id: "acc1" } });
+    scheduler.start();
+    await flush();
+    foreground.setForeground(false);
+    failLeave(new Error("leave failed"));
+    await expect(scheduler.deleteChat(5)).rejects.toThrow("leave failed");
+    expect(await storage.chats.get(5)).not.toBeNull();
+    await storage.chats.applySnapshot([snap(5, { joined: false, role: "none" })], 2);
+    await scheduler.deleteChat(5);
+    expect(leaveCalls).toEqual([5]);
+    expect(await storage.chats.get(5)).toBeNull();
     scheduler.stop();
   });
 

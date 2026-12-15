@@ -54,6 +54,14 @@ export class PendingOutboxError extends Error {
     }
 }
 
+/** The server action succeeded, but removing the local data failed. */
+export class ChatDeletionIncompleteError extends Error {
+    constructor() {
+        super('Der Chat wurde auf dem Server geändert, aber die lokalen Daten konnten nicht gelöscht werden.');
+        this.name = 'ChatDeletionIncompleteError';
+    }
+}
+
 /** Server data failed validation. The message names the field only, never the data. */
 export class InvalidServerDataError extends Error {
     constructor(message = 'Invalid server data') {

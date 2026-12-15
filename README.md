@@ -92,10 +92,11 @@ vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
   online) nutzt `leavechat`; danach bleibt der Chat schreibgeschützt in der Chatliste
   („Nicht mehr Mitglied“), bis man ihn selbst löscht. Auch öffentliche Chats, die der
   Server danach wieder als „nicht beigetreten“ listet, merkt sich die App dafür lokal
-  (Chat-Einstellung `left`, nur dieses Gerät). **Chat löschen gilt nur für dieses Gerät:** Der Chat
-  wird ausgeblendet (Chat-Einstellung `hidden`, ADR-006 Klasse C), die anderen
-  Mitglieder merken nichts, man bleibt Mitglied bzw. Ersteller, und auf anderen
-  Geräten ist er weiter da. Kommt eine neue Nachricht, erscheint er wieder.
+  (Chat-Einstellung `left`, nur dieses Gerät). Beim Löschen entfernt der Ersteller
+  den Chat und seine Nachrichten auf dem Server für alle. Mitglieder verlassen den
+  Chat beim Löschen. In beiden Fällen werden die lokalen Chatdaten einschließlich
+  des Verlaufs entfernt; bereits auf anderen Geräten gespeicherte Daten bleiben dort.
+  Ausstehende Nachrichten müssen zuerst gesendet oder verworfen werden.
 - Chat-Infos (Tippen auf den Chatnamen im Chat): Initialen-Avatar, Name,
   Öffentlich/Privat/Direktchat, Mitgliederzahl, Mitglieder (Du, Ersteller, dann
   alphabetisch) und Eingeladene. Eine Beschreibung gibt es nicht, weil der Server
