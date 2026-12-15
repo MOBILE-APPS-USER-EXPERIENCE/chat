@@ -11,3 +11,8 @@ are unknown until the post chat has been polled. Forum posts and votes are class
 ADR-006); the approved account-wide and per-post polling timestamps are class C device-only
 settings using existing repository ports. All visibility, votes and moderation are client
 conventions, not server-enforced rules.
+
+The forum feed exposes voting on each loaded post, joining its post chat before a first vote when
+necessary. Scores include pending local votes; posts not yet polled do not have a known score or
+vote target. Post discussions use a forum-specific card presentation while reusing the existing
+message actions and outbox.
