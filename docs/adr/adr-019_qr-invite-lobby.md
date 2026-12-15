@@ -1,6 +1,6 @@
 # ADR-019: QR invite lobby
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
