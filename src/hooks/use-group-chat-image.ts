@@ -17,10 +17,14 @@ export function useGroupChatImage(chat: ChatRow | null): string | undefined {
     if (accountId === undefined || chatId === undefined || owner === undefined) return;
     let active = true;
     let requestId = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     function load() {
       if (accountId === undefined || chatId === undefined || owner === undefined) return;
-      const storage = syncRuntime.getAccountStorage();
-      if (!storage) return;
+      const storage = syncRuntime.getAccountStorage(accountId);
+      if (!storage) {
+        if (active && retry === undefined) retry = setTimeout(() => { retry = undefined; load(); }, 200);
+        return;
+      }
       const current = ++requestId;
       void storage.messages.listPhotoMessages(chatId, owner).then((rows) => {
         if (active && current === requestId && syncRuntime.getAccountStorage() === storage) {
@@ -36,6 +40,7 @@ export function useGroupChatImage(chat: ChatRow | null): string | undefined {
     const unsubscribeChats = storageEvents.subscribeChats(load);
     return () => {
       active = false;
+      clearTimeout(retry);
       unsubscribeMessages();
       unsubscribeChats();
     };

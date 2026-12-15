@@ -207,7 +207,8 @@ export class SyncScheduler {
     }
   }
 
-  getAccountStorage(): AccountStorage | null {
+  getAccountStorage(accountId?: string): AccountStorage | null {
+    if (accountId !== undefined && accountId !== this.currentAccountId) return null;
     return this.storage;
   }
 

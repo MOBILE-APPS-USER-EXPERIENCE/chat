@@ -6,15 +6,14 @@ import { Button } from "@/components/controls";
 import MessageVoicePlayer from "@/components/message-voice-player";
 import PermissionDialog from "@/components/permission-dialog";
 import { Spacing } from "@/config/layout";
-import { safeAttachmentName, type MessageAttachment as Attachment } from "@/envelope";
+import type { MessageAttachment as Attachment } from "@/envelope";
 import { usePermissionGate } from "@/hooks/use-app-permissions";
 import { useSharedPhoto } from "@/hooks/use-shared-images";
 import { AccessDeniedError } from "@/messaging/errors";
-import { downloadMessageAttachment } from "@/messaging/runtime";
 import { session, useSession } from "@/session";
 import { deniedMessage } from "@/utils/app-permissions";
 import { ACCESS_DENIED_MESSAGE, describeAuthError } from "@/utils/auth-error";
-import { saveMessageFile } from "@/utils/message-file";
+import { saveMessageAttachment } from "@/utils/save-message-attachment";
 import { voiceFormat } from "@/utils/message-voice-format";
 
 const MAX_PHOTO_HEIGHT = 480;
@@ -55,6 +54,7 @@ export default function MessageAttachment({ attachment, pending }: Readonly<{
   return (
     <YStack gap={Spacing.one} py={Spacing.one} minW={0} items="flex-start">
       {image && <MessagePhoto key={image} uri={image} />}
+      {isPhoto && id && !image && <Text color="textSecondary">Bild nicht verfügbar</Text>}
       {!isPhoto && (!voice || !id) && <Text color="text" numberOfLines={2}>{voice ? "Sprachnachricht" : attachment.name}</Text>}
       {id && voice && <MessageVoicePlayer key={id} id={id} format={voice} />}
       {!id && !pending && <Text color="textSecondary">Anhang nicht verfügbar</Text>}
@@ -87,9 +87,7 @@ export function SaveMessageAttachment({ attachment }: Readonly<{ attachment: Att
     setSaved(false);
     setError(undefined);
     try {
-      const file = await downloadMessageAttachment(accountId, attachment.kind, id);
-      setSaved(await saveMessageFile(file.blob, safeAttachmentName(attachment.name, isPhoto ? "Bild.png" : "Datei"),
-        file.contentType, isCurrent));
+      setSaved(await saveMessageAttachment(accountId, attachment, isCurrent));
     } catch (issue) {
       setError(issue instanceof AccessDeniedError ? ACCESS_DENIED_MESSAGE :
         describeAuthError(issue, "Der Anhang konnte nicht gespeichert werden."));

@@ -80,10 +80,9 @@ describe("ProfileService", () => {
       getStorage: () => storage,
       getSelfUserid: () => "member01",
       chatWriter: writer,
-      fetchPhoto: async () => {
+      getPhoto: async () => {
         throw new Error("not used");
       },
-      now: () => 100,
     });
 
     await service.setOwnAvatar(PNG_1X1);
@@ -98,10 +97,9 @@ describe("ProfileService", () => {
       getStorage: () => storage,
       getSelfUserid: () => "member01",
       chatWriter: {} as ChatWriter,
-      fetchPhoto: async () => {
+      getPhoto: async () => {
         throw new Error("not used");
       },
-      now: () => 100,
     });
 
     await expect(

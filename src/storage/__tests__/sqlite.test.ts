@@ -2,6 +2,7 @@
 
 import { createSqliteAccountStorage } from "../db/sqliteAccountStorage";
 import type { AccountStorage } from "../ports";
+import { attachmentRepositoryContract } from "./contracts/attachments.contract";
 import { chatProjectionRepositoryContract } from "./contracts/chatProjections.contract";
 import { chatRepositoryContract } from "./contracts/chats.contract";
 import { messageRepositoryContract } from "./contracts/messages.contract";
@@ -37,6 +38,7 @@ const makeStorage = async (): Promise<AccountStorage> => {
 };
 
 chatRepositoryContract("sqlite", makeStorage);
+attachmentRepositoryContract("sqlite", makeStorage);
 messageRepositoryContract("sqlite", makeStorage);
 outboxRepositoryContract("sqlite", makeStorage);
 profileRepositoryContract("sqlite", makeStorage);

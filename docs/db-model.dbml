@@ -233,20 +233,20 @@ Table chat_projection {
 }
 
 Table attachments {
-  kind attachment_kind [not null]
-  remote_id text [not null, note: 'photoid / fileid. Not chat-bound, no FK']
-  local_uri text
-  file_name text [note: 'from Content-Disposition']
-  mime text
-  size integer
-  sha256 text
-  state attachment_state [not null, default: 'remote']
-  last_accessed_at integer
+  photo_id text [pk, note: 'Immutable remote photo ID; the only supported kind is photo']
+  content_type text
+  base64 text [not null, note: 'Image bytes encoded as base64 in the account database']
+  updated_at integer [not null, note: 'Last access in milliseconds; updated at most once per minute']
+  Note: 'ADR-006 class C account cache, not chat-bound. LRU eviction after writes limits decoded image data to 30 MiB; base64 storage overhead is additional.'
+}
 
-  indexes {
-    (kind, remote_id) [pk]
-  }
-  Note: 'Cache index. Files live in the app sandbox, LRU eviction.'
+Table main_chat_media_events {
+  server_id integer [pk]
+  user_hash text [not null]
+  text text [not null]
+  photo_id text
+  updated_at integer [not null]
+  Note: 'Account-scoped class A copy of Main Chat gallery and profile-image events. Replayed offline; removed with the account, not with a chat.'
 }
 
 // Hard refs (ON DELETE CASCADE). Needs PRAGMA foreign_keys = ON on every connection.

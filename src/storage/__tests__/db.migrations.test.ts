@@ -76,8 +76,17 @@ describe('account database migrations', () => {
                 'system_admins',
                 'system_settings',
                 'user_metadata',
+                'main_chat_media_events',
             ]),
         );
+        sqlite.close();
+    });
+
+    it('creates the Main Chat media event log with a server ID primary key', () => {
+        const { sqlite } = openMigrated();
+        expect(columnsOf(sqlite, 'main_chat_media_events').map((column) => column.name))
+            .toEqual(['server_id', 'user_hash', 'text', 'photo_id', 'updated_at']);
+        expect(columnsOf(sqlite, 'main_chat_media_events')[0].pk).toBe(1);
         sqlite.close();
     });
 

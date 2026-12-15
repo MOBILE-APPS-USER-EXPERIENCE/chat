@@ -79,12 +79,19 @@ export type OutboxRow = OutboxInput & {
   createdAt: number;
 };
 
-/** Cached downloaded avatar image, stored per account. */
+/** Cached photo; updatedAt is its throttled last-access timestamp. */
 export type AttachmentRow = {
   photoId: string;
   contentType: string | null;
   base64: string;
   updatedAt: number;
+};
+
+export type MainChatMediaEvent = {
+  id: number;
+  userHash: string;
+  text: string;
+  photoId: string | null;
 };
 
 /** A stored settings value. `value` is a JSON string; `updatedAt` is epoch ms. */

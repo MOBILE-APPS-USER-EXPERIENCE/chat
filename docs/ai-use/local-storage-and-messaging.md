@@ -16,6 +16,9 @@ reports.
 
 AI-assisted work included:
 
+- Implementing the account-scoped image read-through cache for message, gallery, group and profile
+  photos with a 30 MiB decoded-byte LRU budget. Main Chat media events are stored separately to
+  rebuild gallery choices offline; event metadata is not bounded by the image-byte budget.
 - Designing a per-account local database and separating the API client, session,
   storage repositories and messaging layers.
 - Implementing in-memory repositories and tests, followed by an

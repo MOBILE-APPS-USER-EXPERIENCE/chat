@@ -5,6 +5,7 @@ import type {
   ChatSettingRow,
   MessageReactionRow,
   MessageTagRow,
+  MainChatMediaEvent,
   OutboxRow,
   ProfileRow,
   RawMessage,
@@ -42,6 +43,7 @@ export class MemoryDb {
   /** Projected profile fields, keyed by chat id and `userid\u0000key`. */
   userMetadata = new Map<number, Map<string, UserMetadataRow>>();
   attachments = new Map<string, AttachmentRow>();
+  mainChatMedia = new Map<number, MainChatMediaEvent>();
 }
 
 /** Composite map key for the tag and reaction maps. `\u0000` cannot occur in a reference. */

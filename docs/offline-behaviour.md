@@ -8,6 +8,8 @@
 | Gespeicherte Chats lesen | Ja | Lokale Chatliste aus der per-Account-SQLite-Datenbank bzw. im Web-Fallback aus dem Speicher |
 | Gespeicherte Nachrichten lesen | Ja | Lokale Nachrichtenliste pro Chat aus `raw_messages`; der Chatbildschirm fordert keine Serverantwort für einen bereits gespeicherten Verlauf |
 | Gespeicherte Profile lesen | Ja | Lokale Profiltabelle und Chat-Mitglieder werden aus dem Account-Storage gelesen |
+| Cached photos and avatars | Yes, while retained | Message photos, gallery images, group images and profile avatars use an account-wide photo cache; uncached images show a placeholder. |
+| Save a photo | Yes, while cached | Saving reads the cache first; an offline cache miss reports `Bild ist offline nicht verfügbar.` Files and voice still need a server download. |
 | Globale System-Chats lesen | Ja | `admin`-Rollen/Einstellungen und `profiles`-Status/Bio/Avatar werden aus den lokalen Projektionstabellen `system_admins`, `system_settings` und `user_metadata` gelesen |
 | System-Chats automatisch beitreten | Nein für die Serveraktion | Die Erkennung durch den Header `purpose` und das Beitreten der niedrigsten Chat-ID laufen beim erfolgreichen Sync-Chat-Snapshot; offline werden keine neuen Mitgliedschaften angelegt |
 | Admin-Rollen und Profilereignisse ändern | Ja, Speicherung garantiert; Versand wird nachgereicht | `role.grant`, `role.revoke`, `registry.set`, `profile.set` und `avatar` werden als Outbox-Ereignisse gespeichert und später gesendet |
@@ -138,6 +140,8 @@ Quellen: [src/messaging/runtime/syncScheduler.ts](/src/messaging/runtime/syncSch
 - Im Memory-Fallback arbeitet die App normal während der laufenden Seite, verliert Account-Daten aber beim Neuladen oder Schließen der Seite. Ein Benutzer sieht keine separate explizite Speicherstatusansicht; die Anwendung nutzt den Fallback stillschweigend.
 - Fehlgeschlagene lokale Account-Löschungen werden in der KV-Liste `storage.pendingDeletions` vorgemerkt und beim nächsten erfolgreichen SQLite-Öffnen erneut versucht.
 - Der Lernstatus ist gerätelokal und liegt in der Account-Datenbank; Tags und Reaktionen sind Kopien der Projektion und werden aus `raw_messages` neu aufgebaut.
+- The device-only image cache stores base64 in `attachments` using the photo ID. Its LRU budget is 30 MiB of decoded image bytes (base64 consumes additional space); access timestamps are updated at most once per minute. The cache and Main Chat media events are account-scoped and removed with the account. Web memory fallback remains volatile.
+- Main Chat gallery/profile-image events are retained for offline reconstruction; this event metadata is not included in the image-byte budget and can grow over time.
 - `Logout` löscht Token und aktive Auswahl, behält aber Registry-Account und Account-Datenbank.
 - `Deregister`/Account löschen löscht zuerst nach Servererfolg Secrets, Registry-Eintrag und lokale Account-Daten; bei Netzwerk- oder Serverfehler bleibt lokal alles unverändert.
 
@@ -227,3 +231,6 @@ Quellen: [src/storage/accountStorageManager.ts](/src/storage/accountStorageManag
 | O-75 | Forum score polling | Observe requests in the sync status or network log while opening a joined feed with several posts, then open a post and close the feed | Feed polls every 5 s; score polls have a 30 s gap and a 10 min per-post minimum; the open post uses 5 s polling, and no score queue remains after closing the feed | | | not tested |
 | O-76 | Forged votes | Using curl and a test account, post encoded `vote` events as the target author and as a non-participant without a valid membership interval | Both votes are rejected by the client projection and do not change the score; the server itself does not enforce these rules | | | not tested |
 | O-77 | Feed ordering | With known positive, zero and negative scores plus an unpolled post, select “Beste”, then “Neueste” | Best orders known scores descending and unknown last; Newest orders by feed event ID descending | | | not tested |
+| O-78 | Cached photos after offline restart | View message, gallery, group and profile photos online; stop the app, disconnect and reopen it | Previously cached images and the gallery selection are visible while retained in persistent account storage | | | not tested |
+| O-79 | Save photo offline | View a photo online, disconnect, save it; also try a photo never loaded before | Cached photo is saved; a cache miss shows “Bild ist offline nicht verfügbar.” | | | not tested |
+| O-80 | Image cache budget | Load enough distinct photos to exceed 30 MiB of decoded image data; inspect the account database | Stored decoded image bytes stay within 30 MiB after each write; older, less recently accessed photos are evicted | | | not tested |

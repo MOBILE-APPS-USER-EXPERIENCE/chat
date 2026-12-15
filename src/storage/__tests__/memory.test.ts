@@ -3,6 +3,7 @@ import {
   MemoryRegistryRepository,
 } from "../memory";
 import type { AccountStorage } from "../ports";
+import { attachmentRepositoryContract } from "./contracts/attachments.contract";
 import { chatProjectionRepositoryContract } from "./contracts/chatProjections.contract";
 import { chatRepositoryContract } from "./contracts/chats.contract";
 import { messageRepositoryContract } from "./contracts/messages.contract";
@@ -32,6 +33,7 @@ const makeStorage = async (): Promise<AccountStorage> => {
 };
 
 chatRepositoryContract("memory", makeStorage);
+attachmentRepositoryContract("memory", makeStorage);
 messageRepositoryContract("memory", makeStorage);
 outboxRepositoryContract("memory", makeStorage);
 profileRepositoryContract("memory", makeStorage);
@@ -48,4 +50,15 @@ registryRepositoryContract("memory", async () => {
     now: () => 123,
     newId: () => `id-${++nextId}`,
   });
+});
+
+it("removes cached photos and Main Chat media when an account is destroyed", async () => {
+  const factory = new MemoryAccountStorageFactory();
+  const storage = await factory.open("account");
+  await storage.attachments.upsert({ photoId: "p", base64: "YQ==", contentType: null, updatedAt: 1 });
+  await storage.mainChatMedia.append([{ id: 1, userHash: "u", text: "event", photoId: "p" }], 1);
+  await factory.destroy("account");
+  const reopened = await factory.open("account");
+  expect(await reopened.attachments.get("p", 1)).toBeNull();
+  expect(await reopened.mainChatMedia.list()).toEqual([]);
 });

@@ -17,7 +17,9 @@ use it after their next sync. They download a catalog image through `getphoto` w
 An earlier picture from this device can be published from the Builder. Catalog photos and
 selection events are visible to users with access to the Main Chat.
 
-The catalog and choices are log-derived (ADR-006 class A). The account runtime holds the cursor,
-catalog, selections and downloaded images in memory. It rebuilds from row zero on sign-in and
-polls incrementally while in the foreground. Ordinary messages are ignored. Chat 0 stays outside
-the chat database, lists, search, unread counts and timeline.
+The catalog and choices are log-derived (ADR-006 class A). The account database keeps the Main
+Chat gallery and profile-image event rows in `main_chat_media_events`, without a chat foreign
+key, and the runtime replays them on sign-in before polling incrementally in the foreground.
+Ordinary messages are ignored. Chat 0 stays outside the chat database, lists, search, unread
+counts and timeline. Image bytes use the bounded per-account class C photo cache; event metadata
+is retained until account deletion and is not included in the image-byte budget.

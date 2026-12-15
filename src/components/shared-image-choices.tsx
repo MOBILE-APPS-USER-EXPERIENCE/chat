@@ -16,6 +16,7 @@ export function SharedImageThumbnail({ image }: Readonly<{ image: CatalogImage }
   return (
     <YStack w="100%" gap={Spacing.one}>
       {uri && <Image source={{ uri }} resizeMode="cover" style={thumbnail} />}
+      {!uri && <Text color="textSecondary">Bild nicht verfügbar</Text>}
       <Text color="text" numberOfLines={1}>{image.name}</Text>
     </YStack>
   );

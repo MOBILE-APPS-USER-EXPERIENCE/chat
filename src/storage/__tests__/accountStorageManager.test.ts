@@ -28,6 +28,7 @@ function fakeStorage(tag: string): AccountStorage {
         systemSettings: null as never,
         userMetadata: null as never,
         attachments: null as never,
+        mainChatMedia: null as never,
         close: async () => undefined,
         ...({ tag } as Record<string, unknown>),
     } as AccountStorage;

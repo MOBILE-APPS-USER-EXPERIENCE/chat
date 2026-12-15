@@ -1,7 +1,6 @@
 import { chatHeaderOf } from "../envelope";
 import type { AccountStorage } from "../storage/ports";
 import type { ChatWriter } from "./chatWriter";
-import type { BinaryResultLike } from "./ports";
 
 export type ProfileMetadataKey = "status" | "bio";
 export type ProfileMetadata = {
@@ -14,8 +13,7 @@ export type ProfileServiceDeps = {
   getStorage: () => AccountStorage | null;
   getSelfUserid: () => string | null;
   chatWriter: ChatWriter;
-  fetchPhoto: (photoId: string) => Promise<BinaryResultLike>;
-  now: () => number;
+  getPhoto: (photoId: string) => Promise<{ base64: string; contentType: string | null }>;
 };
 
 function stripDataUri(base64: string): string {
@@ -43,30 +41,6 @@ function isSquarePng(base64: string): boolean {
   const width = view.getUint32(16);
   const height = view.getUint32(20);
   return width > 0 && width === height;
-}
-
-function encodeBase64(bytes: Uint8Array): string {
-  const chunkSize = 0x8000;
-  let binary = "";
-  for (let index = 0; index < bytes.length; index += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize));
-  }
-  return globalThis.btoa(binary);
-}
-
-async function blobToBase64(blob: Blob): Promise<string> {
-  if (typeof blob.arrayBuffer === "function") {
-    return encodeBase64(new Uint8Array(await blob.arrayBuffer()));
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === "string" ? reader.result : "";
-      resolve(stripDataUri(result));
-    };
-    reader.onerror = () => reject(reader.error ?? new Error("Could not read avatar"));
-    reader.readAsDataURL(blob);
-  });
 }
 
 export class ProfileService {
@@ -143,16 +117,6 @@ export class ProfileService {
   async getPhoto(photoId: string): Promise<{ base64: string; contentType: string | null } | null> {
     const storage = this.deps.getStorage();
     if (!storage) return null;
-    const cached = await storage.attachments.get(photoId);
-    if (cached) return { base64: cached.base64, contentType: cached.contentType };
-    const binary = await this.deps.fetchPhoto(photoId);
-    const base64 = await blobToBase64(binary.blob);
-    await storage.attachments.upsert({
-      photoId,
-      contentType: binary.contentType,
-      base64,
-      updatedAt: this.deps.now(),
-    });
-    return { base64, contentType: binary.contentType };
+    return this.deps.getPhoto(photoId);
   }
 }
