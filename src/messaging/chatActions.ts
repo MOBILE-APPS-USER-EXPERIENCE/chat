@@ -48,7 +48,7 @@ export class ChatActions {
     name: string;
     isPublic: boolean;
     moderation?: boolean;
-    kind?: "group" | "study-room";
+    kind?: "group" | "study-room" | "forum";
   }): Promise<ChatActionResult> {
     const display = input.name.trim();
     if (display.length < 2)
@@ -66,6 +66,10 @@ export class ChatActions {
     } catch (error) {
       return this.rethrowAfterInvalidToken(error);
     }
+  }
+
+  async createForum(name: string, moderation: boolean): Promise<ChatActionResult> {
+    return this.createGroup({ name, moderation, isPublic: true, kind: "forum" });
   }
 
   async createDirectChat(input: {

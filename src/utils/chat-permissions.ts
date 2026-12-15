@@ -1,6 +1,7 @@
 import type { ChatRow, MemberRole, ProfileRow } from "../storage/types";
 import { chatAccess } from "./chat-access";
 import { isSystemChat } from "./chat-header";
+import { isForumChat } from "./forum";
 
 /*
  * Who may leave or delete a chat, and what the "Chat-Infos" page shows.
@@ -50,7 +51,7 @@ export function showInChatList(
   marks: { left: ChatMark | null; hidden: ChatMark | null },
   lastActivityAt: number,
 ): boolean {
-  return !isSystemChat(chat) &&
+  return !isSystemChat(chat) && !isForumChat(chat) &&
     (chat.joined || marks.left !== null) &&
     !isChatHidden(marks.hidden, lastActivityAt);
 }

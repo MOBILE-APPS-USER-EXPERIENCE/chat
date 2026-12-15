@@ -1,5 +1,5 @@
 // src_envelope_types.ts
-export type ChatKind = "group" | "direct" | "personal" | "system" | "study-room";
+export type ChatKind = "group" | "direct" | "personal" | "system" | "study-room" | "forum" | "forum-post";
 export type SystemPurpose = "admin" | "profiles";
 
 /** The decoded chat header (envelope spec section 3). The server chat name is `cc1.<base64url JSON>`. */

@@ -60,7 +60,7 @@ UTF-8 JSON object
 
 | Field | Rule |
 |---|---|
-| `kind` | `group`, `direct`, `personal`, `system` or `study-room` |
+| `kind` | `group`, `direct`, `personal`, `system`, `study-room`, `forum` or `forum-post` |
 | `moderation` | `true` only for the boolean `true`; anything else, including missing, is `false` |
 | `name` | For non-system kinds: string of 2 to 100 UTF-16 units, at least 2 after trimming, no control characters (U+0000 to U+001F, U+007F). `<`, `>` and quotes are allowed. A system header must not contain `name`. |
 | `purpose` | Required for kind `system`; string matching `^[a-z][a-z0-9-]{1,31}$`. Interpreted only for system headers. |
@@ -83,6 +83,8 @@ is interpreted as in section 6.
 `study-room` is a group chat for learning. The name encodes exam number, module and progress
 (`src/utils/study-room-name.ts`). The kind only differs in the UI (own tab, questions and votes,
 ADR-009).
+
+`forum` and `forum-post` are specified by ADR-020. Both require `directchat = false`.
 
 After `createchat`, the client re-reads the stored name. If it differs from the sent one, it
 deletes the chat and reports an error.
@@ -116,6 +118,9 @@ fields listed below are read; extra fields on a known payload are ignored and ne
 | `profile.set` | optional `status` and/or `bio` | system chat with purpose `profiles`; fields meet the limits in ADR-014 | author updates their own profile | Sets the supplied profile fields. |
 | `avatar` | image attached to the event row | system chat with purpose `profiles`; typical image input cropped to a square and converted to PNG, input at most 5 MB | author updates their own avatar | Sets the author's avatar (ADR-014). |
 | `lobby.join` | `chat` (positive integer), `proof` (64 lowercase hex characters) | headerless lobby only | row carries a server-assigned `userhash` and proof matches the owner's nonce | QR lobby handshake request (ADR-019). The lobby is a convention, not an enforced secure group. |
+
+ADR-020 specifies `forum.post`, `vote.value`, and extending `delete` targets to forum post rows.
+Those event and projection changes are not implemented yet; they are planned for #58 and #59.
 
 Reserved and treated as unknown: `pin`, `broadcast`, `thread.*`, `chat.upgrade`. Unknown types
 are valid envelopes. They are hidden and counted. The system-only events `role.grant`,

@@ -87,6 +87,33 @@ describe('SyncService defaults', () => {
 });
 
 describe.each(backends)('SyncService (%s storage)', (_name, makeStorage) => {
+    it('does not poll forum posts in the generic tier or unjoined forums', async () => {
+        const h = await harness(makeStorage);
+        const header = (kind: 'forum' | 'forum-post') =>
+            buildChatName({ kind, moderation: false, name: 'Forum' });
+        h.api.chats = [
+            snap(1, { name: header('forum') }),
+            snap(2, { name: header('forum-post') }),
+            snap(3, { name: header('forum'), joined: false }),
+        ];
+        await h.service.runCycle({ openChatId: 1 });
+        expect(h.api.messageCalls(1)).toHaveLength(1);
+        expect(h.api.messageCalls(2)).toHaveLength(0);
+        expect(h.api.messageCalls(3)).toHaveLength(0);
+        await h.service.runCycle({ openChatId: 2 });
+        expect(h.api.messageCalls(2)).toHaveLength(1);
+    });
+
+    it('does not probe a missing unjoined forum with cached messages', async () => {
+        const h = await harness(makeStorage);
+        const name = buildChatName({ kind: 'forum', moderation: false, name: 'Forum' });
+        await h.storage.chats.applySnapshot([snap(1, { name, joined: false })], 500);
+        await h.storage.messages.appendBatch(1, [msg(1)], 500);
+        h.api.chats = [];
+        await h.service.runCycle();
+        expect(h.api.messageCalls(1)).toEqual([]);
+    });
+
     it('runs a full cycle: stores chats, members, profiles and messages, open chat first', async () => {
         const h = await harness(makeStorage);
         h.api.chats = [

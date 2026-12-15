@@ -25,6 +25,8 @@
 | Chatübergreifende Suche | Ja | Texttreffer aus der gespeicherten Projektion, Tag-Treffer aus `message_tags`; kein Netzwerk nötig |
 | Tag-Filter im Chat | Ja | Filtert die laufende Projektion des geöffneten Chats; wartende Tag-Änderungen aus der Outbox wirken sofort |
 | QR-Einladung erstellen/scannen | Nein für Serveraktionen | Lobby-Erstellung, Beitritt, Lobby-Nachricht und Einladungsabfrage benötigen eine aktive Serververbindung; kein lokaler Versand |
+| Create or join a forum | No for the server action | Like public groups, creation and joining call the server; a network failure is shown and no local membership is invented. |
+| Browse saved forums | Yes, from the last local snapshot | Joined forums and known public forums are displayed in the Forum area; forum and post chats are hidden from ordinary lists and search. |
 
 Quellen: [src/messaging/outboxService.ts](/src/messaging/outboxService.ts), [src/messaging/chatActions.ts](/src/messaging/chatActions.ts), [src/session/sessionService.ts](/src/session/sessionService.ts), [src/hooks/use-messages.ts](/src/hooks/use-messages.ts).
 
@@ -105,6 +107,7 @@ Quellen: [src/messaging/runtime/syncScheduler.ts](/src/messaging/runtime/syncSch
 - Profile werden höchstens alle 10 Minuten angefragt.
 - Der geöffnete Chat wird in jedem Takt angefordert.
 - Andere beigetretene Chats werden höchstens alle 30 s angefordert.
+- Joined forum feeds follow the same schedule; an open feed is polled every 5 s. Forum-post chats are excluded from generic 30 s polling. Score polling is planned for #58/#59, not implemented in #57.
 - Nach einem erfolgreichen Chat-Snapshot reconciliert der Sync beide System-Purposes (`admin`, `profiles`) mindestens einmal pro normaler Chatlisten-Aktualisierung: für jeden Purpose wird der gültige Header-Chat mit der niedrigsten ID ausgewählt, der ausgewählte Chat wird bei Bedarf beigetreten und ein `joined`-Ereignis wird eingereiht.
 - Fehlende System-Chats werden erst erstellt, nachdem ein vollständiger Chat-Snapshot des Servers vorliegt. Die erzeugten Namen tragen den System-Header `purpose`; die Auswahl erfolgt ausschließlich über diesen Header, nie über den Namen. Wenn beim Anlegen eine niedrigere ID desselben Purpose auftaucht, wird der neu angelegte Chat wieder gelöscht.
 - Ausgewählte System-Chats folgen wie andere beigetretene Chats der normalen Poll-Cadence: der geöffnete Chat wird bei jedem Takt angefragt, andere höchstens alle 30 s. Offline ändert der letztere keine Serverdaten und zeigt weiter lokale Projektionen.
@@ -203,3 +206,7 @@ Quellen: [src/storage/accountStorageManager.ts](/src/storage/accountStorageManag
 | O-61 | QR-Code Hintergrund | Owner-App während aktiven Codes in den Hintergrund legen und länger als 30 Sekunden dort lassen | Beim Rückkehren wird der Lobby-Chat bereinigt; der Code wird nicht weiter aktiv gepollt |  |  | not tested (no hardware) |
 | O-62 | QR-Code Scanner | Kamera erlauben/ablehnen und QR-Code beziehungsweise eingefügten Text prüfen | Gültiger eigener Server-Code öffnet die bestätigte Beitrittsabfrage; falscher Server oder Format zeigt eine klare deutsche Fehlermeldung |  |  | not tested (no hardware) |
 | O-63 | QR-Einladung ohne Antwort | Gültigen Code senden, aber der Owner antwortet nicht innerhalb von 45 Sekunden | Nach Timeout erscheint die deutsche Antwort „Keine Antwort. Der Code ist abgelaufen oder die App des Owners ist nicht geöffnet.“ |  |  | not tested (no hardware) |
+| O-64 | Create forum | Create a public forum with moderation off, then another with it on | Both appear in My Forums; the moderation explanation states it is not enforced | | | not tested |
+| O-65 | Join forum | With another account browse and join a forum; retry while offline | Online it appears in My Forums; offline joining displays the network error | | | not tested |
+| O-66 | Forum visibility | Check chat list, pickers, public browse, invites and search | Forums and forum-post chats do not appear in ordinary lists or search | | | not tested |
+| O-67 | Duplicate forum names | Create two forums with the same name | Both remain independently visible and joinable | | | not tested |

@@ -1,8 +1,9 @@
 import type { ChatRow } from "../storage/types";
 import { chatTitle, isSystemChat } from "./chat-header";
+import { isForumChat } from "./forum";
 
 export function selectUserVisibleChats(chats: readonly ChatRow[]): ChatRow[] {
-  return chats.filter((chat) => !isSystemChat(chat));
+  return chats.filter((chat) => !isSystemChat(chat) && !isForumChat(chat));
 }
 
 export function selectInvitations(chats: readonly ChatRow[]): ChatRow[] {

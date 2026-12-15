@@ -283,6 +283,118 @@
           }
         }
       }
+    },
+    {
+      "name": "forum post valid payload",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxNiIsInR5cGUiOiJmb3J1bS5wb3N0IiwicGF5bG9hZCI6eyJjaGF0Ijo0MiwidGl0bGUiOiJUaXRsZSIsInByZXZpZXciOiIifX0",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000016",
+          "type": "forum.post",
+          "payload": {
+            "chat": 42,
+            "title": "Title",
+            "preview": ""
+          }
+        }
+      }
+    },
+    {
+      "name": "forum post valid upper limits",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAyMCIsInR5cGUiOiJmb3J1bS5wb3N0IiwicGF5bG9hZCI6eyJjaGF0IjoxLCJ0aXRsZSI6Inh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgiLCJwcmV2aWV3IjoieHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4In19",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000020",
+          "type": "forum.post",
+          "payload": {
+            "chat": 1,
+            "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "preview": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        }
+      }
+    },
+    {
+      "name": "forum post domain-invalid chat",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxNyIsInR5cGUiOiJmb3J1bS5wb3N0IiwicGF5bG9hZCI6eyJjaGF0IjowLCJ0aXRsZSI6IlRpdGxlIiwicHJldmlldyI6IiJ9fQ",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000017",
+          "type": "forum.post",
+          "payload": {
+            "chat": 0,
+            "title": "Title",
+            "preview": ""
+          }
+        }
+      }
+    },
+    {
+      "name": "forum post domain-invalid title",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAyMSIsInR5cGUiOiJmb3J1bS5wb3N0IiwicGF5bG9hZCI6eyJjaGF0IjoxLCJ0aXRsZSI6IiIsInByZXZpZXciOiIifX0",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000021",
+          "type": "forum.post",
+          "payload": {
+            "chat": 1,
+            "title": "",
+            "preview": ""
+          }
+        }
+      }
+    },
+    {
+      "name": "forum post domain-invalid preview",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAyMiIsInR5cGUiOiJmb3J1bS5wb3N0IiwicGF5bG9hZCI6eyJjaGF0IjoxLCJ0aXRsZSI6IlRpdGxlIiwicHJldmlldyI6Inh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgifX0",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000022",
+          "type": "forum.post",
+          "payload": {
+            "chat": 1,
+            "title": "Title",
+            "preview": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        }
+      }
+    },
+    {
+      "name": "vote down",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxOCIsInR5cGUiOiJ2b3RlIiwicGF5bG9hZCI6eyJ0YXJnZXQiOiIwYjZlMWMwZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJhY3RpdmUiOnRydWUsInZhbHVlIjotMX19",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000018",
+          "type": "vote",
+          "payload": {
+            "target": "0b6e1c0e-0000-4000-8000-000000000001",
+            "active": true,
+            "value": -1
+          }
+        }
+      }
+    },
+    {
+      "name": "vote up",
+      "text": "cc1.eyJpZCI6IjBiNmUxYzBlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAxOSIsInR5cGUiOiJ2b3RlIiwicGF5bG9hZCI6eyJ0YXJnZXQiOiIwYjZlMWMwZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJhY3RpdmUiOnRydWUsInZhbHVlIjoxfX0",
+      "expect": {
+        "ok": true,
+        "event": {
+          "id": "0b6e1c0e-0000-4000-8000-000000000019",
+          "type": "vote",
+          "payload": {
+            "target": "0b6e1c0e-0000-4000-8000-000000000001",
+            "active": true,
+            "value": 1
+          }
+        }
+      }
     }
   ],
   "invalid": [
@@ -505,6 +617,42 @@
       }
     },
     {
+      "name": "forum header",
+      "text": "cc1.eyJraW5kIjoiZm9ydW0iLCJtb2RlcmF0aW9uIjp0cnVlLCJuYW1lIjoiRm9ydW0ifQ",
+      "expect": {
+        "kind": "forum",
+        "moderation": true,
+        "name": "Forum"
+      }
+    },
+    {
+      "name": "forum moderation defaults to false",
+      "text": "cc1.eyJraW5kIjoiZm9ydW0iLCJuYW1lIjoiRm9ydW0ifQ",
+      "expect": {
+        "kind": "forum",
+        "moderation": false,
+        "name": "Forum"
+      }
+    },
+    {
+      "name": "forum post header",
+      "text": "cc1.eyJraW5kIjoiZm9ydW0tcG9zdCIsIm1vZGVyYXRpb24iOmZhbHNlLCJuYW1lIjoiUG9zdCJ9",
+      "expect": {
+        "kind": "forum-post",
+        "moderation": false,
+        "name": "Post"
+      }
+    },
+    {
+      "name": "forum post moderation defaults to false",
+      "text": "cc1.eyJraW5kIjoiZm9ydW0tcG9zdCIsIm5hbWUiOiJQb3N0In0",
+      "expect": {
+        "kind": "forum-post",
+        "moderation": false,
+        "name": "Post"
+      }
+    },
+    {
       "name": "name may contain angle brackets, quotes and emoji",
       "text": "cc1.eyJraW5kIjoiZ3JvdXAiLCJuYW1lIjoiYTxiPiBcImNcIiDwn46JIn0",
       "expect": {
@@ -566,7 +714,7 @@
     },
     {
       "name": "unknown kind",
-      "text": "cc1.eyJraW5kIjoiZm9ydW0iLCJuYW1lIjoiTmFtZSJ9",
+      "text": "cc1.eyJraW5kIjoidW5rbm93biIsIm5hbWUiOiJOYW1lIn0",
       "expect": null
     },
     {

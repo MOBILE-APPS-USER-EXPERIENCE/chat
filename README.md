@@ -66,6 +66,7 @@ vorbelegt werden (siehe `.env.example`); diese Datei wird nur von
 - Einladen von registrierten Personen.
 - Ansicht für Einladungen mit Annehmen und Ablehnen.
 - Öffentliche Chats suchen und beitreten.
+- Öffentliche Foren erstellen, finden und beitreten; Beiträge folgen in #58.
 - Offline-Lesen gespeicherter Daten, lokale Outbox und automatischer Retry:
   [Offline-Verhalten](docs/offline-behaviour.md).
 - Reaktionen, Tags und Antworten. In normalen Chats bleiben sie auf dem Gerät; in

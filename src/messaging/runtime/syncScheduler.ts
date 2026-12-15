@@ -228,6 +228,14 @@ export class SyncScheduler {
     return result;
   }
 
+  async createForum(name: string, moderation: boolean): Promise<ChatActionResult> {
+    if (this.chatActions === null)
+      throw new Error("No active account to create a forum");
+    const result = await this.chatActions.createForum(name, moderation);
+    if (result.refreshed) this.deps.events.emitChats();
+    return result;
+  }
+
   async createDirectChat(input: {
     name: string;
     inviteeHash: string;

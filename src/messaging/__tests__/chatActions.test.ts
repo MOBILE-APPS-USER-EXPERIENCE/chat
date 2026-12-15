@@ -86,6 +86,28 @@ const group = (name: string, moderation = false) =>
   buildChatName({ kind: "group", moderation, name });
 
 describe("ChatActions creation", () => {
+  it.each([false, true])("creates a public forum with moderation %s", async (moderation) => {
+    const api = new FakeChatActionsApi();
+    const enqueueJoined = jest.fn().mockResolvedValue(undefined);
+    const actions = new ChatActions(deps(api, { enqueueJoined }));
+    await expect(actions.createForum(" Forum ", moderation)).resolves.toEqual({ chatId: 42, refreshed: true });
+    expect(api.createCalls).toEqual([{
+      name: buildChatName({ kind: "forum", moderation, name: "Forum" }),
+      isPublic: true,
+      directChat: false,
+    }]);
+    expect(enqueueJoined).toHaveBeenCalledWith(42);
+  });
+
+  it("deletes a forum whose stored header was changed", async () => {
+    const api = new FakeChatActionsApi();
+    const enqueueJoined = jest.fn();
+    const actions = new ChatActions(deps(api, { readChatName: async () => null, enqueueJoined }));
+    await expect(actions.createForum("Forum", false)).rejects.toBeInstanceOf(StrictHeaderLostError);
+    expect(api.deleteCalls).toEqual([42]);
+    expect(enqueueJoined).not.toHaveBeenCalled();
+  });
+
   it("creates a trimmed group with a header name and enqueues joined once", async () => {
     const api = new FakeChatActionsApi();
     const enqueueJoined = jest.fn().mockResolvedValue(undefined);

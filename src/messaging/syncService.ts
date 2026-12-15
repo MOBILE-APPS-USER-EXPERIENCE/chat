@@ -228,6 +228,7 @@ export class SyncService {
         // Other chats: only when due, one request at a time (sequential, to spare the server).
         for (const row of rows) {
             if (!this.isResolvedSystemChat(row, lowestSystem)) continue;
+            if (chatHeaderOf(row)?.kind === 'forum-post') continue;
             if (handled.has(row.id) || !row.joined || row.missingSince !== null || row.goneAt !== null) continue;
             if (!this.isDue(this.lastOtherPollAt.get(row.id), this.config.otherChatsIntervalMs)) continue;
             handled.add(row.id);
@@ -237,6 +238,8 @@ export class SyncService {
         // Chats that getchats stopped listing: existence check, at most once per interval.
         for (const row of rows) {
             if (!this.isResolvedSystemChat(row, lowestSystem)) continue;
+            const kind = chatHeaderOf(row)?.kind;
+            if (kind === 'forum-post' || (kind === 'forum' && !row.joined)) continue;
             if (handled.has(row.id) || row.missingSince === null || row.goneAt !== null ||
                 row.polledUpTo <= 0) continue;
             if (!this.isDue(this.lastMissingCheckAt.get(row.id), this.config.missingCheckIntervalMs)) continue;
