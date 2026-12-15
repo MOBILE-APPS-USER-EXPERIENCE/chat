@@ -45,6 +45,7 @@ function StrictBubble({
   above,
   forwarded = false,
   photo = false,
+  forumCard = false,
   viewProps,
   children,
 }: Readonly<{
@@ -60,6 +61,7 @@ function StrictBubble({
   /** ADR-010: forwarded messages use a slightly darker bubble. */
   forwarded?: boolean;
   photo?: boolean;
+  forumCard?: boolean;
   viewProps?: React.ComponentProps<typeof YStack>;
   children: React.ReactNode;
 }>) {
@@ -67,11 +69,12 @@ function StrictBubble({
   const topRightRadius = !isGroupStart || !isOwn ? 8 : 0;
   return (
     <YStack
+      flex={forumCard ? 1 : undefined}
       px={Spacing.two}
       {...viewProps}
     >
       {above}
-      <YStack w={photo ? 420 : undefined} {...gestureSurface}>
+      <YStack w={forumCard ? "100%" : photo ? 420 : undefined} {...gestureSurface}>
         <YStack
           className="message-with-options"
           gap={Spacing.one}
@@ -79,11 +82,11 @@ function StrictBubble({
           py={Spacing.two}
           x={offset}
           onLongPress={onLongPress}
-          borderTopLeftRadius={topLeftRadius}
-          borderTopRightRadius={topRightRadius}
+          borderTopLeftRadius={forumCard ? 8 : topLeftRadius}
+          borderTopRightRadius={forumCard ? 8 : topRightRadius}
           borderBottomLeftRadius={8}
           borderBottomRightRadius={8}
-          backgroundColor={forwarded
+          backgroundColor={forumCard ? "backgroundElement" : forwarded
             ? (isOwn ? "forwardedBubbleOwn" : "forwardedBubble")
             : (isOwn ? "backgroundSelected" : "backgroundElement")}
           borderWidth={highlighted ? 2 : 0}
@@ -159,6 +162,7 @@ const StrictMessageRow = memo(function StrictMessageRow({
   onToggleQuestion,
   onForward,
   onForumVote,
+  forumCard = false,
 }: Readonly<{
   item: TimelineItem;
   time: number;
@@ -194,6 +198,7 @@ const StrictMessageRow = memo(function StrictMessageRow({
   /** ADR-010: set when the item can be forwarded. */
   onForward?: (item: TimelineItem) => void;
   onForumVote?: (target: string, value: 1 | -1, active: boolean) => void;
+  forumCard?: boolean;
 }>) {
   const target = strictTarget(item);
   const forward = item.deleted === true ? null : parseForwardText(item.text);
@@ -226,9 +231,9 @@ const StrictMessageRow = memo(function StrictMessageRow({
       w="100%"
       mb={isNewest ? Spacing.two : 0}
       mt={isGroupStart ? Spacing.two : Spacing.one}
-      flexDirection={isOwn ? "row-reverse" : "row"}
+      flexDirection={isOwn && !forumCard ? "row-reverse" : "row"}
     >
-      {!isOwn && isGroupChat && (
+      {!forumCard && !isOwn && isGroupChat && (
         <XStack w={Spacing.six} h={Spacing.six} items="center" justify="center">
           {isGroupStart && (
             <Avatar h={Spacing.six} w={Spacing.six}
@@ -248,12 +253,13 @@ const StrictMessageRow = memo(function StrictMessageRow({
         onLongPress={gesture.onLongPress}
         forwarded={forward !== null}
         photo={item.deleted !== true && item.attachments?.some(({ kind, serverId }) => kind === "photo" && !!serverId)}
+        forumCard={forumCard}
         above={forward === null ? undefined : (
           <Text fontSize={11} color="textSecondary">{`↪ Weitergeleitet von ${forward.author}`}</Text>
         )}
       >
         <XStack gap={Spacing.two} items="center" justify="flex-start">
-          {isGroupStart && !isOwn && isGroupChat && (
+          {(forumCard || (isGroupStart && !isOwn && isGroupChat)) && (
             <Text fontWeight="600" color={authorColor}>{author}{unverified}</Text>
           )}
           {question && <Text color="accent" fontSize={11} fontWeight="700">{isOwn ? "Meine Frage" : "fragt:"}</Text>}

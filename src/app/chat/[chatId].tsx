@@ -56,7 +56,7 @@ import {
   type MessageSelection,
 } from "@/utils/format-message-selection";
 import { canForwardText } from "@/utils/forward-text";
-import { forumPostBody } from "@/utils/forum";
+import { forumPostBody, forumPostComments } from "@/utils/forum";
 import { getMessageCoordinates } from "@/utils/message-location";
 import { LOCATION_LINK_LABEL, locationLink, type MapCoordinates } from "@/utils/location-link";
 import { voiceFormat } from "@/utils/message-voice-format";
@@ -109,9 +109,10 @@ const chatBackgroundStyle: ImageStyle = { width: "100%", height: "100%" };
 const draftPhotoPreviewStyle: ImageStyle = { width: Spacing.thirteen, height: Spacing.ten };
 
 export default function ChatScreen() {
-  const { chatId: chatIdParam, messageId } = useLocalSearchParams<{
+  const { chatId: chatIdParam, messageId, forumId } = useLocalSearchParams<{
     chatId: string;
     messageId?: string;
+    forumId?: string;
   }>();
   const chatId = Number(chatIdParam);
   const target = Number(messageId);
@@ -125,6 +126,7 @@ export default function ChatScreen() {
       accountId={session.account.id}
       currentUserId={session.account.userid}
       initialTargetId={initialTargetId}
+      forumId={Number(forumId) || 0}
     />
   );
 }
@@ -134,13 +136,16 @@ function ChatContent({
   accountId,
   currentUserId,
   initialTargetId,
+  forumId,
 }: Readonly<{
   chatId: number;
   accountId: string;
   currentUserId: string;
   initialTargetId: number | null;
+  forumId: number;
 }>) {
   const { chat, loading: chatLoading } = useChat(chatId);
+  const { chat: forum } = useChat(forumId);
   const isForumPost = chat !== null && chatKind(chat) === "forum-post";
   const [joiningPost, setJoiningPost] = useState(false);
   const [joinPostError, setJoinPostError] = useState<string>();
@@ -183,10 +188,10 @@ function ChatContent({
     return forumPostBody(timeline.projection, chat?.ownerUserid ?? null);
   }, [chat, isForumPost, timeline.projection]);
   const displayedProjection = useMemo(() => {
-    if (!isForumPost || !postBody || !timeline.projection) return timeline.projection;
+    if (!isForumPost || !timeline.projection) return timeline.projection;
     return {
       ...timeline.projection,
-      timeline: timeline.projection.timeline.filter((item) => item.serverId !== postBody.serverId),
+      timeline: forumPostComments(timeline.projection, postBody?.serverId),
     };
   }, [isForumPost, postBody, timeline.projection]);
 
@@ -730,8 +735,8 @@ function ChatContent({
   return (
     <YStack flex={1} backgroundColor="background" pb={insets.bottom}>
       <Header
-        title={displayName}
-        avatar={{
+        title={isForumPost ? (forum && chatKind(forum) === "forum" ? chatTitle(forum) : "Forum") : displayName}
+        avatar={isForumPost ? undefined : {
           label: `Avatar für ${displayName}`,
           placeholder: displayName[0]?.toUpperCase() ?? "A",
           image: chat?.directchat && directPeerUserid
@@ -740,10 +745,10 @@ function ChatContent({
           userHash: directChatPeerHash(chat, members, profiles, currentUserId),
         }}
         showBackButton={true}
-        onTitlePress={chat !== null ? () => openChatInfo(chat.id) : undefined}
+        onTitlePress={!isForumPost && chat !== null ? () => openChatInfo(chat.id) : undefined}
         titleLabel="Chat-Infos öffnen"
         action={
-          canInvite || canLeave || isLabMainChat ? (
+          !isForumPost && (canInvite || canLeave || isLabMainChat) ? (
             <XStack items="center" gap={Spacing.one}>
               {isLabMainChat && labCourse !== null && (
                 <Button
@@ -789,8 +794,17 @@ function ChatContent({
         }
       />
       <YStack px={Spacing.three} flex={1}>
+        {isForumPost && <MessageSearchInput
+          value={searchQuery}
+          onChange={(value) => {
+            setSearchQuery(value);
+            setSearchIndex(0);
+          }}
+          chatOnly
+        />}
         {isForumPost && postBody && (
           <YStack backgroundColor="backgroundElement" p={Spacing.three} gap={Spacing.one}>
+            <Text color="text" fontWeight="700">{displayName}</Text>
             <Text color="text" fontWeight="700">{profileName(postBody.author, profiles)}</Text>
             <ScrollView maxH={Spacing.maxNewMessageHeight}>
               <Text color="text">{postBody.text}</Text>
@@ -820,14 +834,14 @@ function ChatContent({
             onOpen={() => router.push({ pathname: "/reminders/[chatId]", params: { chatId: String(chatId) } })}
           />
         )}
-        <MessageSearchInput
+        {!isForumPost && <MessageSearchInput
           value={searchQuery}
           onChange={(value) => {
             setSearchQuery(value);
             setSearchIndex(0);
           }}
           chatOnly
-        />
+        />}
         {isStudyRoom && !searching && (
           <QuestionPin questions={studyQuestions} profiles={profiles} onOpen={setTargetId} />
         )}
@@ -860,7 +874,7 @@ function ChatContent({
           </Text>
         )}
         <YStack flex={1} position="relative" overflow="hidden">
-          {background && (
+          {background && !isForumPost && (
             <YStack position="absolute" t={0} r={0} b={0} l={0} z={0} pointerEvents="none">
               <Image
                 source={{ uri: background.source }}
@@ -901,6 +915,7 @@ function ChatContent({
                 onDelete={startDeleteItem}
                 questions={timelineQuestions}
                 onForumVote={isForumPost ? toggleForumVote : undefined}
+                forumCard={isForumPost}
                 onForward={forwardItem}
               />
             )}
@@ -1089,7 +1104,7 @@ function ChatContent({
                   onSelectionChange={({ nativeEvent }) => updateSelection(nativeEvent.selection)}
                   onKeyUp={syncBrowserSelection}
                   onClick={syncBrowserSelection}
-                  placeholder="Nachricht…"
+                  placeholder={isForumPost ? "Kommentar…" : "Nachricht…"}
                   fontSize={font(16)}
                   maxLength={MAX_MESSAGE_LENGTH}
                   borderColor="backgroundSelected"
@@ -1127,7 +1142,7 @@ function ChatContent({
                   }
                 />
                 <Button
-                  aria-label={editing ? "Änderung speichern" : "Nachricht senden"}
+                  aria-label={editing ? "Änderung speichern" : isForumPost ? "Kommentar senden" : "Nachricht senden"}
                   disabled={editing ? !canSaveEdit : !canSend}
                   onPress={() => void (editing ? handleSaveEdit() : handleSend())}
                   circular

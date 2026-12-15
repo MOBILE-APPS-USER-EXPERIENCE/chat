@@ -1,8 +1,8 @@
 /** @jest-environment node */
 
-import { buildChatName } from "../envelope";
+import { buildChatName, type ProjectChatResult, type TimelineItem } from "../envelope";
 import type { ChatRow } from "../storage/types";
-import { isForumChat, selectForums, sortForumPosts } from "./forum";
+import { forumPostComments, isForumChat, selectForums, sortForumPosts } from "./forum";
 
 function chat(id: number, kind: "forum" | "forum-post" | "group", patch: Partial<ChatRow> = {}): ChatRow {
   return {
@@ -39,4 +39,14 @@ test("sorts best by score, unknown last and newest first on ties", () => {
   expect(sortForumPosts(posts, "best", { 1: -1, 2: 3, 4: 0, 5: 3 }).map((post) => post.chat))
     .toEqual([5, 2, 4, 1, 3]);
   expect(posts.map((post) => post.chat)).toEqual([1, 2, 3, 4, 5]);
+});
+
+test("post comments exclude system events and the initial post while keeping unreadable rows", () => {
+  const item = (serverId: number, kind: TimelineItem["kind"]): TimelineItem => ({
+    serverId, kind, author: "owner", eventId: null, participation: "verified",
+  });
+  const timeline = [item(1, "system"), item(2, "message"), item(3, "message"), item(4, "unreadable")];
+  const projection = { timeline } as ProjectChatResult;
+  expect(forumPostComments(projection, 2).map((entry) => entry.serverId)).toEqual([3, 4]);
+  expect(forumPostComments(projection, undefined).map((entry) => entry.serverId)).toEqual([2, 3, 4]);
 });

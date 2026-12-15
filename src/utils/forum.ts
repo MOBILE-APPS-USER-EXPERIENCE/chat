@@ -27,6 +27,10 @@ export function forumPostBody(projection: ProjectChatResult, ownerUserid: string
     item.kind === "message" && item.author.toLowerCase() === ownerUserid.toLowerCase());
 }
 
+export function forumPostComments(projection: ProjectChatResult, bodyServerId: number | undefined) {
+  return projection.timeline.filter((item) => item.kind !== "system" && item.serverId !== bodyServerId);
+}
+
 export function sortForumPosts(
   posts: readonly ForumPost[],
   order: "newest" | "best" = "newest",
