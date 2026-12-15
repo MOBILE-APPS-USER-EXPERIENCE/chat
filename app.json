@@ -11,6 +11,7 @@
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.hs_esslingen.it.chat",
       "adaptiveIcon": {
         "backgroundColor": "#e6f4fe",
         "foregroundImage": "./assets/images/logo_v0001.png"
