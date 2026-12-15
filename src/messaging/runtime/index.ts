@@ -152,6 +152,19 @@ export async function cleanupQrLobbies(): Promise<void> {
   }
 }
 
+export async function getQrChatServerStatus(chatId: number): Promise<"member" | "not-member" | "unknown"> {
+  try {
+    const chats = await qrLobbyApi.getRawChats();
+    const chat = chats.find((item) => item.chatid === chatId);
+    if (!chat) return "not-member";
+    return chat.joined && (chat.role === "owner" || chat.role === "member" || chat.role === "admin")
+      ? "member"
+      : "not-member";
+  } catch {
+    return "unknown";
+  }
+}
+
 export { SyncScheduler } from "./syncScheduler";
 export type {
   SyncRuntimeStatus,

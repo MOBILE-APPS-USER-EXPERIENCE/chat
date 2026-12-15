@@ -11,6 +11,7 @@ import { buildEventText } from "@/envelope";
 import { computeLobbyProof } from "@/envelope/lobby";
 import { useChats } from "@/hooks/use-chats";
 import {
+  getQrChatServerStatus,
   getQrInvites,
   joinQrLobby,
   postQrLobbyEvent,
@@ -18,6 +19,7 @@ import {
 } from "@/messaging/runtime";
 import { useSession } from "@/session";
 import { newId } from "@/storage";
+import { isActiveChatMember } from "@/utils/chat-membership";
 import { parseQrInviteText, QR_INVITE_SCANNER_WAIT_MS, sha256Hex, type QrInvitePayload } from "@/utils/qr-invite";
 
 const cameraStyle = { flex: 1 } as const;
@@ -47,7 +49,7 @@ export default function ScanScreen() {
     void requestCameraPermission();
   }, [cameraPermission?.granted, cameraPermission?.canAskAgain, requestCameraPermission]);
 
-  function checkCode(text: string): void {
+  async function checkCode(text: string): Promise<void> {
     if (scanned.current || busy) return;
     const payload = parseQrInviteText(text);
     if (payload === null) {
@@ -58,7 +60,12 @@ export default function ScanScreen() {
       setError("Dieser Code gehört zu einem anderen Server.");
       return;
     }
-    if (chats.some((chat) => chat.id === payload.c && chat.joined)) {
+    if (chats.some((chat) => chat.id === payload.c && isActiveChatMember(chat))) {
+      setError("Du bist bereits Mitglied.");
+      return;
+    }
+    const serverStatus = await getQrChatServerStatus(payload.c);
+    if (serverStatus === "member") {
       setError("Du bist bereits Mitglied.");
       return;
     }
@@ -140,7 +147,7 @@ export default function ScanScreen() {
                   style={cameraStyle}
                   facing="back"
                   barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-                  onBarcodeScanned={(result) => checkCode(result.data)}
+                  onBarcodeScanned={(result) => { void checkCode(result.data); }}
                 />
               </YStack>
             ) : (
@@ -151,7 +158,7 @@ export default function ScanScreen() {
             <YStack gap={Spacing.one}>
               <Text color="text" fontWeight="700">Code einfügen</Text>
               <Input value={pastedCode} onChangeText={setPastedCode} placeholder="ccqr1. …" />
-              <Button disabled={pastedCode.length === 0} onPress={() => checkCode(pastedCode)}>
+              <Button disabled={pastedCode.length === 0} onPress={() => { void checkCode(pastedCode); }}>
                 Code prüfen
               </Button>
             </YStack>
