@@ -1,6 +1,6 @@
 # ADR-020: Forums, posts and votes
 
-- Status: Proposed, pending team acceptance; forum creation and discovery in #57, posts in #58,
+- Status: Accepted; forum creation and discovery in #57, posts in #58,
   votes and score polling in #59
 - Extends: ADR-011 chat kinds, ADR-009 votes and ADR-007 event rules
 - Related: ADR-006, `docs/envelope-v1.md`
