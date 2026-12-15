@@ -36,6 +36,7 @@ const modeLabels: Record<AppearanceMode, string> = {
 
 export default function ProfileScreen() {
   const [dialogVisible, setDialogVisible] = useState(false);
+  const [localDataDialogVisible, setLocalDataDialogVisible] = useState(false);
   const [error, setError] = useState<string>();
   const sessionState = useSession();
   const [imagesOpen, setImagesOpen] = useState(false);
@@ -83,6 +84,16 @@ export default function ProfileScreen() {
       setError(
         describeAuthError(caughtError, "Account konnte nicht gelöscht werden."),
       );
+    }
+  }
+
+  async function confirmDeleteLocalData() {
+    setLocalDataDialogVisible(false);
+    setError(undefined);
+    try {
+      await session.deleteLocalAccountData();
+    } catch {
+      setError("Lokale Daten konnten nicht gelöscht werden.");
     }
   }
 
@@ -318,6 +329,19 @@ export default function ProfileScreen() {
             Logout
           </Button>
 
+          {sessionState.status === "signed_in" && (
+            <Button
+              backgroundColor="error"
+              color="errorText"
+              onPress={() => {
+                triggerPrimaryButtonHaptic();
+                setLocalDataDialogVisible(true);
+              }}
+            >
+              Lokale Daten löschen
+            </Button>
+          )}
+
           <Button
             backgroundColor="error"
             color="errorText"
@@ -340,6 +364,13 @@ export default function ProfileScreen() {
 Bereits gesendete Nachrichten werden nicht vom Server gelöscht."
         onConfirm={() => void confirmDeleteAccount()}
         onCancel={() => setDialogVisible(false)}
+      />
+      <ConfirmDialog
+        visible={localDataDialogVisible}
+        title="Lokale Daten löschen"
+        message="Alle lokal gespeicherten Daten dieses Accounts auf diesem Gerät werden gelöscht. Dein Account und deine Nachrichten auf dem Server bleiben bestehen."
+        onConfirm={() => void confirmDeleteLocalData()}
+        onCancel={() => setLocalDataDialogVisible(false)}
       />
     </YStack>
   );

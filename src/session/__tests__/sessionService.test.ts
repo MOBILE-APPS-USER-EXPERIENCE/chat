@@ -371,6 +371,33 @@ describe('SessionService.deregister', () => {
     });
 });
 
+describe('SessionService.deleteLocalAccountData', () => {
+    it('removes active local account data without contacting the server', async () => {
+        const { t, session, state } = await loggedIn();
+        await session.unlockAdmin('admin-key');
+        await session.setAccessToken(state.server.id, 'gate-token');
+
+        await session.deleteLocalAccountData();
+
+        expect(await t.registry.listAccounts()).toEqual([]);
+        expect(await t.secrets.get(SecretKeys.token(state.account.id))).toBeNull();
+        expect(await t.secrets.get(SecretKeys.adminKey(state.account.id))).toBeNull();
+        expect(await t.secrets.get(SecretKeys.accessToken(state.server.id))).toBe('gate-token');
+        expect(t.authApi.callsOf('logout')).toEqual([]);
+        expect(t.authApi.callsOf('deregister')).toEqual([]);
+        expect(t.lastContext()).toBeNull();
+        expect(t.onAccountRemoved).toHaveBeenCalledWith(state.account.id);
+        expect(session.getState()).toEqual({ status: 'signed_out', selectedServer: state.server });
+    });
+
+    it('throws NotSignedInError when signed out', async () => {
+        const t = setup();
+        const session = t.make();
+        await session.init();
+        await expect(session.deleteLocalAccountData()).rejects.toBeInstanceOf(NotSignedInError);
+    });
+});
+
 describe('SessionService.discardAccount', () => {
     it('throws for the active account and for an unknown id', async () => {
         const { session, state } = await loggedIn();

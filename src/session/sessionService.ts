@@ -133,6 +133,17 @@ export class SessionService {
         });
     }
 
+    /** Deletes the active account's local data without contacting the server. */
+    deleteLocalAccountData(): Promise<void> {
+        return this.enqueue(async () => {
+            const state = this.state;
+            if (state.status !== 'signed_in') throw new NotSignedInError();
+            await this.purgeAccount(state.account.id);
+            this.publishContext(null);
+            this.setState({ status: 'signed_out', selectedServer: state.server });
+        });
+    }
+
     /** "Delete local data" for stale accounts. The active account must log out first. */
     discardAccount(accountId: string): Promise<void> {
         return this.enqueue(async () => {
