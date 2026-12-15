@@ -79,7 +79,7 @@ export type OutboxRow = OutboxInput & {
   createdAt: number;
 };
 
-/** Cached downloaded avatar image, stored per account. */
+/** Cached photo; updatedAt is its throttled last-access timestamp. */
 export type AttachmentRow = {
   photoId: string;
   contentType: string | null;

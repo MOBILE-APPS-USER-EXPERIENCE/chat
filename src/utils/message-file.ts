@@ -27,7 +27,7 @@ export async function pickMessageFile(): Promise<SelectedAttachment | undefined>
 }
 
 export async function saveMessageFile(
-  blob: Blob, name: string, type: string | null, isCurrent: () => boolean,
+  blob: Blob | string, name: string, type: string | null, isCurrent: () => boolean,
 ): Promise<boolean> {
   let directory: Directory;
   try {
@@ -36,7 +36,7 @@ export async function saveMessageFile(
     if (issue instanceof Error && /cancel(?:l)?ed/i.test(issue.message)) return false;
     throw issue;
   }
-  const base64 = await blobBase64(blob);
+  const base64 = typeof blob === "string" ? blob : await blobBase64(blob);
   if (!isCurrent()) return false;
   const names = new Set(directory.list().map((entry) => entry.name.toLowerCase()));
   const suffix = /\.[^.]{1,12}$/.exec(name)?.[0] ?? "";

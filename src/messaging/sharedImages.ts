@@ -1,5 +1,6 @@
 import { buildEventText, decodeText, validateEvent, type NewEnvelopeEvent } from "../envelope";
 import type { RawMessageInput } from "../storage/types";
+import { attachmentBytes, IMAGE_CACHE_BUDGET } from "../storage/attachmentCache";
 
 export const MAIN_CHAT_ID = 0;
 export const EMPTY_GALLERY: readonly CatalogImage[] = [];
@@ -96,11 +97,19 @@ export class SharedImages {
   }
 
   async loadPhoto(photoId: string): Promise<void> {
-    if (this.sources.has(photoId)) return;
     const existing = this.downloads.get(photoId);
     if (existing !== undefined) return existing;
     const request = this.api.download(photoId).then((source) => {
+      this.sources.delete(photoId);
       this.sources.set(photoId, source);
+      let total = [...this.sources.values()].reduce(
+        (sum, uri) => sum + attachmentBytes(uri.slice(uri.indexOf(",") + 1)), 0,
+      );
+      for (const [id, uri] of this.sources) {
+        if (total <= IMAGE_CACHE_BUDGET) break;
+        this.sources.delete(id);
+        total -= attachmentBytes(uri.slice(uri.indexOf(",") + 1));
+      }
       this.notify();
     }).finally(() => { this.downloads.delete(photoId); });
     this.downloads.set(photoId, request);

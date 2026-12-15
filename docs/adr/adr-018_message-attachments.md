@@ -12,8 +12,9 @@ metadata as a server ID. Existing text messages and text edits keep their wire f
 The outbox stores the prepared binary as a data URI in its existing attachment columns.
 A retry sends the same data and event id. SQLite cascades delete queued attachments
 when their chat or account is removed. Received IDs stay in the existing raw message log
-(ADR-006 class A). Saving an attachment requests the bytes via `getphoto` or `getfile` and
-hands them to the browser download or writes them to a directory selected on the device.
+(ADR-006 class A). Saving a photo uses the per-account image cache first and requests `getphoto`
+on a cache miss. Saving a file requests `getfile`. The app hands the bytes to the browser download
+or writes them to a directory selected on the device.
 The app does not open or execute downloaded files.
 
 Photos are converted to PNG and limited to 1 MiB. Other files are sent up to 4 MiB.

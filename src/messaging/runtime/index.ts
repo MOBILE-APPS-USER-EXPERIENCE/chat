@@ -20,6 +20,9 @@ import { SharedImages } from "../sharedImages";
 import { RequestGate } from "../requestGate";
 import { AdminService } from "../adminService";
 import { ProfileService } from "../profileService";
+import { PhotoCache, photoForSaving } from "../photoCache";
+import { attachmentBytes } from "../../storage/attachmentCache";
+import { MAX_PHOTO_BYTES } from "../messageAttachments";
 import { createForegroundSignal } from "./foregroundSignal";
 import { StorageEvents } from "./storageEvents";
 import { SyncScheduler } from "./syncScheduler";
@@ -34,7 +37,7 @@ const qrLobbyApi = createQrLobbyApi(requestGate);
 // const unsubscribeAccessTokens = session.subscribeAccessTokens(() => requestGate.reset());
 session.subscribeAccessTokens(() => requestGate.reset());
 
-let activePictures: { accountId: string; hash?: string; pictures: SharedImages } | undefined;
+let activePictures: { accountId: string; hash?: string; pictures: SharedImages; cache: PhotoCache } | undefined;
 
 function updateProfilePictures(): void {
   const state = session.getState();
@@ -44,15 +47,33 @@ function updateProfilePictures(): void {
   } else {
     const { account } = state;
     if (account.id === activePictures?.accountId && account.userHash === activePictures?.hash) return;
+    const isCurrent = () => activePictures?.pictures === pictures;
+    const api = createSharedImageApi(requestGate, isCurrent);
+    const cache = new PhotoCache({
+      getRepository: () => isCurrent() ? syncRuntime.getAccountStorage(account.id)?.attachments ?? null : null,
+      fetchPhoto: api.fetchPhoto,
+      isCurrent,
+      now: Date.now,
+    });
     const pictures: SharedImages = new SharedImages(
-      createSharedImageApi(requestGate, () => activePictures?.pictures === pictures),
+      {
+        ...api,
+        download: async (photoId) => {
+          const photo = await cache.get(photoId);
+          if (photo.contentType?.split(";")[0]?.trim().toLowerCase() !== "image/png" ||
+            attachmentBytes(photo.base64) > MAX_PHOTO_BYTES) {
+            throw new Error("Das Bild konnte nicht gelesen werden.");
+          }
+          return `data:image/png;base64,${photo.base64}`;
+        },
+      },
       account.userHash,
       newId,
       () => {
         if (activePictures?.pictures === pictures) storageEvents.emitSharedImages();
       },
     );
-    activePictures = { accountId: account.id, hash: account.userHash, pictures };
+    activePictures = { accountId: account.id, hash: account.userHash, pictures, cache };
   }
   storageEvents.emitSharedImages();
 }
@@ -107,6 +128,12 @@ export function downloadMessageAttachment(accountId: string, kind: AttachmentKin
   const active = activePictures;
   if (!active || active.accountId !== accountId) throw new Error("Die aktive Anmeldung hat sich geändert.");
   return fetchMessageAttachment(requestGate, () => activePictures === active, kind, id);
+}
+
+export async function downloadMessagePhoto(accountId: string, id: string) {
+  const active = activePictures;
+  if (!active || active.accountId !== accountId) throw new Error("Die aktive Anmeldung hat sich geändert.");
+  return photoForSaving(active.cache, id, isNetworkError);
 }
 
 let activeQrLobbyId: number | null = null;
@@ -214,6 +241,8 @@ export const profileService = new ProfileService({
     return state.status === "signed_in" ? state.account.userid : null;
   },
   chatWriter,
-  fetchPhoto: (photoId) => syncRuntime.getPhoto(photoId),
-  now: Date.now,
+  getPhoto: (photoId) => {
+    if (!activePictures) throw new Error("Die aktive Anmeldung hat sich geändert.");
+    return activePictures.cache.get(photoId);
+  },
 });

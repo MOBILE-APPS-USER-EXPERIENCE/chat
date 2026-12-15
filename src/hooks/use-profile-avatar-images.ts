@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-import { profileService, storageEvents } from "@/messaging/runtime";
+import { profileService, storageEvents, syncRuntime } from "@/messaging/runtime";
+import { useSession } from "@/session";
 
 export function useProfileAvatarImages(userids: readonly string[]): {
   images: Record<string, string>;
@@ -12,10 +13,19 @@ export function useProfileAvatarImages(userids: readonly string[]): {
   const [error, setError] = useState<string>();
   const requestId = useRef(0);
   const key = userids.join("\u0000");
+  const session = useSession();
+  const accountId = session.status === "signed_in" ? session.account.id : undefined;
 
   useEffect(() => {
     let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const load = (): void => {
+      if (!accountId || !syncRuntime.getAccountStorage(accountId)) {
+        if (!cancelled && accountId && retry === undefined) {
+          retry = setTimeout(() => { retry = undefined; load(); }, 200);
+        }
+        return;
+      }
       const id = ++requestId.current;
       setLoading(true);
       setError(undefined);
@@ -56,9 +66,10 @@ export function useProfileAvatarImages(userids: readonly string[]): {
     const unsubscribe = storageEvents.subscribeAnyChatData(load);
     return () => {
       cancelled = true;
+      clearTimeout(retry);
       unsubscribe();
     };
-  }, [key, userids]);
+  }, [accountId, key, userids]);
 
   return { images, loading, error };
 }

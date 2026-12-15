@@ -25,7 +25,7 @@ import {
   toProfileInputs,
   toRawMessageInputs,
 } from "./mappers";
-import type { ChatActionsApi, SyncApi } from "./ports";
+import type { BinaryResultLike, ChatActionsApi, SyncApi } from "./ports";
 import type { ServerTimeZone } from "./serverTime";
 import { MAIN_CHAT_ID, type SharedImageApi } from "./sharedImages";
 import type { AttachmentKind } from "../envelope";
@@ -87,7 +87,9 @@ async function throughGate<T>(
   return operation();
 }
 
-export function createSharedImageApi(gate: RequestGate, isCurrent: () => boolean): SharedImageApi {
+export function createSharedImageApi(
+  gate: RequestGate, isCurrent: () => boolean,
+): Omit<SharedImageApi, "download"> & { fetchPhoto(photoId: string): Promise<BinaryResultLike> } {
   function run<T>(chatScoped: boolean, operation: () => Promise<T>): Promise<T> {
     return gate.run(() => {
       if (!isCurrent()) throw new Error("Die aktive Anmeldung hat sich geändert.");
@@ -105,23 +107,10 @@ export function createSharedImageApi(gate: RequestGate, isCurrent: () => boolean
     publish(text, photo, chatId = MAIN_CHAT_ID) {
       return run(true, () => apiPostMessage({ chatid: chatId, text, photo }));
     },
-    async download(photoId) {
-      const { blob, contentType } = await run(false, () => getPhoto(photoId));
-      if (contentType?.split(";")[0]?.trim().toLowerCase() !== "image/png" || blob.size > 1024 * 1024) {
-        throw new Error("Das Bild konnte nicht gelesen werden.");
-      }
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error("Das Bild konnte nicht gelesen werden."));
-        reader.onload = () => {
-          if (typeof reader.result === "string" && reader.result.startsWith("data:image/png;base64,")) {
-            resolve(reader.result);
-          } else {
-            reject(new Error("Das Bild konnte nicht gelesen werden."));
-          }
-        };
-        reader.readAsDataURL(blob);
-      });
+    async fetchPhoto(photoId) {
+      const result = await run(false, () => getPhoto(photoId));
+      if (!isCurrent()) throw new Error("Die aktive Anmeldung hat sich geändert.");
+      return result;
     },
   };
 }

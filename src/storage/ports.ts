@@ -286,7 +286,11 @@ export interface UserMetadataRepository {
 }
 
 export interface AttachmentRepository {
-  get(photoId: string): Promise<AttachmentRow | null>;
+  /** Reads a photo and records access using the caller's clock. */
+  get(photoId: string, now: number): Promise<AttachmentRow | null>;
+  /** Records access at most once per minute without loading image bytes. */
+  touch(photoId: string, now: number): Promise<void>;
+  /** Stores a photo and evicts least-recently-used photos to stay within the budget. */
   upsert(row: AttachmentRow): Promise<void>;
   remove(photoId: string): Promise<void>;
 }
@@ -316,7 +320,7 @@ export interface AccountStorage {
   systemSettings: SystemSettingRepository;
   /** Provides projected profile fields for system `profiles` chats. */
   userMetadata: UserMetadataRepository;
-  /** Provides cached downloaded avatar attachments for this account. */
+  /** Provides the account-wide, device-only photo cache. */
   attachments: AttachmentRepository;
   /** Closes the account storage. */
   close(): Promise<void>;

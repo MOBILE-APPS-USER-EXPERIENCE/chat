@@ -39,7 +39,7 @@ function useImageSource(id: string | undefined, directPhoto: boolean): string | 
   );
 
   useEffect(() => {
-    if (!id || source !== undefined || !images) return;
+    if (!id || !images) return;
     let active = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const load = () => {
@@ -53,7 +53,7 @@ function useImageSource(id: string | undefined, directPhoto: boolean): string | 
       active = false;
       clearTimeout(retry);
     };
-  }, [directPhoto, id, images, source]);
+  }, [directPhoto, id, images]);
 
   return source;
 }

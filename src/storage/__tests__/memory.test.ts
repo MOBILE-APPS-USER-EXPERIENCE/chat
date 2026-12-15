@@ -3,6 +3,7 @@ import {
   MemoryRegistryRepository,
 } from "../memory";
 import type { AccountStorage } from "../ports";
+import { attachmentRepositoryContract } from "./contracts/attachments.contract";
 import { chatProjectionRepositoryContract } from "./contracts/chatProjections.contract";
 import { chatRepositoryContract } from "./contracts/chats.contract";
 import { messageRepositoryContract } from "./contracts/messages.contract";
@@ -32,6 +33,7 @@ const makeStorage = async (): Promise<AccountStorage> => {
 };
 
 chatRepositoryContract("memory", makeStorage);
+attachmentRepositoryContract("memory", makeStorage);
 messageRepositoryContract("memory", makeStorage);
 outboxRepositoryContract("memory", makeStorage);
 profileRepositoryContract("memory", makeStorage);

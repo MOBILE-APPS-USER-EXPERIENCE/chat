@@ -21,10 +21,12 @@ export async function pickMessageFile(): Promise<SelectedAttachment | undefined>
 }
 
 export async function saveMessageFile(
-  blob: Blob, name: string, _type: string | null, isCurrent: () => boolean,
+  blob: Blob | string, name: string, type: string | null, isCurrent: () => boolean,
 ): Promise<boolean> {
   if (!isCurrent()) return false;
-  const href = URL.createObjectURL(blob);
+  const href = typeof blob === "string"
+    ? `data:${type ?? "image/png"};base64,${blob}`
+    : URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = href;
   link.download = name;
@@ -32,7 +34,7 @@ export async function saveMessageFile(
   try { link.click(); } finally {
     link.remove();
     // Let the browser open the download before revoking its URL.
-    setTimeout(() => URL.revokeObjectURL(href), 30_000);
+    if (typeof blob !== "string") setTimeout(() => URL.revokeObjectURL(href), 30_000);
   }
   return true;
 }
