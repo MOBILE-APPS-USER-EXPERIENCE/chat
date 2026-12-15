@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "chat",
-    "slug": "chat",
+    "slug": "campus-chat",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/logo_v0001.png",
@@ -68,6 +68,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "c2763f64-3851-44c3-8c27-a9811ea905e8"
+      }
+    },
+    "owner": "campus-chat"
   }
 }
