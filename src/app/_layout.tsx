@@ -136,7 +136,6 @@ function RootNavigation() {
                     name="forward"
                     options={{ headerShown: false }}
                   />
-                  <Stack.Screen name="forum" options={{ headerShown: false }} />
                   <Stack.Screen name="forum-create" options={{ headerShown: false }} />
                   <Stack.Screen name="forum-detail" options={{ headerShown: false }} />
                   <Stack.Screen name="forum/create" options={{ headerShown: false }} />

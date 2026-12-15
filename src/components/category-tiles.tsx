@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Text, XStack, YStack } from "tamagui";
 
 import { Button } from "@/components/controls";
-import { BookOpen, FlaskConical, MessagesCircle, Users } from "@/components/icons";
+import { BookOpen, FlaskConical, Users } from "@/components/icons";
 import { FontSize, Spacing } from "@/config/layout";
 import { useCourseSelection } from "@/hooks/use-course-selection";
 import { useLearningStatus } from "@/hooks/use-learning-status";
@@ -77,14 +77,6 @@ export default function CategoryTiles() {
         highlight={!learning.loading && learning.status === null}
         label="Lernräume (Prüfungsphase) öffnen"
         onPress={() => router.push("/exam-phase")}
-      />
-      <Tile
-        icon={<MessagesCircle color="text" />}
-        title="Foren"
-        status={null}
-        highlight={false}
-        label="Foren öffnen"
-        onPress={() => router.push("/forum")}
       />
     </XStack>
   );

@@ -54,7 +54,7 @@ export default function ForumScreen() {
   const forums = selectForums(chats);
   return (
     <YStack flex={1} backgroundColor="background">
-      <Header title="Foren" />
+      <Header title="Foren" showBackButton={false} />
       {status === "storage_error" ? (
         <YStack px={Spacing.four}><Text color="error">Lokale Foren konnten nicht geladen werden.</Text></YStack>
       ) : loading ? (

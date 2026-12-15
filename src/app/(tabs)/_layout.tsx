@@ -44,6 +44,15 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="forum"
+        options={{
+          title: "Foren",
+          tabBarIcon: ({ focused, size }) => (
+            <MessagesCircle color={focused ? "accent" : "textSecondary"} size={size} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="public"
         options={{
           title: "Öffentlich",
