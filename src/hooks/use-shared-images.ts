@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-import { getSharedImages, storageEvents } from "@/messaging/runtime";
+import { getSharedImages, storageEvents, syncRuntime } from "@/messaging/runtime";
 import { EMPTY_GALLERY } from "@/messaging/sharedImages";
 import { useSession } from "@/session";
 
@@ -10,7 +10,28 @@ const emptyGallery = () => EMPTY_GALLERY;
 
 export function useSharedImages() {
   const session = useSession();
-  return session.status === "signed_in" ? getSharedImages(session.account.id) : undefined;
+  const accountId = session.status === "signed_in" ? session.account.id : undefined;
+  const images = accountId ? getSharedImages(accountId) : undefined;
+  useEffect(() => {
+    if (!images) return;
+    let active = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const restore = () => {
+      if (!active) return;
+      if (!syncRuntime.getAccountStorage(accountId)) {
+        retry = setTimeout(restore, 200);
+        return;
+      }
+      void images.restore().catch((error: unknown) => {
+        if (!active) return;
+        console.warn("Restoring the shared image gallery failed.", error);
+        retry = setTimeout(restore, 30_000);
+      });
+    };
+    restore();
+    return () => { active = false; clearTimeout(retry); };
+  }, [accountId, images]);
+  return images;
 }
 
 export function useSharedGallery() {

@@ -87,6 +87,13 @@ export type AttachmentRow = {
   updatedAt: number;
 };
 
+export type MainChatMediaEvent = {
+  id: number;
+  userHash: string;
+  text: string;
+  photoId: string | null;
+};
+
 /** A stored settings value. `value` is a JSON string; `updatedAt` is epoch ms. */
 export type SettingRow = {
   value: string;

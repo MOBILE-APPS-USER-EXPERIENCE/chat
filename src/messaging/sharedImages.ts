@@ -1,5 +1,6 @@
 import { buildEventText, decodeText, validateEvent, type NewEnvelopeEvent } from "../envelope";
-import type { RawMessageInput } from "../storage/types";
+import type { MainChatMediaRepository } from "../storage/ports";
+import type { MainChatMediaEvent, RawMessageInput } from "../storage/types";
 import { attachmentBytes, IMAGE_CACHE_BUDGET } from "../storage/attachmentCache";
 
 export const MAIN_CHAT_ID = 0;
@@ -21,6 +22,12 @@ export type SharedImageApi = {
   download(photoId: string): Promise<string>;
 };
 
+type MediaStorage = {
+  getRepository: () => MainChatMediaRepository | null;
+  isCurrent: () => boolean;
+  now: () => number;
+};
+
 /** Rebuilds the image catalog and selections from the account's Main Chat. */
 export class SharedImages {
   private cursor = 0;
@@ -32,6 +39,8 @@ export class SharedImages {
   private readonly sources = new Map<string, string>();
   private readonly downloads = new Map<string, Promise<void>>();
   private refreshTask?: Promise<void>;
+  private restoreTask?: Promise<void>;
+  private restored = false;
   private writing = false;
 
   constructor(
@@ -39,6 +48,7 @@ export class SharedImages {
     private readonly ownHash: string | undefined,
     private readonly newId: () => string,
     private readonly notify: () => void,
+    private readonly storage: MediaStorage,
   ) {}
 
   catalog(): readonly CatalogImage[] {
@@ -65,6 +75,20 @@ export class SharedImages {
       this.refreshTask = this.readNewEvents().finally(() => { this.refreshTask = undefined; });
     }
     return this.refreshTask;
+  }
+
+  restore(): Promise<void> {
+    if (this.restored) return Promise.resolve();
+    if (!this.restoreTask) {
+      const repository = this.storage.getRepository();
+      if (!repository) return Promise.reject(new Error("Der lokale Bildspeicher ist noch nicht verfügbar."));
+      this.restoreTask = repository.list().then((rows) => {
+        if (!this.storage.isCurrent()) throw new Error("Die aktive Anmeldung hat sich geändert.");
+        this.applyRows(rows);
+        this.restored = true;
+      }).finally(() => { this.restoreTask = undefined; });
+    }
+    return this.restoreTask;
   }
 
   owns(image: CatalogImage): boolean {
@@ -144,7 +168,28 @@ export class SharedImages {
   }
 
   private async readNewEvents(): Promise<void> {
+    await this.restore();
     const rows = await this.api.read(this.cursor);
+    if (!this.storage.isCurrent()) throw new Error("Die aktive Anmeldung hat sich geändert.");
+    const repository = this.storage.getRepository();
+    if (!repository) throw new Error("Der lokale Bildspeicher ist noch nicht verfügbar.");
+    const media: MainChatMediaEvent[] = [];
+    for (const { id, userHash, text, photoId } of rows) {
+      if (id <= this.cursor || !userHash || !text?.startsWith("cc1.")) continue;
+      const decoded = decodeText(text);
+      if (!decoded.ok) continue;
+      const validated = validateEvent(decoded.event);
+      if (!validated.ok || !validated.known ||
+        (validated.event.type !== "gallery.add" && validated.event.type !== "gallery.remove" &&
+          validated.event.type !== "profile.image")) continue;
+      media.push({ id, userHash, text, photoId });
+    }
+    await repository.append(media, this.storage.now());
+    if (!this.storage.isCurrent()) throw new Error("Die aktive Anmeldung hat sich geändert.");
+    this.applyRows(rows);
+  }
+
+  private applyRows(rows: readonly Pick<RawMessageInput, "id" | "userHash" | "text" | "photoId">[]): void {
     let galleryChanged = false;
     let changed = false;
     for (const { id, userHash, text, photoId } of rows) {

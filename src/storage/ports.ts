@@ -7,6 +7,7 @@ import type {
   ChatSettingRow,
   ChatSnapshot,
   MemberRole,
+  MainChatMediaEvent,
   MessageReactionRow,
   MessageTagRow,
   OutboxInput,
@@ -295,6 +296,11 @@ export interface AttachmentRepository {
   remove(photoId: string): Promise<void>;
 }
 
+export interface MainChatMediaRepository {
+  list(): Promise<MainChatMediaEvent[]>;
+  append(rows: readonly MainChatMediaEvent[], now: number): Promise<void>;
+}
+
 export interface AccountStorage {
   /** Provides the chat repository for this account. */
   chats: ChatRepository;
@@ -322,6 +328,8 @@ export interface AccountStorage {
   userMetadata: UserMetadataRepository;
   /** Provides the account-wide, device-only photo cache. */
   attachments: AttachmentRepository;
+  /** Main Chat media events cached for rebuilding the gallery offline. */
+  mainChatMedia: MainChatMediaRepository;
   /** Closes the account storage. */
   close(): Promise<void>;
 }

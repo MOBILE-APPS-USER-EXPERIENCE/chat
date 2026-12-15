@@ -72,6 +72,11 @@ function updateProfilePictures(): void {
       () => {
         if (activePictures?.pictures === pictures) storageEvents.emitSharedImages();
       },
+      {
+        getRepository: () => isCurrent() ? syncRuntime.getAccountStorage(account.id)?.mainChatMedia ?? null : null,
+        isCurrent,
+        now: Date.now,
+      },
     );
     activePictures = { accountId: account.id, hash: account.userHash, pictures, cache };
   }

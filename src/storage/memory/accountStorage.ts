@@ -17,6 +17,7 @@ import {
   MemoryUserMetadataRepository,
 } from "./systemProjectionRepositories";
 import { MemoryAttachmentRepository } from "./attachmentRepository";
+import { MemoryMainChatMediaRepository } from "./mainChatMediaRepository";
 
 function createStorage(db: MemoryDb): AccountStorage {
   return {
@@ -33,6 +34,7 @@ function createStorage(db: MemoryDb): AccountStorage {
     systemSettings: new MemorySystemSettingRepository(db),
     userMetadata: new MemoryUserMetadataRepository(db),
     attachments: new MemoryAttachmentRepository(db),
+    mainChatMedia: new MemoryMainChatMediaRepository(db),
     close: async () => {},
   };
 }

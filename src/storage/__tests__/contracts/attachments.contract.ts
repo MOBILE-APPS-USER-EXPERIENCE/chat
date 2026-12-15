@@ -37,5 +37,32 @@ export function attachmentRepositoryContract(name: string, make: () => Promise<A
       expect(await attachments.get("one", 2)).not.toBeNull();
     });
 
+    it("keeps account-wide photo bytes and Main Chat events when a chat is purged", async () => {
+      const storage = await make();
+      await storage.chats.applySnapshot([{
+        id: 1, name: "Chat", visibility: "private", directchat: false, role: "member",
+        joined: true, ownerUserid: null, members: [],
+      }], 1);
+      await storage.attachments.upsert({ photoId: "p", base64: "YQ==", contentType: null, updatedAt: 1 });
+      await storage.mainChatMedia.append([{ id: 1, userHash: "u", text: "event", photoId: "p" }], 1);
+      await storage.chats.purge(1);
+      expect(await storage.attachments.get("p", 1)).not.toBeNull();
+      expect(await storage.mainChatMedia.list()).toHaveLength(1);
+    });
+  });
+
+  describe(`MainChatMediaRepository (${name})`, () => {
+    it("stores events in server order, keeps the first duplicate and returns copies", async () => {
+      const { mainChatMedia } = await make();
+      await mainChatMedia.append([
+        { id: 2, userHash: "b", text: "two", photoId: null },
+        { id: 1, userHash: "a", text: "one", photoId: "p" },
+        { id: 1, userHash: "b", text: "changed", photoId: null },
+      ], 42);
+      const rows = await mainChatMedia.list();
+      expect(rows.map((row) => row.text)).toEqual(["one", "two"]);
+      rows[0].text = "mutated";
+      expect((await mainChatMedia.list())[0].text).toBe("one");
+    });
   });
 }

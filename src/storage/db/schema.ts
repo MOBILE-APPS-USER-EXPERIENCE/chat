@@ -286,3 +286,12 @@ export const attachments = sqliteTable("attachments", {
   base64: text("base64").notNull(),
   updatedAt: integer("updated_at").notNull(),
 });
+
+/** Cached Main Chat media events; chat 0 is not part of the chat database. */
+export const mainChatMediaEvents = sqliteTable("main_chat_media_events", {
+  id: integer("server_id").primaryKey(),
+  userHash: text("user_hash").notNull(),
+  text: text("text").notNull(),
+  photoId: text("photo_id"),
+  updatedAt: integer("updated_at").notNull(),
+});

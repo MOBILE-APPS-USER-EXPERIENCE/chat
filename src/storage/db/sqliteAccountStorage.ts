@@ -18,6 +18,7 @@ import {
 } from "./sqliteSystemProjectionRepositories";
 import type { SqliteDb } from "./types";
 import { SqliteAttachmentRepository } from "./sqliteAttachmentRepository";
+import { SqliteMainChatMediaRepository } from "./sqliteMainChatMediaRepository";
 
 /**
  * Composes the SQLite repositories over one connection. `close` releases the shared handle
@@ -41,6 +42,7 @@ export function createSqliteAccountStorage(
     systemSettings: new SqliteSystemSettingRepository(db),
     userMetadata: new SqliteUserMetadataRepository(db),
     attachments: new SqliteAttachmentRepository(db),
+    mainChatMedia: new SqliteMainChatMediaRepository(db),
     close,
   };
 }
