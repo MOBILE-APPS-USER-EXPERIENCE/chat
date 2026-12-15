@@ -2,6 +2,7 @@ import { decodeText, validateEvent } from "./codec";
 import { chatHeaderOf, normalizeTag, tagKey } from "./header";
 import type {
   DecodedEnvelopeEvent,
+  ForumPost,
   KnownEnvelopeEvent,
   MainChatMediaEvent,
   MessageAttachment,
@@ -65,6 +66,7 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       header: null,
       displayName: input.chat.name,
       timeline: [],
+      forumPosts: [],
       reactions: {},
       readMarkers: {},
       tags: {},
@@ -182,6 +184,7 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
 
   const timeline: TimelineItem[] = [];
   const messages = new Map<number, MessageState>();
+  const posts = new Map<number, { post: ForumPost; deleted: boolean; gone: boolean }>();
 
   const resolveTarget = (reference: string, beforeServerId: number): ResolvedTarget | null => {
     const serverId = eventIdRows.get(reference);
@@ -281,6 +284,21 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       continue;
     }
 
+    if (event.type === "forum.post") {
+      const chat = input.postChats?.get(event.payload.chat);
+      if (header.kind !== "forum" || chat?.kind !== "forum-post" ||
+          chat.ownerUserid?.toLowerCase() !== author) {
+        counters.rejected += 1;
+        continue;
+      }
+      posts.set(row.serverId, {
+        post: { ...event.payload, eventId: event.id, serverId: row.serverId, author },
+        deleted: false,
+        gone: chat.gone,
+      });
+      continue;
+    }
+
     if (event.type === "message") {
       if (event.payload.replyTo && !resolveTarget(event.payload.replyTo.eventId, row.serverId)) {
         counters.rejected += 1;
@@ -304,6 +322,18 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
       event.type === "read" || event.type === "tag" || event.type === "question" || event.type === "vote"
     ) {
       const reference = event.payload.target;
+      if (event.type === "delete") {
+        const targetId = eventIdRows.get(reference);
+        const post = targetId !== undefined && targetId < row.serverId ? posts.get(targetId) : undefined;
+        if (post !== undefined) {
+          if (post.post.author !== author && !(author === owner && header.moderation)) {
+            counters.rejected += 1;
+          } else {
+            post.deleted = true;
+          }
+          continue;
+        }
+      }
       const target = resolveTarget(reference, row.serverId);
       if (!target) {
         counters.rejected += 1;
@@ -480,6 +510,7 @@ export function projectChat(input: ProjectChatInput): ProjectChatResult {
     header,
     displayName: latestOwnerName ?? header.name,
     timeline,
+    forumPosts: [...posts.values()].filter((entry) => !entry.deleted && !entry.gone).map((entry) => entry.post),
     reactions,
     readMarkers,
     tags,

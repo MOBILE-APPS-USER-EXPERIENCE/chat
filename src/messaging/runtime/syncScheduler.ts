@@ -17,9 +17,10 @@ import type {
   BinaryResultLike,
 } from "../ports";
 import { projectChatMemoized, projectionMemo } from "../projectionMemo";
-import { PROJECTION_VERSION, ProjectionService, membersKeyOf } from "../projectionService";
+import { PROJECTION_VERSION, ProjectionService, projectionMembersKey } from "../projectionService";
 import { parseServerTime } from "../serverTime";
-import { needsJoinedEvent, toProjectionInput } from "../strictChat";
+import { needsJoinedEvent, postChatsOf, toProjectionInput } from "../strictChat";
+import { chatHeaderOf } from "../../envelope";
 import { SyncService } from "../syncService";
 import type { ForegroundSignal } from "./foregroundSignal";
 import type { StorageEvents } from "./storageEvents";
@@ -603,11 +604,12 @@ export class SyncScheduler {
     const gone = new Set(result.gone);
     let chats: ChatRow[];
     try {
-      chats = await storage.chats.list({ joined: true });
+      chats = await storage.chats.list();
     } catch {
       return;
     }
     for (const chat of chats) {
+      if (!chat.joined) continue;
       if (this.stopped || generation !== this.generation) return;
       if (this.storage !== storage || this.outboxService !== outboxService) return;
       if (!polled.has(chat.id)) continue;
@@ -941,7 +943,10 @@ export class SyncScheduler {
         if (
           state !== null &&
           state.version === PROJECTION_VERSION &&
-          state.membersKey === membersKeyOf(members)
+          state.membersKey === projectionMembersKey(
+            members,
+            chatHeaderOf(chat)?.kind === "forum" ? postChatsOf(chats) : undefined,
+          )
         )
           continue;
         projectionService.schedule(chat.id);

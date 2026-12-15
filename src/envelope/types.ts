@@ -28,6 +28,12 @@ export interface DeletePayload {
   target: Reference;
 }
 
+export interface ForumPostPayload {
+  chat: number;
+  title: string;
+  preview: string;
+}
+
 export interface ReactionPayload {
   target: Reference;
   emoji: string;
@@ -132,6 +138,7 @@ export type KnownEventType =
   | "message"
   | "edit"
   | "delete"
+  | "forum.post"
   | "reaction"
   | "read"
   | "tag"
@@ -157,6 +164,7 @@ export type KnownEventPayload =
   | MessagePayload
   | EditPayload
   | DeletePayload
+  | ForumPostPayload
   | ReactionPayload
   | ReadPayload
   | TagPayload
@@ -185,6 +193,7 @@ export type KnownEnvelopeEvent =
   | EnvelopeEvent<"message", MessagePayload>
   | EnvelopeEvent<"edit", EditPayload>
   | EnvelopeEvent<"delete", DeletePayload>
+  | EnvelopeEvent<"forum.post", ForumPostPayload>
   | EnvelopeEvent<"reaction", ReactionPayload>
   | EnvelopeEvent<"read", ReadPayload>
   | EnvelopeEvent<"tag", TagPayload>
@@ -268,7 +277,14 @@ export interface ProjectChatInput {
   rows: ProjectionRow[];
   participants: string[];
   selfUserid: string | null;
+  postChats?: ReadonlyMap<number, { ownerUserid: string | null; kind: ChatKind; gone: boolean }>;
   registeredSettings?: Readonly<Record<string, (value: unknown) => boolean>>;
+}
+
+export interface ForumPost extends ForumPostPayload {
+  eventId: string;
+  serverId: number;
+  author: string;
 }
 
 export type TimelineKind = "message" | "system" | "unreadable" | "newer-version";
@@ -307,6 +323,7 @@ export interface ProjectChatResult {
   header: ChatHeader | null;
   displayName: string;
   timeline: TimelineItem[];
+  forumPosts: ForumPost[];
   reactions: Record<string, Record<string, string[]>>;
   /** Highest message server id each author has read in this chat. */
   readMarkers: Record<string, number>;

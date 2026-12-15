@@ -11,6 +11,7 @@ const knownEvents: NewEnvelopeEvent[] = [
   { type: "message", payload: { text: "Antwort", replyTo: { eventId: "event-0002", quote: "Hallo" } } },
   { type: "edit", payload: { target: "event-0002", text: "Hallo (bearbeitet)" } },
   { type: "delete", payload: { target: "event-0002" } },
+  { type: "forum.post", payload: { chat: 12, title: "Titel", preview: "" } },
   { type: "reaction", payload: { target: "event-0002", emoji: "👍", active: true } },
   { type: "read", payload: { target: "event-0002" } },
   { type: "tag", payload: { target: "event-0002", tag: "Prüfung", active: true } },
@@ -21,6 +22,17 @@ const knownEvents: NewEnvelopeEvent[] = [
 ];
 
 describe("buildEventText", () => {
+  test("validates forum post limits and chat ids", () => {
+    expect(() => buildEventText(id, { type: "forum.post", payload: { chat: 1, title: "a", preview: "x".repeat(300) } })).not.toThrow();
+    for (const payload of [
+      { chat: 0, title: "a", preview: "" },
+      { chat: 1, title: "", preview: "" },
+      { chat: 1, title: "a".repeat(101), preview: "" },
+      { chat: 1, title: "a", preview: "x".repeat(301) },
+    ]) {
+      expect(() => buildEventText(id, { type: "forum.post", payload })).toThrow("Invalid envelope event");
+    }
+  });
   test.each(knownEvents.map((event) => [event.type, event] as const))(
     "builds a %s event that decodes back to the same id, type and payload",
     (_type, event) => {
