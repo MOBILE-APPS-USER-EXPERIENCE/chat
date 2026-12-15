@@ -72,6 +72,39 @@ export class ChatActions {
     return this.createGroup({ name, moderation, isPublic: true, kind: "forum" });
   }
 
+  async createForumPost(
+    forumId: number,
+    title: string,
+    body: string,
+    actions: {
+      requireForum: (id: number) => Promise<void>;
+      sendBody: (id: number, text: string) => Promise<void>;
+      publish: (forumId: number, chatId: number, title: string, preview: string) => Promise<void>;
+    },
+  ): Promise<ChatActionResult> {
+    const display = title.trim();
+    const text = body.trim();
+    if (display.length > 100) throw new Error("Der Titel darf höchstens 100 Zeichen lang sein.");
+    const name = strictChatName(display, { kind: "forum-post", moderation: false });
+    buildEventText("forum-post-validation", { type: "message", payload: { text } });
+    let end = Math.min(text.length, 300);
+    if (end < text.length && text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end -= 1;
+    await actions.requireForum(forumId);
+    try {
+      const chatId = await this.deps.api.createChat(name, true, false);
+      const refreshed = await this.refreshAfterCreate();
+      if (!refreshed) throw new Error("Der Server ist nicht erreichbar. Bitte prüfe deine Verbindung.");
+      await this.verifyHeader(chatId, name, true);
+      await this.deps.enqueueJoined(chatId);
+      await actions.sendBody(chatId, text);
+      await actions.requireForum(forumId);
+      await actions.publish(forumId, chatId, display, text.slice(0, end));
+      return { chatId, refreshed };
+    } catch (error) {
+      return this.rethrowAfterInvalidToken(error);
+    }
+  }
+
   async createDirectChat(input: {
     name: string;
     inviteeHash: string;
@@ -129,6 +162,19 @@ export class ChatActions {
         await this.refreshAfterCreate();
       }
       return this.rethrowAfterInvalidToken(error);
+    }
+  }
+
+  async joinForumPost(chatId: number, alreadyJoined = false): Promise<void> {
+    this.validateChatId(chatId);
+    try {
+      if (!alreadyJoined) await this.deps.api.joinChat(chatId);
+      if (!await this.refreshAfterCreate())
+        throw new Error("Der Server ist nicht erreichbar. Bitte prüfe deine Verbindung.");
+      await this.deps.enqueueJoined(chatId);
+    } catch (error) {
+      if (error instanceof ChatActionRejectedError) await this.refreshAfterCreate();
+      this.rethrowAfterInvalidToken(error);
     }
   }
 

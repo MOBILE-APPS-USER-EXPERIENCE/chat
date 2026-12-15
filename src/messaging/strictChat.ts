@@ -124,7 +124,7 @@ export function postChatsOf(chats: readonly ChatRow[]): NonNullable<ProjectChatI
     if (header !== null) result.set(chat.id, {
       ownerUserid: chat.ownerUserid,
       kind: header.kind,
-      gone: chat.goneAt !== null,
+      gone: chat.goneAt !== null || (header.kind === "forum-post" && chat.missingSince !== null),
     });
   }
   return result;

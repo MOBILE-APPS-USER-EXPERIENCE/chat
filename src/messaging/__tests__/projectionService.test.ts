@@ -11,6 +11,7 @@ import {
   ProjectionService,
   membersKeyOf,
 } from "../projectionService";
+import { postChatsOf } from "../strictChat";
 
 const owner = "abcdit01";
 const member = "efghit02";
@@ -170,6 +171,31 @@ describe("membersKeyOf", () => {
 });
 
 describe.each(backends)("ProjectionService (%s storage)", (_name, makeStorage) => {
+  it("uses unjoined post metadata and does not store forum message tags or reactions", async () => {
+    const { storage, service } = await harness(makeStorage);
+    const forum = snapshot(1, {
+      name: buildChatName({ kind: "forum", moderation: false, name: "Forum" }),
+      visibility: "public",
+    });
+    const post = snapshot(2, {
+      name: buildChatName({ kind: "forum-post", moderation: false, name: "Post" }),
+      visibility: "public", joined: false, ownerUserid: member,
+    });
+    await storage.chats.applySnapshot([forum], 1_000);
+    await storage.messages.appendBatch(1, strictRows(), 1_000);
+    await service.rebuildChat(1);
+    const before = await storage.chatProjections.get(1);
+    await storage.chats.applySnapshot([forum, post], 2_000);
+    await service.rebuildChat(1);
+    const after = await storage.chatProjections.get(1);
+    expect(after?.membersKey).not.toBe(before?.membersKey);
+    expect(await storage.messageTags.listByChat(1)).toEqual([]);
+    expect(await storage.messageReactions.listByChat(1)).toEqual([]);
+    await storage.chats.applySnapshot([forum], 3_000);
+    const chats = postChatsOf(await storage.chats.list());
+    expect(chats.get(2)?.gone).toBe(true);
+  });
+
   it("writes the projected tags, reactions and the state row", async () => {
     const { storage, service } = await harness(makeStorage);
     await seed(storage);

@@ -2,7 +2,7 @@
 
 import { buildChatName } from "../envelope";
 import type { ChatRow } from "../storage/types";
-import { isForumChat, selectForums } from "./forum";
+import { isForumChat, selectForums, sortForumPosts } from "./forum";
 
 function chat(id: number, kind: "forum" | "forum-post" | "group", patch: Partial<ChatRow> = {}): ChatRow {
   return {
@@ -22,4 +22,12 @@ test("separates active joined and public unjoined forums without merging names",
   expect(selectForums(rows).joined.map((row) => row.id)).toEqual([1, 2]);
   expect(selectForums(rows).browse.map((row) => row.id)).toEqual([3]);
   expect(rows.map(isForumChat)).toEqual([true, true, true, true, true, true, false]);
+});
+
+test("sorts posts newest first without mutating the projection", () => {
+  const posts = [1, 3, 2].map((serverId) => ({
+    serverId, eventId: `event-${serverId}`, author: "owner", chat: serverId, title: "Post", preview: "",
+  }));
+  expect(sortForumPosts(posts).map((post) => post.serverId)).toEqual([3, 2, 1]);
+  expect(posts.map((post) => post.serverId)).toEqual([1, 3, 2]);
 });

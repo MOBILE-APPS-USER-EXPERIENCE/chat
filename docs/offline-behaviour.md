@@ -27,6 +27,10 @@
 | QR-Einladung erstellen/scannen | Nein für Serveraktionen | Lobby-Erstellung, Beitritt, Lobby-Nachricht und Einladungsabfrage benötigen eine aktive Serververbindung; kein lokaler Versand |
 | Create or join a forum | No for the server action | Like public groups, creation and joining call the server; a network failure is shown and no local membership is invented. |
 | Browse saved forums | Yes, from the last local snapshot | Joined forums and known public forums are displayed in the Forum area; forum and post chats are hidden from ordinary lists and search. |
+| Create a forum post | No | The post chat and header check require the server; the feed event is queued only after the body is confirmed. An interruption can leave an invisible orphan chat. |
+| Read a saved forum feed or post | Yes | The feed is projected from locally saved events and chat snapshots; previously joined post chats retain their saved messages. |
+| Join a post and comment | Join: no; comment: yes after joining | Joining requires the server. Comments are `message` events with `replyTo`, queued through the outbox. |
+| Hide a post | Yes, queued | A `delete` event hides the feed row in this app; the original server data remains. |
 
 Quellen: [src/messaging/outboxService.ts](/src/messaging/outboxService.ts), [src/messaging/chatActions.ts](/src/messaging/chatActions.ts), [src/session/sessionService.ts](/src/session/sessionService.ts), [src/hooks/use-messages.ts](/src/hooks/use-messages.ts).
 
@@ -107,7 +111,8 @@ Quellen: [src/messaging/runtime/syncScheduler.ts](/src/messaging/runtime/syncSch
 - Profile werden höchstens alle 10 Minuten angefragt.
 - Der geöffnete Chat wird in jedem Takt angefordert.
 - Andere beigetretene Chats werden höchstens alle 30 s angefordert.
-- Joined forum feeds follow the same schedule; an open feed is polled every 5 s. Forum-post chats are excluded from generic 30 s polling. Score polling is planned for #58/#59, not implemented in #57.
+- Joined forum feeds follow the same schedule; an open feed or post is polled every 5 s. Forum-post chats are excluded from generic 30 s polling. Score polling remains planned for #59.
+- Forum posts are projected only when their referenced post chat and server owner match. A known public post chat missing from a successful chat snapshot is hidden until it returns.
 - Nach einem erfolgreichen Chat-Snapshot reconciliert der Sync beide System-Purposes (`admin`, `profiles`) mindestens einmal pro normaler Chatlisten-Aktualisierung: für jeden Purpose wird der gültige Header-Chat mit der niedrigsten ID ausgewählt, der ausgewählte Chat wird bei Bedarf beigetreten und ein `joined`-Ereignis wird eingereiht.
 - Fehlende System-Chats werden erst erstellt, nachdem ein vollständiger Chat-Snapshot des Servers vorliegt. Die erzeugten Namen tragen den System-Header `purpose`; die Auswahl erfolgt ausschließlich über diesen Header, nie über den Namen. Wenn beim Anlegen eine niedrigere ID desselben Purpose auftaucht, wird der neu angelegte Chat wieder gelöscht.
 - Ausgewählte System-Chats folgen wie andere beigetretene Chats der normalen Poll-Cadence: der geöffnete Chat wird bei jedem Takt angefragt, andere höchstens alle 30 s. Offline ändert der letztere keine Serverdaten und zeigt weiter lokale Projektionen.
@@ -210,3 +215,8 @@ Quellen: [src/storage/accountStorageManager.ts](/src/storage/accountStorageManag
 | O-65 | Join forum | With another account browse and join a forum; retry while offline | Online it appears in My Forums; offline joining displays the network error | | | not tested |
 | O-66 | Forum visibility | Check chat list, pickers, public browse, invites and search | Forums and forum-post chats do not appear in ordinary lists or search | | | not tested |
 | O-67 | Duplicate forum names | Create two forums with the same name | Both remain independently visible and joinable | | | not tested |
+| O-68 | Create post | Join a forum, create a post, open it as another account and send a comment | The feed shows title, preview, author, time and “–”; the post body is pinned, joining is shown and the comment appears as a reply | | | not tested |
+| O-69 | Interrupted creation | Kill the app after the post chat is created but before the feed event is queued | No incomplete post appears in the feed; an orphan chat may remain hidden | | | not tested |
+| O-70 | Forged post | Use curl with one account to send `forum.post` referencing another account's post chat | The event is rejected and no post appears | | | not tested |
+| O-71 | Hide post | As author, or as the owner of a moderated forum, confirm hiding a post | The row disappears in this app; original server data remains readable | | | not tested |
+| O-72 | Two forums | Create posts in two different joined forums | Each feed contains only its own posts; opening and returning to each feed resumes its polling | | | not tested |

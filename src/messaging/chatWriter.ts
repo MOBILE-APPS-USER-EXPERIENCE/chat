@@ -308,6 +308,13 @@ export class ChatWriter {
     await this.deps.sendEvent(chatId, { type: "delete", payload: { target } });
   }
 
+  async deletePost(forumId: number, target: string): Promise<void> {
+    const storage = await this.requireWritable(forumId);
+    const forum = await storage.chats.get(forumId);
+    if (forum === null || chatHeaderOf(forum)?.kind !== "forum") throw new Error("Forum ist nicht verfügbar.");
+    await this.deleteMessage(forumId, target);
+  }
+
   /**
    * Edits a message that is still in the outbox (ADR-008). While the row is untouched
    * (`pending`, no attempt yet) its stored event is rewritten in place; once it failed or was

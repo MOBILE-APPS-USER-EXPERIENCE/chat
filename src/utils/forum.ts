@@ -1,4 +1,5 @@
 import type { ChatRow } from "../storage/types";
+import type { ForumPost } from "../envelope";
 import { chatKind } from "./chat-header";
 
 export function isForumChat(chat: Pick<ChatRow, "id" | "name" | "directchat">): boolean {
@@ -18,4 +19,8 @@ export function selectForums(chats: readonly ChatRow[]): {
     joined: forums.filter((chat) => chat.joined),
     browse: forums.filter((chat) => !chat.joined),
   };
+}
+
+export function sortForumPosts(posts: readonly ForumPost[]): ForumPost[] {
+  return [...posts].sort((a, b) => b.serverId - a.serverId);
 }

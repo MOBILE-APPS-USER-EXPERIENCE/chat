@@ -18,7 +18,7 @@ import { messageSummary } from "./messageAttachments";
  * Bumped whenever the projection output changes shape. A stored state row with a different
  * version is treated as stale, so the chat is rebuilt with the new code.
  */
-export const PROJECTION_VERSION = 6;
+export const PROJECTION_VERSION = 7;
 
 /** Maximum length of the stored preview text, in UTF-16 units. */
 const MAX_LAST_TEXT = 200;
@@ -144,16 +144,20 @@ export class ProjectionService {
     );
 
     const tagRows: ProjectedTagInput[] = [];
-    for (const [target, tags] of Object.entries(projection.tags)) {
-      for (const tag of tags) {
-        tagRows.push({ target, tagKey: tag.key, display: tag.display });
+    if (header?.kind !== "forum") {
+      for (const [target, tags] of Object.entries(projection.tags)) {
+        for (const tag of tags) {
+          tagRows.push({ target, tagKey: tag.key, display: tag.display });
+        }
       }
     }
     const reactionRows: ProjectedReactionInput[] = [];
-    for (const [target, byEmoji] of Object.entries(projection.reactions)) {
-      for (const [emoji, authors] of Object.entries(byEmoji)) {
-        for (const userid of authors) {
-          reactionRows.push({ target, userid, emoji });
+    if (header?.kind !== "forum") {
+      for (const [target, byEmoji] of Object.entries(projection.reactions)) {
+        for (const [emoji, authors] of Object.entries(byEmoji)) {
+          for (const userid of authors) {
+            reactionRows.push({ target, userid, emoji });
+          }
         }
       }
     }
